@@ -169,7 +169,9 @@ func customVendorUsageExpr(schema map[string]jsplugin.UsageFieldSchema, tiers []
 // customVendorTimeBandExpr renders DeepSeek's peak and off-peak prices in the
 // shape of the built-in DeepSeek expressions.
 func customVendorTimeBandExpr(price customVendorPrice) (string, bool) {
-	if !strings.HasPrefix(price.Provider, customVendorDeepSeekProvider) || len(price.Tiers) != 2 ||
+	isDeepSeek := strings.HasPrefix(price.Provider, customVendorDeepSeekProvider)
+	isMioRouter := strings.HasPrefix(price.Provider, customMioRouterProvider)
+	if (!isDeepSeek && !isMioRouter) || len(price.Tiers) != 2 ||
 		price.Tiers[0].Band != "peak" || price.Tiers[1].Band != "off_peak" {
 		return "", false
 	}
@@ -183,6 +185,9 @@ func customVendorTimeBandExpr(price customVendorPrice) (string, bool) {
 			body += " + cr * " + customVendorPriceText(*tier.CacheRead)
 		}
 		leaves = append(leaves, fmt.Sprintf(`tier("%s", %s + c * %s)`, tier.Band, body, customVendorPriceText(*tier.Output)))
+	}
+	if isMioRouter {
+		return customAlibabaPeakHours + " ? " + leaves[0] + " : " + leaves[1], true
 	}
 	return customVendorDeepSeekPeak + " ? " + leaves[0] + " : " + leaves[1], true
 }

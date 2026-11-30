@@ -380,3 +380,38 @@ func TestMuleRouterBillParseNormalizesModelsAndTimestamps(t *testing.T) {
 		},
 	}, entries)
 }
+
+func TestMioRouterBillParseNormalizesMtreePathsAndModels(t *testing.T) {
+	csvBill := "timestamp,endpoint,prompt_tokens,completion_tokens,cached_tokens,duration,images,total_cost\n" +
+		"2026-11-30T08:15:30Z,/vendors/mtree/Berry1.0_SD_Turbo/v1/generation,0,0,0,5,0,$0.425\n" +
+		"2026-11-30T08:20:00+08:00,mtree/Flashvsr,0,0,0,10,0,0.24\n" +
+		"2026-11-30T09:00:00Z,mtree/Papaya1.0,1000000,500000,0,0,0,0.375\n"
+	entries, err := ParseUpstreamBill("miorouter_usage.csv", strings.NewReader(csvBill))
+	require.NoError(t, err)
+	assert.Equal(t, []UpstreamBillEntry{
+		{
+			Wall:        time.Date(2026, 11, 30, 8, 15, 30, 0, time.UTC).Unix(),
+			Model:       "Berry1.0_SD_Turbo",
+			Cost:        0.425,
+			Requests:    1,
+			UsageUnit:   UsageUnitSecond,
+			UsageAmount: 5,
+		},
+		{
+			Wall:        time.Date(2026, 11, 30, 0, 20, 0, 0, time.UTC).Unix(),
+			Model:       "flashvsr",
+			Cost:        0.24,
+			Requests:    1,
+			UsageUnit:   UsageUnitSecond,
+			UsageAmount: 10,
+		},
+		{
+			Wall:             time.Date(2026, 11, 30, 9, 0, 0, 0, time.UTC).Unix(),
+			Model:            "Papaya1.0",
+			PromptTokens:     1000000,
+			CompletionTokens: 500000,
+			Cost:             0.375,
+			Requests:         1,
+		},
+	}, entries)
+}

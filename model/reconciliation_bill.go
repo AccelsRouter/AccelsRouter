@@ -763,14 +763,20 @@ func normalizeUpstreamBillModel(name string) string {
 	}
 	if strings.HasPrefix(trimmed, "/vendors/") {
 		parts := strings.Split(strings.TrimPrefix(trimmed, "/"), "/")
-		if len(parts) >= 4 && parts[0] == "vendors" && parts[2] == "v1" && parts[3] != "" {
+		if len(parts) >= 4 && parts[0] == "vendors" && parts[1] == "mtree" && parts[3] == "v1" && parts[2] != "" {
+			trimmed = parts[2]
+		} else if len(parts) >= 4 && parts[0] == "vendors" && parts[2] == "v1" && parts[3] != "" {
 			trimmed = parts[3]
 		}
 	}
-	for _, prefix := range []string{"carrothub/", "mulerouter/"} {
+	for _, prefix := range []string{"carrothub/", "mulerouter/", "mtree/"} {
 		if rest, ok := strings.CutPrefix(trimmed, prefix); ok && rest != "" {
-			return rest
+			trimmed = rest
+			break
 		}
+	}
+	if strings.EqualFold(trimmed, "flashvsr") {
+		return "flashvsr"
 	}
 	return trimmed
 }

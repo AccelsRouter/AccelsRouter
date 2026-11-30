@@ -54,6 +54,9 @@ func fetchCustomPricingSync(ctx context.Context, client *http.Client, upstream d
 	case isCustomMuleRouterBaseURL(upstream.BaseURL):
 		data, err := customMuleRouterPricingSyncData(ctx, client)
 		return data, true, err
+	case isCustomMioRouterBaseURL(upstream.BaseURL):
+		data, err := customMioRouterPricingSyncData()
+		return data, true, err
 	}
 	return nil, false, nil
 }

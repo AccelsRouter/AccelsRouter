@@ -355,3 +355,108 @@ func TestMuleRouterChannelPricingSyncRecordAndReconciliation(t *testing.T) {
 	assert.InDelta(t, 0.24, byModel["carrothub-papaya-1.0"].Expected.Lowest, 1e-9)
 	assert.InDelta(t, 0.24, byModel["carrothub-papaya-1.0"].Expected.Highest, 1e-9)
 }
+
+func TestMioRouterCatalogSyncChannelRecordingAndReconciliation(t *testing.T) {
+	db := setupCustomVendorCatalogDB(t)
+	require.NoError(t, db.AutoMigrate(&model.CustomChannelPrice{}, &model.QuotaData{}))
+
+	prices := fetchCustomMioRouterVendorPrices()
+	require.Len(t, prices, 38)
+	for name, price := range prices {
+		expr, ok := customVendorSyncExpr(name, price)
+		require.True(t, ok, "sync expression for %s", name)
+		if len(price.Tiers) > 0 && price.Tiers[0].Usage != nil {
+			assert.Empty(t, customBillingExprError(name, expr), "validation failed for %s: %s", name, expr)
+		}
+	}
+
+	syncData, handled, err := fetchCustomPricingSync(t.Context(), nil, dto.UpstreamDTO{
+		ID:      1,
+		Name:    "MioRouter",
+		BaseURL: "https://api.miorouter.com",
+	})
+	require.True(t, handled)
+	require.NoError(t, err)
+	require.Len(t, syncData, 38)
+
+	dsEntry := syncData["deepseek_v4_flash_0731"].(map[string]any)
+	assert.Contains(t, dsEntry["billing_expr"], `hour("Asia/Shanghai") >= 8 && hour("Asia/Shanghai") < 22`)
+	assert.Contains(t, dsEntry["billing_expr"], `p * 0.44 + cr * 0.044 + c * 1.32`)
+	assert.Contains(t, dsEntry["billing_expr"], `p * 0.22 + cr * 0.022 + c * 0.66`)
+
+	q38Entry := syncData["Quenepa3.8_max"].(map[string]any)
+	assert.Equal(t, `tier("base", p * 2 + c * 6 + cr * 0.25 + cc * 2.5)`, q38Entry["billing_expr"])
+
+	berry06Entry := syncData["Berry0.6_i2v_flash"].(map[string]any)
+	assert.Contains(t, berry06Entry["billing_expr"], `u("audio") == true`)
+	assert.Contains(t, berry06Entry["billing_expr"], `u("seconds") * 0.075`)
+
+	q3ProEntry := syncData["Quenepa_image_3.0_pro"].(map[string]any)
+	assert.Contains(t, q3ProEntry["billing_expr"], `u("image_count") * 0.04 + u("input_images") * 0.003`)
+	assert.Contains(t, q3ProEntry["billing_expr"], `u("image_count") * 0.075 + u("input_images") * 0.003`)
+
+	promptEntry := syncData["Zimage1.0_pro_prompt"].(map[string]any)
+	assert.Equal(t, `tier("base", u("calls") * 0.001)`, promptEntry["billing_expr"])
+
+	now := time.Now().UTC().Unix()
+	for _, name := range []string{"Berry1.0_SD_Turbo", "Papaya1.0", "Quenepa_image_3.0"} {
+		row := customVendorRowFromPrice(name, "miorouter", prices[name], now)
+		require.NoError(t, db.Create(&row).Error)
+	}
+
+	base := "https://api.miorouter.com"
+	channel := &model.Channel{
+		Name:   "miorouter",
+		Key:    "sk-miorouter",
+		Status: common.ChannelStatusEnabled,
+		Models: "Berry1.0_SD_Turbo,Papaya1.0",
+	}
+	channel.BaseURL = &base
+	require.NoError(t, db.Create(channel).Error)
+
+	// Skips /api/pricing HTTP call and records catalog prices under the channel.
+	written, err := recordCustomChannelPrices(t.Context())
+	require.NoError(t, err)
+	assert.Equal(t, 2, written)
+
+	usageTime := time.Now().UTC().Add(time.Hour).Truncate(time.Hour)
+	require.NoError(t, db.Create(&[]model.QuotaData{
+		{
+			ChannelID:   channel.Id,
+			ModelName:   "Berry1.0_SD_Turbo",
+			CreatedAt:   usageTime.Unix(),
+			Count:       2,
+			UsageUnit:   model.UsageUnitSecond,
+			UsageAmount: 10,
+			Quota:       200,
+		},
+		{
+			ChannelID:        channel.Id,
+			ModelName:        "Papaya1.0",
+			CreatedAt:        usageTime.Unix(),
+			Count:            1,
+			TokenUsed:        1200000,
+			PromptTokens:     1000000,
+			CompletionTokens: 200000,
+			Quota:            120,
+		},
+	}).Error)
+
+	rep, err := model.CompareUpstreamBill(channel.Id, []model.UpstreamBillEntry{
+		{Wall: usageTime.Unix() + 60, Model: "Berry1.0_SD_Turbo", Cost: 0.85, Requests: 2, UsageUnit: model.UsageUnitSecond, UsageAmount: 10},
+		{Wall: usageTime.Unix() + 120, Model: "Papaya1.0", PromptTokens: 1000000, CompletionTokens: 200000, Cost: 0.24, Requests: 1},
+	}, nil, 0, nil)
+	require.NoError(t, err)
+	require.Len(t, rep.Rows, 2)
+
+	byModel := make(map[string]model.UpstreamBillRow, 2)
+	for _, row := range rep.Rows {
+		byModel[row.Model] = row
+	}
+	require.NotNil(t, byModel["Berry1.0_SD_Turbo"].Expected)
+	assert.InDelta(t, 0.75, byModel["Berry1.0_SD_Turbo"].Expected.Lowest, 1e-9)
+	assert.InDelta(t, 1.20, byModel["Berry1.0_SD_Turbo"].Expected.Highest, 1e-9)
+	require.NotNil(t, byModel["Papaya1.0"].Expected)
+	assert.InDelta(t, 0.24, byModel["Papaya1.0"].Expected.Lowest, 1e-9)
+	assert.InDelta(t, 0.24, byModel["Papaya1.0"].Expected.Highest, 1e-9)
+}

@@ -95,7 +95,11 @@ func TestMuleRouterPluginContractsAndPricingSchemas(t *testing.T) {
 
 	generation := jsplugin.DefaultRegistry.Generation()
 	for _, m := range taskModels {
-		assert.Equal(t, []*jsplugin.LoadedPlugin{plugin}, generation.PluginsByModel(m), m)
+		if m == "flashvsr" {
+			assert.Contains(t, generation.PluginsByModel(m), plugin, m)
+		} else {
+			assert.Equal(t, []*jsplugin.LoadedPlugin{plugin}, generation.PluginsByModel(m), m)
+		}
 		schema, _ := plugin.Meta.UsageForModel(m)
 		assert.ElementsMatch(t, expectedFields[m], slices.Collect(maps.Keys(schema)), m)
 		assert.NoError(t, billing_setting.SmokeTestTaskExpr(expressions[m], schema), m)
