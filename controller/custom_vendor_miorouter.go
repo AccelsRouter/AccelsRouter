@@ -89,7 +89,7 @@ func fetchCustomMioRouterVendorPrices() map[string]customVendorPrice {
 	}
 
 	return map[string]customVendorPrice{
-		// Video models (19)
+		// Video models (14)
 		"Berry1.0": customMioRouterVideoPrice([]struct {
 			res   string
 			price float64
@@ -148,34 +148,8 @@ func fetchCustomMioRouterVendorPrices() map[string]customVendorPrice {
 			res   string
 			price float64
 		}{res("720p", 0.016), res("1080p", 0.024), res("2k", 0.032), res("4k", 0.053)}),
-		"Berry0.7_i2v": customMioRouterVideoPrice([]struct {
-			res   string
-			price float64
-		}{res("720p", 0.10), res("1080p", 0.15)}),
-		"Berry0.7_r2v": customMioRouterVideoPrice([]struct {
-			res   string
-			price float64
-		}{res("720p", 0.10), res("1080p", 0.15)}),
-		"Berry0.6_i2v_flash": {
-			Provider: customMioRouterProvider,
-			Input:    0.025,
-			Tiers: []customVendorTier{
-				{When: map[string]string{"resolution": "720p", "audio": "false"}, Usage: map[string]float64{"seconds": 0.025}},
-				{When: map[string]string{"resolution": "720p", "audio": "true"}, Usage: map[string]float64{"seconds": 0.05}},
-				{When: map[string]string{"resolution": "1080p", "audio": "false"}, Usage: map[string]float64{"seconds": 0.0375}},
-				{When: map[string]string{"resolution": "1080p", "audio": "true"}, Usage: map[string]float64{"seconds": 0.075}},
-			},
-		},
-		"Berry0.7_videoedit": customMioRouterVideoPrice([]struct {
-			res   string
-			price float64
-		}{res("720p", 0.10), res("1080p", 0.15)}),
-		"Berry0.5_i2v_preview": customMioRouterVideoPrice([]struct {
-			res   string
-			price float64
-		}{res("480p", 0.05), res("720p", 0.10), res("1080p", 0.15)}),
 
-		// Image models (13)
+		// Image models (10)
 		"Zimage2.0_pro":             customMioRouterFlatImagePrice(0.02),
 		"Zimage1.0_pro":             customMioRouterFlatImagePrice(0.013),
 		"Quenepa_image_edit_pro":    customMioRouterEditBandPrice(0.04, 0.043, 0.046),
@@ -197,11 +171,8 @@ func fetchCustomMioRouterVendorPrices() map[string]customVendorPrice {
 				{When: map[string]string{"resolution": "2k"}, Usage: map[string]float64{"image_count": 0.075, "input_images": 0.003}},
 			},
 		},
-		"Quenepa_image_2.0":       customMioRouterFlatImagePrice(0.035),
-		"Quenepa_image_2.0_pro":   customMioRouterFlatImagePrice(0.075),
 		"Quenepa-Image-2.1-pro":   customMioRouterFlatImagePrice(0.04),
 		"Quenepa-Image-2.1-turbo": customMioRouterFlatImagePrice(0.016),
-		"Berry0.7_image":          customMioRouterFlatImagePrice(0.03),
 
 		// Text / prompt-optimization models (6)
 		"Papaya1.0": {

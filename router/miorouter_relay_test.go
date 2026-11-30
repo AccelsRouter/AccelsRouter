@@ -43,12 +43,10 @@ func TestMioRouterPluginContractsAndPricingSchemas(t *testing.T) {
 		"Berry1.0_Turbo", "Berry1.0_SD_Turbo", "Berry1.0_HD_Turbo", "Berry1.0_FHD_Turbo",
 		"Berry0.2_i2v_pro", "Berry0.2_i2v_lora", "Berry0.7_i2v_pro",
 		"Blueberry1.1", "W_animate", "flashvsr",
-		"Berry0.7_i2v", "Berry0.7_r2v", "Berry0.6_i2v_flash", "Berry0.7_videoedit", "Berry0.5_i2v_preview",
 		"Zimage2.0_pro", "Zimage1.0_pro", "Quenepa_image_edit_pro", "Quenepa_image_edit2.1_pro",
 		"Faces_swap", "Head_swap",
 		"Quenepa_image_3.0", "Quenepa_image_3.0_pro",
-		"Quenepa_image_2.0", "Quenepa_image_2.0_pro", "Quenepa-Image-2.1-pro", "Quenepa-Image-2.1-turbo",
-		"Berry0.7_image",
+		"Quenepa-Image-2.1-pro", "Quenepa-Image-2.1-turbo",
 		"Zimage1.0_pro_prompt", "Berry0.2_pro_prompt",
 	}
 	assert.ElementsMatch(t, taskModels, plugin.Meta.Models)
@@ -77,11 +75,6 @@ func TestMioRouterPluginContractsAndPricingSchemas(t *testing.T) {
 		"Blueberry1.1":              `u("resolution") == "480p" ? tier("480p", u("seconds") * 0.07) : u("resolution") == "720p" ? tier("720p", u("seconds") * 0.14) : tier("1080p", u("seconds") * 0.18)`,
 		"W_animate":                 `u("resolution") == "480p" ? tier("480p", u("seconds") * 0.053) : tier("720p", u("seconds") * 0.11)`,
 		"flashvsr":                  `u("resolution") == "720p" ? tier("720p", u("seconds") * 0.016) : u("resolution") == "1080p" ? tier("1080p", u("seconds") * 0.024) : u("resolution") == "2k" ? tier("2k", u("seconds") * 0.032) : tier("4k", u("seconds") * 0.053)`,
-		"Berry0.7_i2v":              `u("resolution") == "720p" ? tier("720p", u("seconds") * 0.1) : tier("1080p", u("seconds") * 0.15)`,
-		"Berry0.7_r2v":              `u("resolution") == "720p" ? tier("720p", u("seconds") * 0.1) : tier("1080p", u("seconds") * 0.15)`,
-		"Berry0.6_i2v_flash":        `u("resolution") == "720p" && u("audio") == false ? tier("720p_false", u("seconds") * 0.025) : u("resolution") == "720p" && u("audio") == true ? tier("720p_true", u("seconds") * 0.05) : u("resolution") == "1080p" && u("audio") == false ? tier("1080p_false", u("seconds") * 0.0375) : tier("1080p_true", u("seconds") * 0.075)`,
-		"Berry0.7_videoedit":        `u("resolution") == "720p" ? tier("720p", u("seconds") * 0.1) : tier("1080p", u("seconds") * 0.15)`,
-		"Berry0.5_i2v_preview":      `u("resolution") == "480p" ? tier("480p", u("seconds") * 0.05) : u("resolution") == "720p" ? tier("720p", u("seconds") * 0.1) : tier("1080p", u("seconds") * 0.15)`,
 		"Zimage2.0_pro":             `tier("base", u("image_count") * 0.02)`,
 		"Zimage1.0_pro":             `tier("base", u("image_count") * 0.013)`,
 		"Quenepa_image_edit_pro":    `u("input_images") == "1" ? tier("1", u("image_count") * 0.04) : u("input_images") == "2" ? tier("2", u("image_count") * 0.043) : tier("3", u("image_count") * 0.046)`,
@@ -90,11 +83,8 @@ func TestMioRouterPluginContractsAndPricingSchemas(t *testing.T) {
 		"Head_swap":                 `tier("base", u("image_count") * 0.013)`,
 		"Quenepa_image_3.0":         `tier("base", u("image_count") * 0.03 + u("input_images") * 0.003)`,
 		"Quenepa_image_3.0_pro":     `u("resolution") == "1k" ? tier("1k", u("image_count") * 0.04 + u("input_images") * 0.003) : tier("2k", u("image_count") * 0.075 + u("input_images") * 0.003)`,
-		"Quenepa_image_2.0":         `tier("base", u("image_count") * 0.035)`,
-		"Quenepa_image_2.0_pro":     `tier("base", u("image_count") * 0.075)`,
 		"Quenepa-Image-2.1-pro":     `tier("base", u("image_count") * 0.04)`,
 		"Quenepa-Image-2.1-turbo":   `tier("base", u("image_count") * 0.016)`,
-		"Berry0.7_image":            `tier("base", u("image_count") * 0.03)`,
 		"Zimage1.0_pro_prompt":      `tier("base", u("calls") * 0.001)`,
 		"Berry0.2_pro_prompt":       `tier("base", u("calls") * 0.001)`,
 	}
@@ -123,11 +113,10 @@ func TestMioRouterPluginContractsAndPricingSchemas(t *testing.T) {
 func TestMioRouterPluginServesChatAndAsyncTasksEndToEnd(t *testing.T) {
 	const (
 		mioKey = "sk-miorouter-test"
-		all38  = "Berry1.0,Berry1.0_SD,Berry1.0_HD,Berry1.0_FHD,Berry1.0_Turbo,Berry1.0_SD_Turbo,Berry1.0_HD_Turbo,Berry1.0_FHD_Turbo," +
+		all30  = "Berry1.0,Berry1.0_SD,Berry1.0_HD,Berry1.0_FHD,Berry1.0_Turbo,Berry1.0_SD_Turbo,Berry1.0_HD_Turbo,Berry1.0_FHD_Turbo," +
 			"Berry0.2_i2v_pro,Berry0.2_i2v_lora,Berry0.7_i2v_pro,Blueberry1.1,W_animate,flashvsr," +
-			"Berry0.7_i2v,Berry0.7_r2v,Berry0.6_i2v_flash,Berry0.7_videoedit,Berry0.5_i2v_preview," +
 			"Zimage2.0_pro,Zimage1.0_pro,Quenepa_image_edit_pro,Quenepa_image_edit2.1_pro,Faces_swap,Head_swap," +
-			"Quenepa_image_3.0,Quenepa_image_3.0_pro,Quenepa_image_2.0,Quenepa_image_2.0_pro,Quenepa-Image-2.1-pro,Quenepa-Image-2.1-turbo,Berry0.7_image," +
+			"Quenepa_image_3.0,Quenepa_image_3.0_pro,Quenepa-Image-2.1-pro,Quenepa-Image-2.1-turbo," +
 			"Papaya1.0,Quenepa_plus_character,Quenepa3.8_max,deepseek_v4_flash_0731,Zimage1.0_pro_prompt,Berry0.2_pro_prompt"
 	)
 
@@ -168,7 +157,7 @@ func TestMioRouterPluginServesChatAndAsyncTasksEndToEnd(t *testing.T) {
 		"deepseek_v4_flash_0731":    `hour("Asia/Shanghai") >= 8 && hour("Asia/Shanghai") < 22 ? tier("peak", p * 0.44 + cr * 0.044 + c * 1.32) : tier("off_peak", p * 0.22 + cr * 0.022 + c * 0.66)`,
 		"Berry1.0":                  `u("resolution") == "480p" ? tier("480p", u("seconds") * 0.05) : u("resolution") == "720p" ? tier("720p", u("seconds") * 0.1) : tier("1080p", u("seconds") * 0.2)`,
 		"Berry1.0_SD_Turbo":         `u("resolution") == "720p" ? tier("720p", u("seconds") * 0.075) : u("resolution") == "1080p" ? tier("1080p", u("seconds") * 0.085) : u("resolution") == "2k" ? tier("2k", u("seconds") * 0.1) : tier("4k", u("seconds") * 0.12)`,
-		"Berry0.6_i2v_flash":        `u("resolution") == "720p" && u("audio") == false ? tier("720p_false", u("seconds") * 0.025) : u("resolution") == "720p" && u("audio") == true ? tier("720p_true", u("seconds") * 0.05) : u("resolution") == "1080p" && u("audio") == false ? tier("1080p_false", u("seconds") * 0.0375) : tier("1080p_true", u("seconds") * 0.075)`,
+		"Berry0.7_i2v_pro":          `u("resolution") == "720p" ? tier("720p", u("seconds") * 0.13) : tier("1080p", u("seconds") * 0.2)`,
 		"flashvsr":                  `u("resolution") == "720p" ? tier("720p", u("seconds") * 0.016) : u("resolution") == "1080p" ? tier("1080p", u("seconds") * 0.024) : u("resolution") == "2k" ? tier("2k", u("seconds") * 0.032) : tier("4k", u("seconds") * 0.053)`,
 		"Zimage2.0_pro":             `tier("base", u("image_count") * 0.02)`,
 		"Quenepa_image_edit2.1_pro": `u("input_images") == "1" ? tier("1", u("image_count") * 0.05) : u("input_images") == "2" ? tier("2", u("image_count") * 0.053) : tier("3", u("image_count") * 0.056)`,
@@ -198,7 +187,7 @@ func TestMioRouterPluginServesChatAndAsyncTasksEndToEnd(t *testing.T) {
 
 	installMioChannel := func(t *testing.T) *model.Channel {
 		ch := harness.pluginChannel("miorouter", mioKey)
-		ch.Models = all38
+		ch.Models = all30
 		return harness.install(t, ch)
 	}
 
@@ -376,17 +365,17 @@ func TestMioRouterPluginServesChatAndAsyncTasksEndToEnd(t *testing.T) {
 				},
 			},
 			{
-				name:        "Berry0.6_i2v_flash silent 720p pricing",
-				path:        "/miorouter/vendors/mtree/Berry0.6_i2v_flash/v1/generation",
-				body:        `{"prompt":"rain","image":"https://cdn.example/a.png","resolution":"720p","duration":4,"audio":false}`,
-				wantUpPath:  "/vendors/mtree/Berry0.6_i2v_flash/v1/generation",
-				wantUpModel: "mtree/Berry0.6_i2v_flash",
-				created:     `{"code":"200","message":"Success","output":{"task_id":"mio-b06-1","task_status":"PENDING"}}`,
-				running:     `{"code":"200","message":"Success","output":{"task_id":"mio-b06-1","task_status":"RUNNING"}}`,
-				done:        `{"code":"200","message":"Success","output":{"task_id":"mio-b06-1","task_status":"SUCCEEDED","video_url":["` + harness.upstream.URL + `/media/b06.mp4"]},"usage":{"duration":4,"resolution":"720p"}}`,
-				failed:      `{"code":"3005","message":"failed","output":{"task_id":"mio-b06-1","task_status":"FAILED"}}`,
-				reserved:    4 * 0.025,
-				settled:     4 * 0.025,
+				name:        "Berry0.7_i2v_pro 720p pricing",
+				path:        "/miorouter/vendors/mtree/Berry0.7_i2v_pro/v1/generation",
+				body:        `{"prompt":"rain","image":"https://cdn.example/a.png","resolution":"720p","duration":4}`,
+				wantUpPath:  "/vendors/mtree/Berry0.7_i2v_pro/v1/generation",
+				wantUpModel: "mtree/Berry0.7_i2v_pro",
+				created:     `{"code":"200","message":"Success","output":{"task_id":"mio-b07p-1","task_status":"PENDING"}}`,
+				running:     `{"code":"200","message":"Success","output":{"task_id":"mio-b07p-1","task_status":"RUNNING"}}`,
+				done:        `{"code":"200","message":"Success","output":{"task_id":"mio-b07p-1","task_status":"SUCCEEDED","video_url":["` + harness.upstream.URL + `/media/b07p.mp4"]},"usage":{"duration":4,"resolution":"720p"}}`,
+				failed:      `{"code":"3005","message":"failed","output":{"task_id":"mio-b07p-1","task_status":"FAILED"}}`,
+				reserved:    4 * 0.13,
+				settled:     4 * 0.13,
 			},
 			{
 				name:        "Quenepa_image_3.0_pro charges input images plus 2K output",

@@ -8,8 +8,10 @@ import (
 	"time"
 
 	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/relaykit/dto"
+	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -361,7 +363,7 @@ func TestMioRouterCatalogSyncChannelRecordingAndReconciliation(t *testing.T) {
 	require.NoError(t, db.AutoMigrate(&model.CustomChannelPrice{}, &model.QuotaData{}))
 
 	prices := fetchCustomMioRouterVendorPrices()
-	require.Len(t, prices, 38)
+	require.Len(t, prices, 30)
 	for name, price := range prices {
 		expr, ok := customVendorSyncExpr(name, price)
 		require.True(t, ok, "sync expression for %s", name)
@@ -377,7 +379,7 @@ func TestMioRouterCatalogSyncChannelRecordingAndReconciliation(t *testing.T) {
 	})
 	require.True(t, handled)
 	require.NoError(t, err)
-	require.Len(t, syncData, 38)
+	require.Len(t, syncData, 30)
 
 	dsEntry := syncData["deepseek_v4_flash_0731"].(map[string]any)
 	assert.Contains(t, dsEntry["billing_expr"], `hour("Asia/Shanghai") >= 8 && hour("Asia/Shanghai") < 22`)
@@ -387,9 +389,9 @@ func TestMioRouterCatalogSyncChannelRecordingAndReconciliation(t *testing.T) {
 	q38Entry := syncData["Quenepa3.8_max"].(map[string]any)
 	assert.Equal(t, `tier("base", p * 2 + c * 6 + cr * 0.25 + cc * 2.5)`, q38Entry["billing_expr"])
 
-	berry06Entry := syncData["Berry0.6_i2v_flash"].(map[string]any)
-	assert.Contains(t, berry06Entry["billing_expr"], `u("audio") == true`)
-	assert.Contains(t, berry06Entry["billing_expr"], `u("seconds") * 0.075`)
+	berry07ProEntry := syncData["Berry0.7_i2v_pro"].(map[string]any)
+	assert.Contains(t, berry07ProEntry["billing_expr"], `u("seconds") * 0.13`)
+	assert.Contains(t, berry07ProEntry["billing_expr"], `u("seconds") * 0.2`)
 
 	q3ProEntry := syncData["Quenepa_image_3.0_pro"].(map[string]any)
 	assert.Contains(t, q3ProEntry["billing_expr"], `u("image_count") * 0.04 + u("input_images") * 0.003`)
@@ -459,4 +461,41 @@ func TestMioRouterCatalogSyncChannelRecordingAndReconciliation(t *testing.T) {
 	require.NotNil(t, byModel["Papaya1.0"].Expected)
 	assert.InDelta(t, 0.24, byModel["Papaya1.0"].Expected.Lowest, 1e-9)
 	assert.InDelta(t, 0.24, byModel["Papaya1.0"].Expected.Highest, 1e-9)
+
+	// Hybrid plugins expose both task models (meta.models) and chat models
+	// (meta.relay[].models) in channel model preview and plugin options.
+	mioPluginCh := &model.Channel{Type: constant.ChannelTypeTaskPlugin}
+	mioPluginCh.SetSetting(dto.ChannelSettings{TaskPluginKey: "miorouter"})
+	mioIDs, err := fetchChannelUpstreamModelIDs(mioPluginCh)
+	require.NoError(t, err)
+	assert.Len(t, mioIDs, 30)
+	assert.Contains(t, mioIDs, "Papaya1.0")
+	assert.Contains(t, mioIDs, "Quenepa_plus_character")
+	assert.Contains(t, mioIDs, "Quenepa3.8_max")
+	assert.Contains(t, mioIDs, "deepseek_v4_flash_0731")
+	assert.Contains(t, mioIDs, "Berry1.0_SD_Turbo")
+
+	gin.SetMode(gin.TestMode)
+	rec := httptest.NewRecorder()
+	ctx, _ := gin.CreateTestContext(rec)
+	ctx.Request = httptest.NewRequest(http.MethodGet, "/api/task_plugin_options", nil)
+	GetTaskPluginOptions(ctx)
+	var optResp struct {
+		Success bool `json:"success"`
+		Data    []struct {
+			Key    string   `json:"key"`
+			Models []string `json:"models"`
+		} `json:"data"`
+	}
+	require.NoError(t, common.Unmarshal(rec.Body.Bytes(), &optResp))
+	require.True(t, optResp.Success)
+	byKey := make(map[string][]string, len(optResp.Data))
+	for _, opt := range optResp.Data {
+		byKey[opt.Key] = opt.Models
+	}
+	assert.Len(t, byKey["miorouter"], 30)
+	assert.Contains(t, byKey["miorouter"], "Papaya1.0")
+	assert.Contains(t, byKey["miorouter"], "deepseek_v4_flash_0731")
+	assert.Len(t, byKey["mulerouter"], 15)
+	assert.Contains(t, byKey["mulerouter"], "carrothub-papaya-1.0")
 }

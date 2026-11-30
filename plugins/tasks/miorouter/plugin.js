@@ -1,5 +1,5 @@
 // Fork: MioRouter (api.miorouter.com, vendor mtree) unified Type-61 hybrid plugin
-// covering 34 asynchronous video/super-resolution/image/prompt-optimization task
+// covering 26 asynchronous video/super-resolution/image/prompt-optimization task
 // models and 4 synchronous/streaming chat models via meta.relay.
 
 const MAX_INPUT_IMAGE_BYTES = 20 * 1024 * 1024;
@@ -143,50 +143,6 @@ const VIDEO_MODEL_SPECS = {
     maxDuration: 120,
     fixedMaxReserve: true,
   },
-  "Berry0.7_i2v": {
-    kind: "i2v_video",
-    resolutions: ["720p", "1080p"],
-    defaultResolution: "720p",
-    minDuration: 2,
-    maxDuration: 15,
-    defaultDuration: 5,
-    referenceVideoMaxReserve: 15,
-  },
-  "Berry0.7_r2v": {
-    kind: "berry",
-    resolutions: ["720p", "1080p"],
-    defaultResolution: "720p",
-    minDuration: 2,
-    maxDuration: 15,
-    defaultDuration: 5,
-    referenceVideoMaxReserve: 15,
-  },
-  "Berry0.6_i2v_flash": {
-    kind: "i2v_video",
-    resolutions: ["720p", "1080p"],
-    defaultResolution: "720p",
-    minDuration: 2,
-    maxDuration: 15,
-    defaultDuration: 5,
-    hasAudioDimension: true,
-  },
-  "Berry0.7_videoedit": {
-    kind: "videoedit",
-    resolutions: ["720p", "1080p"],
-    defaultResolution: "720p",
-    minDuration: 2,
-    maxDuration: 30,
-    defaultDuration: 5,
-    referenceVideoMaxReserve: 15,
-  },
-  "Berry0.5_i2v_preview": {
-    kind: "i2v_video",
-    resolutions: ["480p", "720p", "1080p"],
-    defaultResolution: "720p",
-    minDuration: 2,
-    maxDuration: 15,
-    defaultDuration: 5,
-  },
 };
 
 const IMAGE_MODEL_SPECS = {
@@ -198,11 +154,8 @@ const IMAGE_MODEL_SPECS = {
   Head_swap: { kind: "swap", secondField: "head_image" },
   "Quenepa_image_3.0": { kind: "image_3", resolutions: ["1k", "2k"], defaultResolution: "1k" },
   "Quenepa_image_3.0_pro": { kind: "image_3", resolutions: ["1k", "2k"], defaultResolution: "2k", resolutionBilled: true },
-  "Quenepa_image_2.0": { kind: "flat_image", action: "text_to_image" },
-  "Quenepa_image_2.0_pro": { kind: "flat_image", action: "text_to_image" },
   "Quenepa-Image-2.1-pro": { kind: "flat_image", action: "text_to_image" },
   "Quenepa-Image-2.1-turbo": { kind: "flat_image", action: "text_to_image" },
-  "Berry0.7_image": { kind: "flat_image", action: "text_to_image" },
 };
 
 const PROMPT_MODEL_SPECS = {
@@ -248,10 +201,6 @@ const PROMPT_CALL_FIELD = {
   unit: "count",
   unitLabel: { en: "call", zh: "次" },
   description: { en: "Prompt optimization unit price", zh: "提示词优化单价" },
-};
-const AUDIO_FIELD = {
-  type: "boolean",
-  description: { en: "Whether audio is generated", zh: "是否生成音频" },
 };
 const INPUT_IMAGES_BAND_FIELD = {
   enum: ["1", "2", "3"],
@@ -324,7 +273,7 @@ export const meta = {
   },
   usageProfiles: [
     {
-      models: ["Berry1.0", "Berry1.0_Turbo", "Blueberry1.1", "Berry0.5_i2v_preview"],
+      models: ["Berry1.0", "Berry1.0_Turbo", "Blueberry1.1"],
       schema: { seconds: SECONDS_FIELD, resolution: resolutionField(["480p", "720p", "1080p"]) },
       examples: [
         { label: "480p · 5s", facts: { seconds: 5, resolution: "480p" } },
@@ -368,19 +317,11 @@ export const meta = {
       ],
     },
     {
-      models: ["Berry0.7_i2v_pro", "Berry0.7_i2v", "Berry0.7_r2v", "Berry0.7_videoedit"],
+      models: ["Berry0.7_i2v_pro"],
       schema: { seconds: SECONDS_FIELD, resolution: resolutionField(["720p", "1080p"]) },
       examples: [
         { label: "720p · 5s", facts: { seconds: 5, resolution: "720p" } },
         { label: "1080p · 5s", facts: { seconds: 5, resolution: "1080p" } },
-      ],
-    },
-    {
-      models: ["Berry0.6_i2v_flash"],
-      schema: { seconds: SECONDS_FIELD, resolution: resolutionField(["720p", "1080p"]), audio: AUDIO_FIELD },
-      examples: [
-        { label: "720p (audio) · 5s", facts: { seconds: 5, resolution: "720p", audio: true } },
-        { label: "720p (silent) · 5s", facts: { seconds: 5, resolution: "720p", audio: false } },
       ],
     },
     {
@@ -399,11 +340,8 @@ export const meta = {
         "Zimage1.0_pro",
         "Faces_swap",
         "Head_swap",
-        "Quenepa_image_2.0",
-        "Quenepa_image_2.0_pro",
         "Quenepa-Image-2.1-pro",
         "Quenepa-Image-2.1-turbo",
-        "Berry0.7_image",
       ],
       schema: { image_count: IMAGE_COUNT_FIELD },
       examples: [{ label: "1 image", facts: { image_count: 1 } }],
@@ -747,14 +685,7 @@ function buildVideoPayload(model, spec, merged, raw) {
   }
 
   let hasReferenceVideos = false;
-  if (spec.kind === "videoedit") {
-    let rawVideo = merged.video;
-    if (!isNonEmptyMedia(rawVideo) && Array.isArray(merged.videos) && merged.videos.length > 0) rawVideo = merged.videos[0];
-    if (!trimmed(rawVideo)) throw new Error(model + " requires video");
-    if (!trimmed(payload.prompt)) throw new Error("prompt is required");
-    payload.video = httpURLValue(rawVideo, "video");
-    hasReferenceVideos = true;
-  } else if (spec.kind === "i2v_video" || spec.kind === "lora") {
+  if (spec.kind === "i2v_video" || spec.kind === "lora") {
     const rawImage = firstImageCandidate(merged);
     if (!isNonEmptyMedia(rawImage)) throw new Error(model + " requires image");
     if (!trimmed(payload.prompt)) throw new Error("prompt is required");
@@ -833,9 +764,8 @@ function buildVideoPayload(model, spec, merged, raw) {
   }
   payload.duration = duration;
 
-  const audio = parseOptionalBoolean(merged.audio, "audio", true);
-  if (hasOwn(merged, "audio") || spec.hasAudioDimension) {
-    payload.audio = audio;
+  if (hasOwn(merged, "audio")) {
+    payload.audio = parseOptionalBoolean(merged.audio, "audio", true);
   }
   applyCommonPayloadFields(payload, merged);
 
@@ -844,7 +774,6 @@ function buildVideoPayload(model, spec, merged, raw) {
     (duration === -1 ? spec.maxDuration : duration) + (hasReferenceVideos ? spec.referenceVideoMaxReserve || 0 : 0)
   );
   const facts = { seconds: billedDuration, resolution: resolution };
-  if (spec.hasAudioDimension) facts.audio = audio;
 
   const action = hasReferenceVideos || (payload.reference_images && payload.reference_images.length) ? "reference_to_video" : payload.first_frame || payload.image ? "image_to_video" : "text_to_video";
   return { payload: payload, action: action, facts: facts, hasReferenceVideos: hasReferenceVideos };
@@ -1140,9 +1069,6 @@ export function extractUsageOnComplete(task, _taskResult, body) {
     if (res && Array.isArray(spec.resolutions) && spec.resolutions.includes(res)) {
       settled.resolution = res;
     }
-  }
-  if (spec.hasAudioDimension && typeof usage.audio === "boolean") {
-    settled.audio = usage.audio;
   }
   return settled;
 }
@@ -1615,7 +1541,7 @@ export const protocols = {
 
       if (input.videos.length && !req.video && !req.reference_videos) {
         const spec = specFor(trimmed(ctx.upstreamModel) || model);
-        if (spec && (spec.kind === "flashvsr" || spec.kind === "animate" || spec.kind === "videoedit")) {
+        if (spec && (spec.kind === "flashvsr" || spec.kind === "animate")) {
           requestBody.video = input.videos[0];
         } else {
           requestBody.reference_videos = input.videos;
