@@ -108,16 +108,76 @@ func TestConvertCustomBytePlusPricesToBillingExpr(t *testing.T) {
 			{MaxPromptTokens: 0, ChargeItems: []customBytePlusChargeItem{token("InferencePrompt", 1), token("InferenceCompletion", 2)}},
 			{MaxPromptTokens: 0, ChargeItems: []customBytePlusChargeItem{token("InferencePrompt", 1), token("InferenceCompletion", 2)}},
 		}},
+		{FoundationModelName: "single-tier", MultiChargeItems: []customBytePlusPriceTier{
+			{MaxPromptTokens: 128000, ChargeItems: []customBytePlusChargeItem{token("InferencePrompt", 0.001), token("InferenceCompletion", 0.002)}},
+		}},
+		{FoundationModelName: "bounded-tiers", MultiChargeItems: []customBytePlusPriceTier{
+			{MaxPromptTokens: 256000, ChargeItems: []customBytePlusChargeItem{token("InferencePrompt", 0.001), token("InferenceCompletion", 0.003)}},
+			{MaxPromptTokens: 128000, ChargeItems: []customBytePlusChargeItem{token("InferencePrompt", 0.0005), token("InferenceCompletion", 0.002)}},
+		}},
 	}
 
-	got := convertCustomBytePlusPricesToBillingExpr(models)
+	got := convertCustomBytePlusPricesToBillingExpr(models, nil)
 	require.NotNil(t, got)
 	assert.Equal(t, map[string]string{
-		"flat":   `tier("base", p * 0.5 + c * 2.5 + cr * 0.1)`,
-		"tiered": `len <= 131072 ? tier("le131072", p * 0.25 + c * 2 + ai * 3.75) : tier("top", p * 0.5 + c * 4)`,
-		"image":  `tier("image", fixed(0.04)) * image_count`,
+		"flat":          `tier("base", p * 0.5 + c * 2.5 + cr * 0.1)`,
+		"tiered":        `len <= 131072 ? tier("le131072", p * 0.25 + c * 2 + ai * 3.75) : tier("top", p * 0.5 + c * 4)`,
+		"image":         `tier("image", fixed(0.04)) * image_count`,
+		"single-tier":   `tier("base", p * 1 + c * 2)`,
+		"bounded-tiers": `len <= 128000 ? tier("le128000", p * 0.5 + c * 2) : tier("top", p * 1 + c * 3)`,
 	}, got["billing_expr"])
-	assert.Nil(t, convertCustomBytePlusPricesToBillingExpr(models[4:]))
+	assert.Nil(t, convertCustomBytePlusPricesToBillingExpr(models[3:7], nil))
+
+	listPrices, err := parseCustomBytePlusVendorPricing(customVendorFixture(t, "byteplus.md"))
+	require.NoError(t, err)
+	listPrices["flat"] = customVendorTestPrice(99, 99)
+	seedream := customBytePlusModelPrice{FoundationModelName: "dola-seedream-5-0-pro-260628",
+		ChargeItems: []customBytePlusChargeItem{piece("T2ICompletion", 0.09)}}
+	got = convertCustomBytePlusPricesToBillingExpr(append(models, seedream), listPrices)
+	exprs := got[billing_setting.BillingExprField].(map[string]string)
+	assert.Equal(t, `tier("base", p * 0.5 + c * 2.5 + cr * 0.1)`, exprs["flat"])
+	assert.Contains(t, exprs["dreamina-seedance-2-0-fast-260128"], `u("video_input")`)
+	assert.Contains(t, exprs["dola-seedream-5-0-pro-260628"], `u("layer_decomposition")`)
+	assert.Contains(t, exprs["skylark-embedding-vision"], "img * 0.325")
+}
+
+func TestFetchCustomBytePlusPricesFollowsReportedTotal(t *testing.T) {
+	for _, truncated := range []bool{false, true} {
+		t.Run(map[bool]string{false: "short intermediate page", true: "premature empty page"}[truncated], func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				var body struct{ PageNumber int }
+				if !assert.NoError(t, common.DecodeJson(r.Body, &body)) {
+					w.WriteHeader(http.StatusBadRequest)
+					return
+				}
+				var page customBytePlusPricingPage
+				page.Result.TotalCount = 2
+				switch body.PageNumber {
+				case 1:
+					page.Result.Items = []customBytePlusModelPrice{{FoundationModelName: "first"}}
+				case 2:
+					if !truncated {
+						page.Result.Items = []customBytePlusModelPrice{{FoundationModelName: "second"}}
+					}
+				default:
+					t.Error("unexpected additional page")
+				}
+				data, err := common.Marshal(page)
+				assert.NoError(t, err)
+				_, _ = w.Write(data)
+			}))
+			t.Cleanup(server.Close)
+			prices, err := fetchCustomBytePlusModelPrices(t.Context(), server.Client(), server.URL, "access", "secret")
+			if truncated {
+				require.ErrorContains(t, err, "stopped at 1 of 2 entries")
+				assert.Nil(t, prices)
+				return
+			}
+			require.NoError(t, err)
+			require.Len(t, prices, 2)
+			assert.Equal(t, "second", prices[1].FoundationModelName)
+		})
+	}
 }
 
 func TestCustomBytePlusRequestSigning(t *testing.T) {

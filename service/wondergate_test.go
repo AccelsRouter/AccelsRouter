@@ -10,13 +10,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-type wonderGateSearchEntry = struct {
-	Code          int    `json:"code"`
-	Message       string `json:"message"`
-	TransactionID string `json:"transactionId"`
-	UniqueID      string `json:"uniqueId"`
-}
-
 // Contract test against the documented notification signing scheme: sort all
 // parameters except sign by key ASCII order, concatenate the non-empty values,
 // append the SecretKey, SHA256-hex. A drift here would silently 401 every
@@ -73,6 +66,7 @@ func TestVerifyWonderGateNotification(t *testing.T) {
 // transactionId echo — ambiguity must never yield code 100.
 func TestMatchWonderGateOrderCode(t *testing.T) {
 	const ours = "WG-OURS"
+	currency := setting.WonderGateCurrency
 
 	tests := []struct {
 		name     string
@@ -88,7 +82,7 @@ func TestMatchWonderGateOrderCode(t *testing.T) {
 		{
 			name: "exact match approved",
 			entries: []wonderGateSearchEntry{
-				{Code: WonderGateCodeTransactionSuccess, TransactionID: ours},
+				{Code: WonderGateCodeTransactionSuccess, TransactionID: ours, TransactionAmount: "2.00", TransactionCurrency: currency},
 			},
 			wantCode: WonderGateCodeTransactionSuccess,
 		},
@@ -116,10 +110,17 @@ func TestMatchWonderGateOrderCode(t *testing.T) {
 			wantErr: true,
 		},
 		{
+			name: "exact match approval with a different currency",
+			entries: []wonderGateSearchEntry{
+				{Code: WonderGateCodeTransactionSuccess, TransactionID: ours, TransactionAmount: "2.00", TransactionCurrency: ""},
+			},
+			wantErr: true,
+		},
+		{
 			name: "duplicate entries for ours: approved wins over earlier declined attempt",
 			entries: []wonderGateSearchEntry{
 				{Code: WonderGateCodeTransactionDeclined, TransactionID: ours},
-				{Code: WonderGateCodeTransactionSuccess, TransactionID: ours},
+				{Code: WonderGateCodeTransactionSuccess, TransactionID: ours, TransactionAmount: "2.00", TransactionCurrency: currency},
 			},
 			wantCode: WonderGateCodeTransactionSuccess,
 		},
@@ -128,7 +129,7 @@ func TestMatchWonderGateOrderCode(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			result := wonderGateOrderSearchResult{Code: wonderGateCodeSearchSuccess, Data: tc.entries}
-			code, err := matchWonderGateOrderCode(result, ours)
+			code, err := matchWonderGateOrderCode(result, ours, 2)
 			if tc.wantErr {
 				require.Error(t, err)
 				assert.NotEqual(t, WonderGateCodeTransactionSuccess, code,

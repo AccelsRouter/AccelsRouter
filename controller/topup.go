@@ -609,6 +609,27 @@ func AdminCompleteTopUp(c *gin.Context) {
 	LockOrder(req.TradeNo)
 	defer UnlockOrder(req.TradeNo)
 
+	topUp := model.GetTopUpByTradeNo(req.TradeNo)
+	if topUp != nil && topUp.PaymentProvider == model.PaymentProviderWonderGate {
+		if topUp.Status != common.TopUpStatusSuccess {
+			code, err := service.QueryWonderGateOrderCode(c.Request.Context(), topUp.TradeNo, topUp.CreateTime, topUp.Money)
+			if err != nil {
+				common.ApiErrorMsg(c, "gateway query failed: "+err.Error())
+				return
+			}
+			if code != service.WonderGateCodeTransactionSuccess {
+				common.ApiErrorMsg(c, fmt.Sprintf("WonderGate payment has not been approved (code %d)", code))
+				return
+			}
+			if err := model.RechargeWonderGate(topUp.TradeNo, c.ClientIP()); err != nil {
+				common.ApiError(c, err)
+				return
+			}
+		}
+		common.ApiSuccess(c, nil)
+		return
+	}
+
 	if err := model.ManualCompleteTopUp(req.TradeNo, c.ClientIP()); err != nil {
 		common.ApiError(c, err)
 		return
