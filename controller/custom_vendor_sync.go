@@ -111,6 +111,7 @@ func customVendorUsageExpr(schema map[string]jsplugin.UsageFieldSchema, tiers []
 			}
 		}
 		var terms, tests, names []string
+		var surcharge string
 		for _, key := range slices.Sorted(maps.Keys(usage)) {
 			if !validCustomVendorNumber(usage[key]) {
 				return "", false
@@ -122,6 +123,8 @@ func customVendorUsageExpr(schema map[string]jsplugin.UsageFieldSchema, tiers []
 				if _, counted := schema["input_images"]; counted {
 					terms = append(terms, `max(u("input_images") - 1, 0) * `+price)
 				}
+			case key == "per_request":
+				surcharge = price
 			case !declared:
 				// A fact the model never reports, such as a size it cannot output.
 			case field.Unit == "token":
@@ -132,6 +135,9 @@ func customVendorUsageExpr(schema map[string]jsplugin.UsageFieldSchema, tiers []
 		}
 		if len(terms) == 0 {
 			return "", false
+		}
+		if surcharge != "" {
+			terms = append(terms, surcharge)
 		}
 		for i, key := range keys {
 			switch {
@@ -163,7 +169,9 @@ func customVendorUsageExpr(schema map[string]jsplugin.UsageFieldSchema, tiers []
 // customVendorTimeBandExpr renders DeepSeek's peak and off-peak prices in the
 // shape of the built-in DeepSeek expressions.
 func customVendorTimeBandExpr(price customVendorPrice) (string, bool) {
-	if !strings.HasPrefix(price.Provider, customVendorDeepSeekProvider) || len(price.Tiers) != 2 ||
+	isDeepSeek := strings.HasPrefix(price.Provider, customVendorDeepSeekProvider)
+	isMioRouter := strings.HasPrefix(price.Provider, customMioRouterProvider)
+	if (!isDeepSeek && !isMioRouter) || len(price.Tiers) != 2 ||
 		price.Tiers[0].Band != "peak" || price.Tiers[1].Band != "off_peak" {
 		return "", false
 	}
@@ -177,6 +185,9 @@ func customVendorTimeBandExpr(price customVendorPrice) (string, bool) {
 			body += " + cr * " + customVendorPriceText(*tier.CacheRead)
 		}
 		leaves = append(leaves, fmt.Sprintf(`tier("%s", %s + c * %s)`, tier.Band, body, customVendorPriceText(*tier.Output)))
+	}
+	if isMioRouter {
+		return customAlibabaPeakHours + " ? " + leaves[0] + " : " + leaves[1], true
 	}
 	return customVendorDeepSeekPeak + " ? " + leaves[0] + " : " + leaves[1], true
 }

@@ -23,6 +23,7 @@ import (
 	"github.com/QuantumNous/new-api/pkg/jsplugin"
 	"github.com/QuantumNous/new-api/plugins"
 	"github.com/QuantumNous/new-api/relay/requestplugin"
+	"github.com/QuantumNous/new-api/relaykit/dto"
 	"github.com/QuantumNous/new-api/service"
 	"github.com/QuantumNous/new-api/setting"
 	"github.com/gin-gonic/gin"
@@ -921,6 +922,44 @@ func relayPaths(meta jsplugin.Meta) []string {
 	return paths
 }
 
+// pluginDeclaredModels returns meta.Models plus any chat/relay model IDs
+// explicitly scoped on meta.Relay routes (excluding model list and balance
+// meta-routes). Preserves empty/nil when no models are declared.
+func pluginDeclaredModels(meta jsplugin.Meta) []string {
+	models := make([]string, 0, len(meta.Models))
+	seen := make(map[string]struct{}, len(meta.Models))
+	for _, m := range meta.Models {
+		trimmed := strings.TrimSpace(m)
+		if trimmed == "" {
+			continue
+		}
+		if _, ok := seen[trimmed]; !ok {
+			seen[trimmed] = struct{}{}
+			models = append(models, trimmed)
+		}
+	}
+	for _, route := range meta.Relay {
+		path := strings.TrimSpace(route.IncomingPath)
+		if path == dto.AdvancedCustomModelListPath || path == dto.AdvancedCustomBalancePath {
+			continue
+		}
+		for _, m := range route.Models {
+			trimmed := strings.TrimSpace(m)
+			if trimmed == "" {
+				continue
+			}
+			if _, ok := seen[trimmed]; !ok {
+				seen[trimmed] = struct{}{}
+				models = append(models, trimmed)
+			}
+		}
+	}
+	if len(models) == 0 {
+		return meta.Models
+	}
+	return models
+}
+
 func GetTaskPluginOptions(c *gin.Context) {
 	snapshot := jsplugin.DefaultRegistry.Snapshot()
 	seen := make(map[string]bool)
@@ -967,7 +1006,7 @@ func GetTaskPluginOptions(c *gin.Context) {
 				"baseUrl":         meta.BaseURL,
 				"sortPriority":    meta.SortPriority,
 				"website":         meta.Website,
-				"models":          meta.Models,
+				"models":          pluginDeclaredModels(loaded.Meta),
 				"channelTypes":    meta.ChannelTypes,
 				"upstreams":       meta.Upstreams,
 				"usageSchema":     meta.UsageSchema,

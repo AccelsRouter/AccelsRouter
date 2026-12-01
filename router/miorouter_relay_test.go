@@ -1,0 +1,617 @@
+package router
+
+import (
+	"context"
+	"io"
+	"maps"
+	"net/http"
+	"net/http/httptest"
+	"slices"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/constant"
+	"github.com/QuantumNous/new-api/model"
+	"github.com/QuantumNous/new-api/pkg/jsplugin"
+	"github.com/QuantumNous/new-api/relay"
+	"github.com/QuantumNous/new-api/relaykit/dto"
+	"github.com/QuantumNous/new-api/service"
+	"github.com/QuantumNous/new-api/setting/billing_setting"
+	"github.com/QuantumNous/new-api/setting/config"
+	"github.com/QuantumNous/new-api/setting/system_setting"
+
+	"github.com/gin-gonic/gin"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	"github.com/tidwall/gjson"
+)
+
+func TestMioRouterPluginContractsAndPricingSchemas(t *testing.T) {
+	plugin, found := jsplugin.DefaultRegistry.Get("miorouter")
+	require.True(t, found, "miorouter built-in plugin must be registered")
+	assert.True(t, plugin.Meta.HasTaskPart())
+	assert.True(t, plugin.Meta.HasProviderPart())
+
+	mule, foundMule := jsplugin.DefaultRegistry.Get("mulerouter")
+	require.True(t, foundMule, "mulerouter built-in plugin must remain registered")
+
+	taskModels := []string{
+		"Berry1.0", "Berry1.0_SD", "Berry1.0_HD", "Berry1.0_FHD",
+		"Berry1.0_Turbo", "Berry1.0_SD_Turbo", "Berry1.0_HD_Turbo", "Berry1.0_FHD_Turbo",
+		"Berry0.2_i2v_pro", "Berry0.2_i2v_lora", "Berry0.7_i2v_pro",
+		"Blueberry1.1", "W_animate", "flashvsr",
+		"Zimage2.0_pro", "Zimage1.0_pro", "Quenepa_image_edit_pro", "Quenepa_image_edit2.1_pro",
+		"Faces_swap", "Head_swap",
+		"Quenepa_image_3.0", "Quenepa_image_3.0_pro",
+		"Quenepa-Image-2.1-pro", "Quenepa-Image-2.1-turbo",
+		"Zimage1.0_pro_prompt", "Berry0.2_pro_prompt",
+	}
+	assert.ElementsMatch(t, taskModels, plugin.Meta.Models)
+
+	chatModels := []string{"Papaya1.0", "Quenepa_plus_character", "Quenepa3.8_max", "deepseek_v4_flash_0731"}
+	for _, m := range chatModels {
+		assert.NotContains(t, plugin.Meta.Models, m)
+		assert.True(t, plugin.Meta.RelaysModel(m), "chat model %s must be served via meta.relay", m)
+	}
+	for _, m := range taskModels {
+		assert.False(t, plugin.Meta.RelaysModel(m), "task model %s must not be marked as relayed", m)
+	}
+
+	taskExpressions := map[string]string{
+		"Berry1.0":                  `u("resolution") == "480p" ? tier("480p", u("seconds") * 0.05) : u("resolution") == "720p" ? tier("720p", u("seconds") * 0.1) : tier("1080p", u("seconds") * 0.2)`,
+		"Berry1.0_SD":               `u("resolution") == "720p" ? tier("720p", u("seconds") * 0.06) : u("resolution") == "1080p" ? tier("1080p", u("seconds") * 0.07) : u("resolution") == "2k" ? tier("2k", u("seconds") * 0.075) : tier("4k", u("seconds") * 0.1)`,
+		"Berry1.0_HD":               `u("resolution") == "1080p" ? tier("1080p", u("seconds") * 0.12) : u("resolution") == "2k" ? tier("2k", u("seconds") * 0.13) : tier("4k", u("seconds") * 0.15)`,
+		"Berry1.0_FHD":              `u("resolution") == "2k" ? tier("2k", u("seconds") * 0.23) : tier("4k", u("seconds") * 0.25)`,
+		"Berry1.0_Turbo":            `u("resolution") == "480p" ? tier("480p", u("seconds") * 0.068) : u("resolution") == "720p" ? tier("720p", u("seconds") * 0.14) : tier("1080p", u("seconds") * 0.28)`,
+		"Berry1.0_SD_Turbo":         `u("resolution") == "720p" ? tier("720p", u("seconds") * 0.075) : u("resolution") == "1080p" ? tier("1080p", u("seconds") * 0.085) : u("resolution") == "2k" ? tier("2k", u("seconds") * 0.1) : tier("4k", u("seconds") * 0.12)`,
+		"Berry1.0_HD_Turbo":         `u("resolution") == "1080p" ? tier("1080p", u("seconds") * 0.14) : u("resolution") == "2k" ? tier("2k", u("seconds") * 0.15) : tier("4k", u("seconds") * 0.17)`,
+		"Berry1.0_FHD_Turbo":        `u("resolution") == "2k" ? tier("2k", u("seconds") * 0.28) : tier("4k", u("seconds") * 0.3)`,
+		"Berry0.2_i2v_pro":          `u("resolution") == "480p" ? tier("480p", u("seconds") * 0.02) : tier("720p", u("seconds") * 0.04)`,
+		"Berry0.2_i2v_lora":         `u("resolution") == "480p" ? tier("480p", u("seconds") * 0.02) : tier("720p", u("seconds") * 0.04)`,
+		"Berry0.7_i2v_pro":          `u("resolution") == "720p" ? tier("720p", u("seconds") * 0.13) : tier("1080p", u("seconds") * 0.2)`,
+		"Blueberry1.1":              `u("resolution") == "480p" ? tier("480p", u("seconds") * 0.07) : u("resolution") == "720p" ? tier("720p", u("seconds") * 0.14) : tier("1080p", u("seconds") * 0.18)`,
+		"W_animate":                 `u("resolution") == "480p" ? tier("480p", u("seconds") * 0.053) : tier("720p", u("seconds") * 0.11)`,
+		"flashvsr":                  `u("resolution") == "720p" ? tier("720p", u("seconds") * 0.016) : u("resolution") == "1080p" ? tier("1080p", u("seconds") * 0.024) : u("resolution") == "2k" ? tier("2k", u("seconds") * 0.032) : tier("4k", u("seconds") * 0.053)`,
+		"Zimage2.0_pro":             `tier("base", u("image_count") * 0.02)`,
+		"Zimage1.0_pro":             `tier("base", u("image_count") * 0.013)`,
+		"Quenepa_image_edit_pro":    `u("input_images") == "1" ? tier("1", u("image_count") * 0.04) : u("input_images") == "2" ? tier("2", u("image_count") * 0.043) : tier("3", u("image_count") * 0.046)`,
+		"Quenepa_image_edit2.1_pro": `u("input_images") == "1" ? tier("1", u("image_count") * 0.05) : u("input_images") == "2" ? tier("2", u("image_count") * 0.053) : tier("3", u("image_count") * 0.056)`,
+		"Faces_swap":                `tier("base", u("image_count") * 0.013)`,
+		"Head_swap":                 `tier("base", u("image_count") * 0.013)`,
+		"Quenepa_image_3.0":         `tier("base", u("image_count") * 0.03 + u("input_images") * 0.003)`,
+		"Quenepa_image_3.0_pro":     `u("resolution") == "1k" ? tier("1k", u("image_count") * 0.04 + u("input_images") * 0.003) : tier("2k", u("image_count") * 0.075 + u("input_images") * 0.003)`,
+		"Quenepa-Image-2.1-pro":     `tier("base", u("image_count") * 0.04)`,
+		"Quenepa-Image-2.1-turbo":   `tier("base", u("image_count") * 0.016)`,
+		"Zimage1.0_pro_prompt":      `tier("base", u("calls") * 0.001)`,
+		"Berry0.2_pro_prompt":       `tier("base", u("calls") * 0.001)`,
+	}
+	chatExpressions := map[string]string{
+		"Papaya1.0":              `tier("base", p * 0.15 + c * 0.45)`,
+		"Quenepa_plus_character": `tier("base", p * 0.115 + c * 0.287 + cr * 0.023)`,
+		"Quenepa3.8_max":         `tier("base", p * 2 + c * 6 + cr * 0.25 + cc * 2.5)`,
+		"deepseek_v4_flash_0731": `hour("Asia/Shanghai") >= 8 && hour("Asia/Shanghai") < 22 ? tier("peak", p * 0.44 + cr * 0.044 + c * 1.32) : tier("off_peak", p * 0.22 + cr * 0.022 + c * 0.66)`,
+	}
+
+	generation := jsplugin.DefaultRegistry.Generation()
+	assert.Equal(t, []*jsplugin.LoadedPlugin{plugin, mule}, generation.PluginsByModel("flashvsr"))
+	for _, m := range taskModels {
+		if m != "flashvsr" {
+			assert.Equal(t, []*jsplugin.LoadedPlugin{plugin}, generation.PluginsByModel(m), m)
+		}
+		schema, _ := plugin.Meta.UsageForModel(m)
+		assert.NotEmpty(t, slices.Collect(maps.Keys(schema)), m)
+		assert.NoError(t, billing_setting.SmokeTestTaskExpr(taskExpressions[m], schema), m)
+	}
+	for m, expr := range chatExpressions {
+		assert.NoError(t, billing_setting.SmokeTestExpr(expr), m)
+	}
+}
+
+func TestMioRouterPluginServesChatAndAsyncTasksEndToEnd(t *testing.T) {
+	const (
+		mioKey = "sk-miorouter-test"
+		all30  = "Berry1.0,Berry1.0_SD,Berry1.0_HD,Berry1.0_FHD,Berry1.0_Turbo,Berry1.0_SD_Turbo,Berry1.0_HD_Turbo,Berry1.0_FHD_Turbo," +
+			"Berry0.2_i2v_pro,Berry0.2_i2v_lora,Berry0.7_i2v_pro,Blueberry1.1,W_animate,flashvsr," +
+			"Zimage2.0_pro,Zimage1.0_pro,Quenepa_image_edit_pro,Quenepa_image_edit2.1_pro,Faces_swap,Head_swap," +
+			"Quenepa_image_3.0,Quenepa_image_3.0_pro,Quenepa-Image-2.1-pro,Quenepa-Image-2.1-turbo," +
+			"Papaya1.0,Quenepa_plus_character,Quenepa3.8_max,deepseek_v4_flash_0731,Zimage1.0_pro_prompt,Berry0.2_pro_prompt"
+	)
+
+	fetchSetting := system_setting.GetFetchSetting()
+	previousFetch := *fetchSetting
+	fetchSetting.AllowPrivateIp = true
+	fetchSetting.AllowedPorts = []string{"1-65535"}
+	t.Cleanup(func() {
+		*fetchSetting = previousFetch
+		service.InitHttpClient()
+	})
+
+	harness := newRelayHarness(t)
+	engine := gin.New()
+	SetRelayRouter(engine)
+	SetTaskPluginProtocolRouter(engine)
+	require.NoError(t, jsplugin.DefaultRegistry.SetGenerationPreparer(newPluginGenerationBuilder(engine.Routes(), nil, productionPluginRouteHandlers).prepare))
+	t.Cleanup(func() { require.NoError(t, jsplugin.DefaultRegistry.SetGenerationPreparer(nil)) })
+	require.Empty(t, jsplugin.DefaultRegistry.RoutingErrors())
+	require.Empty(t, jsplugin.DefaultRegistry.Generation().SkippedRoutes())
+	engine.NoRoute((&pluginRouteDispatcher{registry: jsplugin.DefaultRegistry}).dispatch)
+
+	gateway := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		harness.active.Add(1)
+		defer harness.active.Add(-1)
+		engine.ServeHTTP(w, r)
+	}))
+	t.Cleanup(gateway.Close)
+
+	previousAdaptor := service.GetTaskAdaptorFunc
+	service.GetTaskAdaptorFunc = func(platform constant.TaskPlatform) service.TaskPollingAdaptor { return relay.GetTaskAdaptor(platform) }
+	t.Cleanup(func() { service.GetTaskAdaptorFunc = previousAdaptor })
+
+	expressions := map[string]string{
+		"Papaya1.0":                 `tier("base", p * 0.15 + c * 0.45)`,
+		"Quenepa_plus_character":    `tier("base", p * 0.115 + c * 0.287 + cr * 0.023)`,
+		"Quenepa3.8_max":            `tier("base", p * 2 + c * 6 + cr * 0.25 + cc * 2.5)`,
+		"deepseek_v4_flash_0731":    `hour("Asia/Shanghai") >= 8 && hour("Asia/Shanghai") < 22 ? tier("peak", p * 0.44 + cr * 0.044 + c * 1.32) : tier("off_peak", p * 0.22 + cr * 0.022 + c * 0.66)`,
+		"Berry1.0":                  `u("resolution") == "480p" ? tier("480p", u("seconds") * 0.05) : u("resolution") == "720p" ? tier("720p", u("seconds") * 0.1) : tier("1080p", u("seconds") * 0.2)`,
+		"Berry1.0_SD_Turbo":         `u("resolution") == "720p" ? tier("720p", u("seconds") * 0.075) : u("resolution") == "1080p" ? tier("1080p", u("seconds") * 0.085) : u("resolution") == "2k" ? tier("2k", u("seconds") * 0.1) : tier("4k", u("seconds") * 0.12)`,
+		"Berry0.7_i2v_pro":          `u("resolution") == "720p" ? tier("720p", u("seconds") * 0.13) : tier("1080p", u("seconds") * 0.2)`,
+		"flashvsr":                  `u("resolution") == "720p" ? tier("720p", u("seconds") * 0.016) : u("resolution") == "1080p" ? tier("1080p", u("seconds") * 0.024) : u("resolution") == "2k" ? tier("2k", u("seconds") * 0.032) : tier("4k", u("seconds") * 0.053)`,
+		"Zimage2.0_pro":             `tier("base", u("image_count") * 0.02)`,
+		"Quenepa_image_edit2.1_pro": `u("input_images") == "1" ? tier("1", u("image_count") * 0.05) : u("input_images") == "2" ? tier("2", u("image_count") * 0.053) : tier("3", u("image_count") * 0.056)`,
+		"Quenepa_image_3.0_pro":     `u("resolution") == "1k" ? tier("1k", u("image_count") * 0.04 + u("input_images") * 0.003) : tier("2k", u("image_count") * 0.075 + u("input_images") * 0.003)`,
+		"Zimage1.0_pro_prompt":      `tier("base", u("calls") * 0.001)`,
+	}
+	modes := make(map[string]string, len(expressions))
+	for m := range expressions {
+		modes[m] = "tiered_expr"
+	}
+	saved := map[string]string{}
+	require.NoError(t, config.GlobalConfig.SaveToDB(func(option, value string) error {
+		if option == "billing_setting.billing_mode" || option == "billing_setting.billing_expr" {
+			saved[option] = value
+		}
+		return nil
+	}))
+	t.Cleanup(func() { require.NoError(t, config.GlobalConfig.LoadFromDB(saved)) })
+	modeJSON, err := common.Marshal(modes)
+	require.NoError(t, err)
+	exprJSON, err := common.Marshal(expressions)
+	require.NoError(t, err)
+	require.NoError(t, config.GlobalConfig.LoadFromDB(map[string]string{
+		"billing_setting.billing_mode": string(modeJSON),
+		"billing_setting.billing_expr": string(exprJSON),
+	}))
+
+	installMioChannel := func(t *testing.T) *model.Channel {
+		ch := harness.pluginChannel("miorouter", mioKey)
+		ch.Models = all30
+		return harness.install(t, ch)
+	}
+
+	callJSON := func(t *testing.T, method, path, body string) (int, string) {
+		req, err := http.NewRequest(method, gateway.URL+path, strings.NewReader(body))
+		require.NoError(t, err)
+		req.Header.Set("Authorization", "Bearer "+relayTestToken)
+		if body != "" {
+			req.Header.Set("Content-Type", "application/json")
+		}
+		resp, err := http.DefaultClient.Do(req)
+		require.NoError(t, err)
+		defer resp.Body.Close()
+		raw, err := io.ReadAll(resp.Body)
+		require.NoError(t, err)
+		harness.waitIdle(t)
+		return resp.StatusCode, string(raw)
+	}
+	spent := func(t *testing.T) int {
+		var user model.User
+		require.NoError(t, model.DB.First(&user, harness.userID).Error)
+		return 100_000_000 - user.Quota
+	}
+	quota := func(dollars float64) int { return int(dollars*common.QuotaPerUnit + 0.5) }
+	lastTask := func(t *testing.T) model.Task {
+		var task model.Task
+		require.NoError(t, model.DB.Order("id DESC").First(&task).Error)
+		return task
+	}
+	pollNext := func(t *testing.T, channel *model.Channel) model.Task {
+		task := lastTask(t)
+		upID := task.GetUpstreamTaskID()
+		service.DispatchPlatformUpdate(context.Background(), task.Platform, map[int][]string{channel.Id: {upID}}, map[string]*model.Task{upID: &task})
+		return lastTask(t)
+	}
+
+	t.Run("chat models relay with mtree prefix and protocol-specific paths", func(t *testing.T) {
+		installMioChannel(t)
+		harness.upstream.respond = func(w http.ResponseWriter, _ int, req capturedRequest) {
+			if strings.Contains(req.Body, `"stream":true`) {
+				w.Header().Set("Content-Type", "text/event-stream")
+				_, _ = io.WriteString(w, "data: {\"id\":\"c1\",\"object\":\"chat.completion.chunk\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"OK\"}}]}\n\n")
+				_, _ = io.WriteString(w, "data: {\"id\":\"c1\",\"object\":\"chat.completion.chunk\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}],\"usage\":{\"prompt_tokens\":10,\"completion_tokens\":2,\"total_tokens\":12}}\n\n")
+				_, _ = io.WriteString(w, "data: [DONE]\n\n")
+				return
+			}
+			w.Header().Set("Content-Type", "application/json")
+			switch {
+			case strings.HasSuffix(req.URL, "/v1/messages"):
+				_, _ = io.WriteString(w, `{"id":"msg_1","type":"message","role":"assistant","model":"mtree/Papaya1.0","content":[{"type":"text","text":"OK"}],"stop_reason":"end_turn","usage":{"input_tokens":10,"output_tokens":2}}`)
+			case strings.HasSuffix(req.URL, "/v1/responses"):
+				_, _ = io.WriteString(w, `{"id":"resp_1","object":"response","status":"completed","model":"mtree/Papaya1.0","output":[{"type":"message","role":"assistant","status":"completed","content":[{"type":"output_text","text":"OK"}]}],"usage":{"input_tokens":10,"output_tokens":2,"total_tokens":12}}`)
+			default:
+				writeChat(w, req)
+			}
+		}
+
+		for name, tc := range map[string]struct {
+			path, body, wantURL, wantModel, wantAnthropicVer string
+		}{
+			"papaya chat completions": {
+				path:      "/v1/chat/completions",
+				body:      `{"model":"Papaya1.0","messages":[{"role":"user","content":"hi"}],"max_tokens":16}`,
+				wantURL:   "/vendors/mtree/Papaya1.0/v1/chat/completions",
+				wantModel: "mtree/Papaya1.0",
+			},
+			"papaya responses": {
+				path:      "/v1/responses",
+				body:      `{"model":"Papaya1.0","input":"hi"}`,
+				wantURL:   "/vendors/mtree/Papaya1.0/v1/responses",
+				wantModel: "mtree/Papaya1.0",
+			},
+			"papaya messages": {
+				path:             "/v1/messages",
+				body:             `{"model":"Papaya1.0","max_tokens":16,"messages":[{"role":"user","content":"hi"}]}`,
+				wantURL:          "/vendors/mtree/Papaya1.0/v1/messages",
+				wantModel:        "mtree/Papaya1.0",
+				wantAnthropicVer: "2023-06-01",
+			},
+			"papaya gemini generateContent": {
+				path:      "/v1beta/models/Papaya1.0:generateContent",
+				body:      `{"contents":[{"role":"user","parts":[{"text":"hi"}]}]}`,
+				wantURL:   "/vendors/mtree/Papaya1.0/v1/chat/completions",
+				wantModel: "mtree/Papaya1.0",
+			},
+			"papaya streaming SSE": {
+				path:      "/v1/chat/completions",
+				body:      `{"model":"Papaya1.0","stream":true,"messages":[{"role":"user","content":"hi"}],"max_tokens":16}`,
+				wantURL:   "/vendors/mtree/Papaya1.0/v1/chat/completions",
+				wantModel: "mtree/Papaya1.0",
+			},
+			"character converts responses to chat completions": {
+				path:      "/v1/responses",
+				body:      `{"model":"Quenepa_plus_character","input":"hello"}`,
+				wantURL:   "/vendors/mtree/Quenepa_plus_character/v1/chat/completions",
+				wantModel: "mtree/Quenepa_plus_character",
+			},
+			"quenepa 3.8 max chat": {
+				path:      "/v1/chat/completions",
+				body:      `{"model":"Quenepa3.8_max","messages":[{"role":"user","content":"hi"}]}`,
+				wantURL:   "/vendors/mtree/Quenepa3.8_max/v1/chat/completions",
+				wantModel: "mtree/Quenepa3.8_max",
+			},
+			"deepseek v4 flash 0731 chat": {
+				path:      "/v1/chat/completions",
+				body:      `{"model":"deepseek_v4_flash_0731","messages":[{"role":"user","content":"hi"}]}`,
+				wantURL:   "/vendors/mtree/deepseek_v4_flash_0731/v1/chat/completions",
+				wantModel: "mtree/deepseek_v4_flash_0731",
+			},
+		} {
+			t.Run(name, func(t *testing.T) {
+				harness.upstream.reset()
+				status, body := callJSON(t, http.MethodPost, tc.path, tc.body)
+				require.Equal(t, http.StatusOK, status, body)
+				reqs := harness.upstream.captured()
+				require.Len(t, reqs, 1)
+				assert.Equal(t, tc.wantURL, reqs[0].URL)
+				assert.Equal(t, "Bearer "+mioKey, reqs[0].Header.Get("Authorization"))
+				assert.Equal(t, tc.wantModel, gjson.Get(reqs[0].Body, "model").String())
+				if tc.wantAnthropicVer != "" {
+					assert.Equal(t, tc.wantAnthropicVer, reqs[0].Header.Get("anthropic-version"))
+				}
+			})
+		}
+	})
+
+	t.Run("native /miorouter/vendors/mtree/:model/v1/generation submit/poll/settle/refund", func(t *testing.T) {
+		ch := installMioChannel(t)
+		for _, tc := range []struct {
+			name        string
+			path        string
+			body        string
+			wantUpPath  string
+			wantUpModel string
+			created     string
+			running     string
+			done        string
+			failed      string
+			reserved    float64
+			settled     float64
+			checkDone   func(t *testing.T, statusBody string)
+		}{
+			{
+				name:        "Berry1.0_SD_Turbo settles on usage.duration without adding input duration",
+				path:        "/miorouter/vendors/mtree/Berry1.0_SD_Turbo/v1/generation",
+				body:        `{"input":{"payload":{"prompt":"coastal sunset","resolution":"1080P","duration":5,"disable_content_moderation":false}}}`,
+				wantUpPath:  "/vendors/mtree/Berry1.0_SD_Turbo/v1/generation",
+				wantUpModel: "mtree/Berry1.0_SD_Turbo",
+				created:     `{"code":"200","message":"Success","output":{"task_id":"mio-berry-1","task_status":"PENDING"},"request_id":"req-1"}`,
+				running:     `{"code":"200","message":"Success","output":{"task_id":"mio-berry-1","task_status":"RUNNING"},"request_id":"req-1"}`,
+				done:        `{"code":"200","message":"Success","output":{"task_id":"mio-berry-1","task_status":"SUCCEEDED","video_url":["` + harness.upstream.URL + `/media/berry.mp4"]},"usage":{"duration":5,"input_video_duration":0,"output_video_duration":5,"resolution":"1080p"}}`,
+				failed:      `{"code":"500","message":"Generation failed","output":{"task_id":"mio-berry-1","task_status":"FAILED"},"request_id":"req-fail"}`,
+				reserved:    5 * 0.085,
+				settled:     5 * 0.085,
+				checkDone: func(t *testing.T, statusBody string) {
+					assert.Equal(t, "SUCCEEDED", gjson.Get(statusBody, "output.task_status").String())
+					assert.NotEmpty(t, gjson.Get(statusBody, "output.video_url.0").String())
+				},
+			},
+			{
+				name:        "Flashvsr maps to canonical flashvsr and settles from 120s max reserve to 8s",
+				path:        "/miorouter/vendors/mtree/Flashvsr/v1/generation",
+				body:        `{"video":"https://cdn.example/in.mp4","target_resolution":"4k"}`,
+				wantUpPath:  "/vendors/mtree/Flashvsr/v1/generation",
+				wantUpModel: "mtree/Flashvsr",
+				created:     `{"code":"200","message":"Success","output":{"task_id":"mio-vsr-1","task_status":"PENDING"}}`,
+				running:     `{"code":"200","message":"Success","output":{"task_id":"mio-vsr-1","task_status":"RUNNING"}}`,
+				done:        `{"code":"200","message":"Success","output":{"task_id":"mio-vsr-1","task_status":"SUCCEEDED","video_url":["` + harness.upstream.URL + `/media/vsr.mp4"]},"usage":{"duration":8,"input_video_duration":8,"output_video_duration":8,"resolution":"4k"}}`,
+				failed:      `{"code":"3005","message":"execution error","output":{"task_id":"mio-vsr-1","task_status":"FAILED"}}`,
+				reserved:    120 * 0.053,
+				settled:     8 * 0.053,
+				checkDone: func(t *testing.T, statusBody string) {
+					assert.Equal(t, "SUCCEEDED", gjson.Get(statusBody, "output.task_status").String())
+					assert.NotEmpty(t, gjson.Get(statusBody, "output.video_url.0").String())
+				},
+			},
+			{
+				name:        "Berry0.7_i2v_pro 720p pricing",
+				path:        "/miorouter/vendors/mtree/Berry0.7_i2v_pro/v1/generation",
+				body:        `{"prompt":"rain","image":"https://cdn.example/a.png","resolution":"720p","duration":4}`,
+				wantUpPath:  "/vendors/mtree/Berry0.7_i2v_pro/v1/generation",
+				wantUpModel: "mtree/Berry0.7_i2v_pro",
+				created:     `{"code":"200","message":"Success","output":{"task_id":"mio-b07p-1","task_status":"PENDING"}}`,
+				running:     `{"code":"200","message":"Success","output":{"task_id":"mio-b07p-1","task_status":"RUNNING"}}`,
+				done:        `{"code":"200","message":"Success","output":{"task_id":"mio-b07p-1","task_status":"SUCCEEDED","video_url":["` + harness.upstream.URL + `/media/b07p.mp4"]},"usage":{"duration":4,"resolution":"720p"}}`,
+				failed:      `{"code":"3005","message":"failed","output":{"task_id":"mio-b07p-1","task_status":"FAILED"}}`,
+				reserved:    4 * 0.13,
+				settled:     4 * 0.13,
+			},
+			{
+				name:        "Quenepa_image_3.0_pro charges input images plus 2K output",
+				path:        "/miorouter/vendors/mtree/Quenepa_image_3.0_pro/v1/generation",
+				body:        `{"prompt":"portrait","image":"https://cdn.example/a.png","reference_images":["https://cdn.example/b.png"],"resolution":"2K"}`,
+				wantUpPath:  "/vendors/mtree/Quenepa_image_3.0_pro/v1/generation",
+				wantUpModel: "mtree/Quenepa_image_3.0_pro",
+				created:     `{"code":"200","message":"Success","output":{"task_id":"mio-q3p-1","task_status":"PENDING"}}`,
+				running:     `{"code":"200","message":"Success","output":{"task_id":"mio-q3p-1","task_status":"RUNNING"}}`,
+				done:        `{"code":"200","message":"Success","output":{"task_id":"mio-q3p-1","task_status":"SUCCEEDED","image_url":["` + harness.upstream.URL + `/media/q3p.png"]}}`,
+				failed:      `{"code":"451","message":"safety block","output":{"task_id":"mio-q3p-1","task_status":"FAILED"}}`,
+				reserved:    0.075 + 2*0.003,
+				settled:     0.075 + 2*0.003,
+				checkDone: func(t *testing.T, statusBody string) {
+					assert.Equal(t, "SUCCEEDED", gjson.Get(statusBody, "output.task_status").String())
+					assert.NotEmpty(t, gjson.Get(statusBody, "output.image_url.0").String())
+				},
+			},
+			{
+				name:        "Quenepa_image_edit2.1_pro 2 input images band",
+				path:        "/miorouter/vendors/mtree/Quenepa_image_edit2.1_pro/v1/generation",
+				body:        `{"image":"https://cdn.example/a.png","reference_images":["https://cdn.example/b.png"],"prompt":"blend"}`,
+				wantUpPath:  "/vendors/mtree/Quenepa_image_edit2.1_pro/v1/generation",
+				wantUpModel: "mtree/Quenepa_image_edit2.1_pro",
+				created:     `{"code":"200","message":"Success","output":{"task_id":"mio-qe21-1","task_status":"PENDING"}}`,
+				running:     `{"code":"200","message":"Success","output":{"task_id":"mio-qe21-1","task_status":"RUNNING"}}`,
+				done:        `{"code":"200","message":"Success","output":{"task_id":"mio-qe21-1","task_status":"SUCCEEDED","image_url":["` + harness.upstream.URL + `/media/qe21.png"]}}`,
+				failed:      `{"code":"3005","message":"edit fail","output":{"task_id":"mio-qe21-1","task_status":"FAILED"}}`,
+				reserved:    0.053,
+				settled:     0.053,
+			},
+			{
+				name:        "Zimage1.0_pro_prompt inline text result",
+				path:        "/miorouter/vendors/mtree/Zimage1.0_pro_prompt/v1/generation",
+				body:        `{"prompt":"cat"}`,
+				wantUpPath:  "/vendors/mtree/Zimage1.0_pro_prompt/v1/generation",
+				wantUpModel: "mtree/Zimage1.0_pro_prompt",
+				created:     `{"code":"200","message":"Success","output":{"task_id":"mio-pr-1","task_status":"PENDING"}}`,
+				running:     `{"code":"200","message":"Success","output":{"task_id":"mio-pr-1","task_status":"RUNNING"}}`,
+				done:        `{"code":"200","message":"Success","output":{"task_id":"mio-pr-1","task_status":"SUCCEEDED","text":"A cinematic portrait of a calico cat"}}`,
+				failed:      `{"code":"3005","message":"prompt fail","output":{"task_id":"mio-pr-1","task_status":"FAILED"}}`,
+				reserved:    0.001,
+				settled:     0.001,
+				checkDone: func(t *testing.T, statusBody string) {
+					assert.Equal(t, "A cinematic portrait of a calico cat", gjson.Get(statusBody, "output.text").String())
+				},
+			},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				var reply atomic.Pointer[string]
+				harness.upstream.respond = func(w http.ResponseWriter, _ int, req capturedRequest) {
+					w.Header().Set("Content-Type", "application/json")
+					if req.Method == http.MethodPost {
+						_, _ = io.WriteString(w, tc.created)
+						return
+					}
+					_, _ = io.WriteString(w, *reply.Load())
+				}
+				harness.upstream.reset()
+				before := spent(t)
+
+				status, body := callJSON(t, http.MethodPost, tc.path, tc.body)
+				require.Equal(t, http.StatusOK, status, body)
+				reqs := harness.upstream.captured()
+				require.Len(t, reqs, 1)
+				assert.Equal(t, tc.wantUpPath, reqs[0].URL)
+				assert.Equal(t, "Bearer "+mioKey, reqs[0].Header.Get("Authorization"))
+				assert.Equal(t, tc.wantUpModel, gjson.Get(reqs[0].Body, "model").String())
+				assert.True(t, gjson.Get(reqs[0].Body, "input.payload").Exists())
+
+				task := lastTask(t)
+				assert.Equal(t, task.TaskID, gjson.Get(body, "output.task_id").String())
+				assert.NotContains(t, body, task.GetUpstreamTaskID())
+				assert.Equal(t, quota(tc.reserved), spent(t)-before)
+
+				reply.Store(&tc.running)
+				task = pollNext(t, ch)
+				assert.Equal(t, model.TaskStatus(model.TaskStatusInProgress), task.Status)
+
+				reply.Store(&tc.done)
+				task = pollNext(t, ch)
+				assert.Equal(t, model.TaskStatus(model.TaskStatusSuccess), task.Status)
+				assert.Equal(t, quota(tc.settled), spent(t)-before)
+
+				status, statusBody := callJSON(t, http.MethodGet, tc.path+"/"+task.TaskID, "")
+				require.Equal(t, http.StatusOK, status, statusBody)
+				assert.Equal(t, task.TaskID, gjson.Get(statusBody, "output.task_id").String())
+				if tc.checkDone != nil {
+					tc.checkDone(t, statusBody)
+				}
+
+				beforeFail := spent(t)
+				status, _ = callJSON(t, http.MethodPost, tc.path, tc.body)
+				require.Equal(t, http.StatusOK, status)
+				reply.Store(&tc.failed)
+				task = pollNext(t, ch)
+				assert.Equal(t, model.TaskStatus(model.TaskStatusFailure), task.Status)
+				assert.Zero(t, spent(t)-beforeFail)
+			})
+		}
+	})
+
+	t.Run("openai_video, openai_image, openai_responses and new_api cascade", func(t *testing.T) {
+		ch := installMioChannel(t)
+		const fakeMP4 = "MIO_MP4"
+		var mode atomic.Pointer[string]
+		m := "video"
+		mode.Store(&m)
+		harness.upstream.respond = func(w http.ResponseWriter, _ int, req capturedRequest) {
+			if req.URL == "/media/mio.mp4" {
+				w.Header().Set("Content-Type", "video/mp4")
+				_, _ = io.WriteString(w, fakeMP4)
+				return
+			}
+			w.Header().Set("Content-Type", "application/json")
+			if req.Method == http.MethodPost {
+				_, _ = io.WriteString(w, `{"code":"200","message":"Success","output":{"task_id":"mio-proto-1","task_status":"PENDING"}}`)
+				return
+			}
+			switch *mode.Load() {
+			case "prompt":
+				_, _ = io.WriteString(w, `{"code":"200","message":"Success","output":{"task_id":"mio-proto-1","task_status":"SUCCEEDED","text":"Refined sunset lake prompt"}}`)
+			case "image":
+				_, _ = io.WriteString(w, `{"code":"200","message":"Success","output":{"task_id":"mio-proto-1","task_status":"SUCCEEDED","image_url":["https://cdn.example/z2pro.png"]}}`)
+			default:
+				_, _ = io.WriteString(w, `{"code":"200","message":"Success","output":{"task_id":"mio-proto-1","task_status":"SUCCEEDED","video_url":["`+harness.upstream.URL+`/media/mio.mp4"]},"usage":{"duration":6,"output_video_duration":6,"resolution":"1080p"}}`)
+			}
+		}
+
+		// Berry1.0 duration -1 reserves 30s at 1080p ($6.00), settles at 6s ($1.20), serves /content.
+		before := spent(t)
+		status, body := callJSON(t, http.MethodPost, "/v1/videos", `{"model":"Berry1.0","prompt":"ocean","seconds":-1,"resolution":"1080p"}`)
+		require.Equal(t, http.StatusOK, status, body)
+		assert.Equal(t, quota(30*0.2), spent(t)-before)
+
+		task := pollNext(t, ch)
+		assert.Equal(t, model.TaskStatus(model.TaskStatusSuccess), task.Status)
+		assert.Equal(t, quota(6*0.2), spent(t)-before)
+
+		contentReq, err := http.NewRequest(http.MethodGet, gateway.URL+"/v1/videos/"+task.TaskID+"/content", nil)
+		require.NoError(t, err)
+		contentReq.Header.Set("Authorization", "Bearer "+relayTestToken)
+		contentResp, err := http.DefaultClient.Do(contentReq)
+		require.NoError(t, err)
+		rawBytes, err := io.ReadAll(contentResp.Body)
+		contentResp.Body.Close()
+		require.NoError(t, err)
+		assert.Equal(t, http.StatusOK, contentResp.StatusCode)
+		assert.Equal(t, fakeMP4, string(rawBytes))
+
+		// Zimage2.0_pro via /v1/images/generations.
+		imgMode := "image"
+		mode.Store(&imgMode)
+		go func() {
+			for range 100 {
+				var task model.Task
+				if err := model.DB.Where("status = ? AND channel_id = ?", model.TaskStatusSubmitted, ch.Id).Order("id DESC").First(&task).Error; err == nil {
+					upID := task.GetUpstreamTaskID()
+					service.DispatchPlatformUpdate(context.Background(), task.Platform, map[int][]string{ch.Id: {upID}}, map[string]*model.Task{upID: &task})
+					return
+				}
+				time.Sleep(15 * time.Millisecond)
+			}
+		}()
+		beforeImg := spent(t)
+		status, imgBody := callJSON(t, http.MethodPost, "/v1/images/generations", `{"model":"Zimage2.0_pro","prompt":"vase","size":"1024x1024"}`)
+		require.Equal(t, http.StatusOK, status, imgBody)
+		assert.Equal(t, quota(0.02), spent(t)-beforeImg)
+		assert.Contains(t, gjson.Get(imgBody, "data.0.url").String(), "z2pro.png")
+
+		// Prompt optimization via /v1/responses background mode returns inline text.
+		prMode := "prompt"
+		mode.Store(&prMode)
+		beforePr := spent(t)
+		status, respCreate := callJSON(t, http.MethodPost, "/v1/responses", `{"model":"Zimage1.0_pro_prompt","input":"sunset lake","background":true}`)
+		require.Equal(t, http.StatusOK, status, respCreate)
+		assert.Equal(t, quota(0.001), spent(t)-beforePr)
+		respID := gjson.Get(respCreate, "id").String()
+		pollNext(t, ch)
+		status, respGet := callJSON(t, http.MethodGet, "/v1/responses/"+respID, "")
+		require.Equal(t, http.StatusOK, status, respGet)
+		assert.Equal(t, "Refined sunset lake prompt", gjson.Get(respGet, "output.0.content.0.text").String())
+
+		// New API cascade adds /miorouter prefix.
+		casc := harness.newChannel(constant.ChannelTypeNewAPI, "sk-mio-cascade")
+		casc.Models = "Berry1.0_SD_Turbo"
+		casc.SetSetting(dto.ChannelSettings{TaskExtendPluginKeys: []string{"miorouter"}})
+		harness.install(t, casc)
+		harness.upstream.reset()
+		status, body = callJSON(t, http.MethodPost, "/v1/videos", `{"model":"Berry1.0_SD_Turbo","prompt":"city","resolution":"720p","seconds":4}`)
+		require.Equal(t, http.StatusOK, status, body)
+		reqs := harness.upstream.captured()
+		require.Len(t, reqs, 1)
+		assert.Equal(t, "/miorouter/vendors/mtree/Berry1.0_SD_Turbo/v1/generation", reqs[0].URL)
+	})
+
+	t.Run("invalid requests are refused before reserving quota or calling upstream", func(t *testing.T) {
+		installMioChannel(t)
+		for name, tc := range map[string]struct {
+			path, body, errSubstr string
+		}{
+			"Quenepa_image_edit2.1_pro > 3 input images": {
+				path:      "/miorouter/vendors/mtree/Quenepa_image_edit2.1_pro/v1/generation",
+				body:      `{"image":"https://cdn.example/1.png","reference_images":["https://cdn.example/2.png","https://cdn.example/3.png","https://cdn.example/4.png"],"prompt":"edit"}`,
+				errSubstr: "accepts at most 3 input images",
+			},
+			"Flashvsr missing resolution": {
+				path:      "/v1/videos",
+				body:      `{"model":"flashvsr","video":"https://cdn.example/in.mp4"}`,
+				errSubstr: "resolution is required",
+			},
+			"Faces_swap missing face_image": {
+				path:      "/miorouter/vendors/mtree/Faces_swap/v1/generation",
+				body:      `{"image":"https://cdn.example/1.png"}`,
+				errSubstr: "requires face_image",
+			},
+			"Zimage2.0_pro n > 128": {
+				path:      "/v1/images/generations",
+				body:      `{"model":"Zimage2.0_pro","prompt":"vase","n":129}`,
+				errSubstr: "between 1 and 128",
+			},
+			"seed out of bounds": {
+				path:      "/miorouter/vendors/mtree/Berry1.0/v1/generation",
+				body:      `{"prompt":"cat","seed":-2}`,
+				errSubstr: "seed must be an integer between -1 and",
+			},
+		} {
+			t.Run(name, func(t *testing.T) {
+				harness.upstream.reset()
+				before := spent(t)
+				status, body := callJSON(t, http.MethodPost, tc.path, tc.body)
+				assert.Equal(t, http.StatusBadRequest, status, body)
+				assert.Contains(t, body, tc.errSubstr)
+				assert.Empty(t, harness.upstream.captured())
+				assert.Zero(t, spent(t)-before)
+			})
+		}
+	})
+}
