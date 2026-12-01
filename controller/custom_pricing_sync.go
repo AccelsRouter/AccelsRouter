@@ -3,6 +3,7 @@ package controller
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"strings"
 
@@ -36,7 +37,15 @@ func fetchCustomPricingSync(ctx context.Context, client *http.Client, upstream d
 		if err != nil {
 			return nil, true, err
 		}
-		return customPricingSyncResult(convertCustomBytePlusPricesToBillingExpr(prices))
+		page, err := fetchCustomVendorBody(ctx, client, customBytePlusPricingPageURL)
+		if err != nil {
+			return nil, true, fmt.Errorf("fetch BytePlus pricing page: %w", err)
+		}
+		listPrices, err := parseCustomBytePlusVendorPricing(page)
+		if err != nil {
+			return nil, true, fmt.Errorf("parse BytePlus pricing page: %w", err)
+		}
+		return customPricingSyncResult(convertCustomBytePlusPricesToBillingExpr(prices, listPrices))
 	case isCustomAlibabaIntlBaseURL(upstream.BaseURL):
 		channel, err := model.GetChannelById(upstream.ID, true)
 		if err != nil || model.IsByokChannel(upstream.ID) {

@@ -12,11 +12,13 @@ import (
 	"net/http"
 	"net/url"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/setting"
+	"github.com/shopspring/decimal"
 )
 
 // WonderGate acquiring gateway client.
@@ -45,6 +47,7 @@ const (
 	// clock and the gateway's.
 	wonderGateSearchTimeLayout = "2006-01-02 15:04:05"
 	wonderGateSearchTimePad    = 24 * time.Hour
+	wonderGateSearchMaxSpan    = 28 * 24 * time.Hour
 )
 
 // WonderGateCheckoutRequest is the subset of /checkout/payment fields we send.
@@ -240,14 +243,16 @@ func WonderGateNotificationString(fields map[string]json.RawMessage, key string)
 // Each data entry's code carries the transaction status (100 approved, 101
 // declined, 102 pending, 103 closed).
 type wonderGateOrderSearchResult struct {
-	Code    int    `json:"code"`
-	Message string `json:"message"`
-	Data    []struct {
-		Code          int    `json:"code"`
-		Message       string `json:"message"`
-		TransactionID string `json:"transactionId"`
-		UniqueID      string `json:"uniqueId"`
-	} `json:"data"`
+	Code    int                     `json:"code"`
+	Message string                  `json:"message"`
+	Data    []wonderGateSearchEntry `json:"data"`
+}
+
+type wonderGateSearchEntry struct {
+	Code                int    `json:"code"`
+	TransactionID       string `json:"transactionId"`
+	TransactionAmount   string `json:"transactionAmount"`
+	TransactionCurrency string `json:"transactionCurrency"`
 }
 
 // ErrWonderGateOrderNotFound is returned when the gateway has no record of
@@ -264,7 +269,7 @@ var ErrWonderGateOrderNotFound = errors.New("wondergate order not found")
 // verified against our transactionId client-side, and entries that do not
 // echo a transactionId are never trusted for crediting.
 // createdAtUnix bounds the mandatory startDate/endingDate params.
-func QueryWonderGateOrderCode(ctx context.Context, transactionId string, createdAtUnix int64) (int, error) {
+func QueryWonderGateOrderCode(ctx context.Context, transactionId string, createdAtUnix int64, expectedAmount float64) (int, error) {
 	merchantId, secretKey, _ := setting.WonderGateActiveCredentials()
 	if merchantId == "" || secretKey == "" {
 		return 0, errors.New("WonderGate 凭证未配置")
@@ -276,8 +281,13 @@ func QueryWonderGateOrderCode(ctx context.Context, transactionId string, created
 	createdAt := time.Unix(createdAtUnix, 0)
 	params := url.Values{}
 	params.Set("transactionId", transactionId)
-	params.Set("startDate", createdAt.Add(-wonderGateSearchTimePad).Format(wonderGateSearchTimeLayout))
-	params.Set("endingDate", time.Now().Add(wonderGateSearchTimePad).Format(wonderGateSearchTimeLayout))
+	start := createdAt.Add(-wonderGateSearchTimePad)
+	end := time.Now().Add(wonderGateSearchTimePad)
+	if latest := start.Add(wonderGateSearchMaxSpan); end.After(latest) {
+		end = latest
+	}
+	params.Set("startDate", start.Format(wonderGateSearchTimeLayout))
+	params.Set("endingDate", end.Format(wonderGateSearchTimeLayout))
 
 	reqURL := strings.TrimRight(setting.WonderGateGatewayBaseURL(), "/") + wonderGateSearchOrderPath + "?" + params.Encode()
 	httpReq, err := http.NewRequestWithContext(ctx, http.MethodGet, reqURL, nil)
@@ -303,14 +313,14 @@ func QueryWonderGateOrderCode(ctx context.Context, transactionId string, created
 	if result.Code != wonderGateCodeSearchSuccess {
 		return 0, fmt.Errorf("WonderGate 订单查询失败: code=%d message=%q", result.Code, result.Message)
 	}
-	return matchWonderGateOrderCode(result, transactionId)
+	return matchWonderGateOrderCode(result, transactionId, expectedAmount)
 }
 
 // matchWonderGateOrderCode attributes a status code from the search result to
 // OUR transactionId. This is a billing boundary: crediting on an entry that
 // belongs to a different order turns someone else's approval into free quota,
 // so only an exact transactionId echo is trusted and ambiguity always errs.
-func matchWonderGateOrderCode(result wonderGateOrderSearchResult, transactionId string) (int, error) {
+func matchWonderGateOrderCode(result wonderGateOrderSearchResult, transactionId string, expectedAmount float64) (int, error) {
 	if len(result.Data) == 0 {
 		return 0, ErrWonderGateOrderNotFound
 	}
@@ -328,7 +338,10 @@ func matchWonderGateOrderCode(result wonderGateOrderSearchResult, transactionId 
 		matched = true
 		code = item.Code
 		if code == WonderGateCodeTransactionSuccess {
-			break
+			if err := VerifyWonderGatePaymentAmount(item.TransactionAmount, item.TransactionCurrency, expectedAmount); err != nil {
+				return 0, err
+			}
+			return code, nil
 		}
 	}
 	if matched {
@@ -348,4 +361,16 @@ func matchWonderGateOrderCode(result wonderGateOrderSearchResult, transactionId 
 		"WonderGate 订单查询过滤失效：返回 %d 条均非目标单 trade_no=%s first_txn=%s",
 		len(result.Data), transactionId, result.Data[0].TransactionID))
 	return 0, ErrWonderGateOrderNotFound
+}
+
+// VerifyWonderGatePaymentAmount matches the provider confirmation to the
+// checkout amount and the active merchant's configured currency.
+func VerifyWonderGatePaymentAmount(amount, currency string, expectedAmount float64) error {
+	paid, paidErr := decimal.NewFromString(amount)
+	expected, expectedErr := decimal.NewFromString(strconv.FormatFloat(expectedAmount, 'f', 2, 64))
+	if paidErr != nil || expectedErr != nil || !expected.IsPositive() || !paid.Equal(expected) ||
+		currency == "" || !strings.EqualFold(currency, setting.WonderGateCurrency) {
+		return errors.New("WonderGate payment amount or currency does not match the order")
+	}
+	return nil
 }

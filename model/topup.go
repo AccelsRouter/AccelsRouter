@@ -58,9 +58,10 @@ const (
 )
 
 var (
-	ErrPaymentMethodMismatch = errors.New("payment method mismatch")
-	ErrTopUpNotFound         = errors.New("topup not found")
-	ErrTopUpStatusInvalid    = errors.New("topup status invalid")
+	ErrPaymentMethodMismatch   = errors.New("payment method mismatch")
+	ErrTopUpNotFound           = errors.New("topup not found")
+	ErrTopUpStatusInvalid      = errors.New("topup status invalid")
+	ErrWonderGateTopUpReversed = errors.New("WonderGate order was previously credited and reversed")
 	// The quota errors reach the web console, so they carry message keys.
 	ErrInvalidTopUpQuota        error = common.NewMessage("Invalid top-up quota")
 	ErrTopUpQuotaLimitExceeded  error = common.NewMessage("Top-up quota limit exceeded")
@@ -567,6 +568,9 @@ func ManualCompleteTopUp(tradeNo string, callerIp string) error {
 		if topUp.Status == common.TopUpStatusSuccess {
 			return nil
 		}
+		if topUp.PaymentProvider == PaymentProviderWonderGate {
+			return errors.New("WonderGate approval must be verified before completing the order")
+		}
 
 		if topUp.Status != common.TopUpStatusPending {
 			return common.NewMessage("Order is not pending payment and cannot be completed")
@@ -808,8 +812,9 @@ func RechargeWaffoPancake(tradeNo string) (err error) {
 	return nil
 }
 
-// RechargeWonderGate credits a WonderGate top-up on a successful notification.
-// Idempotent and row-locked.
+// RechargeWonderGate credits an independently verified WonderGate approval.
+// A failed order with no completion timestamp has never been credited, so a
+// later approval can recover it. Previously reversed payments require review.
 func RechargeWonderGate(tradeNo string, callerIp string) (err error) {
 	if tradeNo == "" {
 		return errors.New("未提供支付单号")
@@ -838,8 +843,14 @@ func RechargeWonderGate(tradeNo string, callerIp string) (err error) {
 			return nil // idempotent
 		}
 
-		if topUp.Status != common.TopUpStatusPending {
-			return errors.New("充值订单状态错误")
+		switch topUp.Status {
+		case common.TopUpStatusPending:
+		case common.TopUpStatusFailed:
+			if topUp.CompleteTime != 0 {
+				return ErrWonderGateTopUpReversed
+			}
+		default:
+			return ErrTopUpStatusInvalid
 		}
 
 		var quotaErr error
@@ -850,12 +861,12 @@ func RechargeWonderGate(tradeNo string, callerIp string) (err error) {
 			return ErrInvalidTopUpQuota
 		}
 
-		// The order moves to success only from pending, so a webhook and the
-		// reconcile poller on two instances (or SQLite, which takes no row
-		// lock) cannot both credit it.
-		completed := tx.Model(&TopUp{}).
-			Where("id = ? AND status = ?", topUp.Id, common.TopUpStatusPending).
-			Updates(map[string]any{"status": common.TopUpStatusSuccess, "complete_time": common.GetTimestamp()})
+		// Compare the state read above even on SQLite, which takes no row lock.
+		claim := tx.Model(&TopUp{}).Where("id = ? AND status = ?", topUp.Id, topUp.Status)
+		if topUp.Status == common.TopUpStatusFailed {
+			claim = claim.Where("(complete_time = ? OR complete_time IS NULL)", 0)
+		}
+		completed := claim.Updates(map[string]any{"status": common.TopUpStatusSuccess, "complete_time": common.GetTimestamp()})
 		if completed.Error != nil {
 			return completed.Error
 		}
@@ -868,6 +879,9 @@ func RechargeWonderGate(tradeNo string, callerIp string) (err error) {
 
 	if err != nil {
 		common.SysError("wondergate topup failed: " + err.Error())
+		if errors.Is(err, ErrWonderGateTopUpReversed) || errors.Is(err, ErrTopUpStatusInvalid) {
+			return err
+		}
 		return errors.New("充值失败，请稍后重试")
 	}
 
