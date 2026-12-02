@@ -165,6 +165,7 @@ func fetchCustomBytePlusModelPrices(ctx context.Context, client *http.Client, en
 func convertCustomBytePlusPricesToBillingExpr(models []customBytePlusModelPrice, listPrices map[string]customVendorPrice) map[string]any {
 	modes := make(map[string]string)
 	exprs := make(map[string]string)
+	skipped := make(map[string]string)
 	for _, item := range models {
 		name := strings.TrimSpace(item.FoundationModelName)
 		if name == "" {
@@ -187,17 +188,23 @@ func convertCustomBytePlusPricesToBillingExpr(models []customBytePlusModelPrice,
 		}
 		expr, ok := customVendorSyncExpr(name, price)
 		if !ok {
+			if taskPrice && price.Tiers[0].Usage[customArk3DOutput] > 0 {
+				delete(modes, name)
+				delete(exprs, name)
+				skipped[name] = "BytePlus bills successful 3D files; no matching local task billing configuration"
+			}
 			continue
 		}
 		modes[name] = billing_setting.BillingModeTieredExpr
 		exprs[name] = expr
 	}
-	if len(exprs) == 0 {
+	if len(exprs) == 0 && len(skipped) == 0 {
 		return nil
 	}
 	return map[string]any{
 		billing_setting.BillingModeField: modes,
 		billing_setting.BillingExprField: exprs,
+		customPricingSkippedField:        skipped,
 	}
 }
 

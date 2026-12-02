@@ -315,6 +315,19 @@ func TestParseCustomByteDancePricing(t *testing.T) {
 	assert.Equal(t, `len <= 128000 ? tier("base", p * 0.25 + c * 2 + cr * 0.05 + ai * 3.75) : tier("tier_2", p * 0.5 + c * 4 + cr * 0.1 + ai * 7.5)`, expr)
 	assert.NotContains(t, byteplus, "deepseek-v4-pro-ga-260813")
 	assert.NotContains(t, byteplus, "glm-5-2-260617")
+	const hitem, hyper = "hitem3d-2-0-251223", "hyper3d-gen2-260112"
+	assert.Equal(t, []customVendorTier{
+		{When: map[string]string{"generation_mode": "high-precision_textured_model"}, Usage: map[string]float64{customArk3DOutput: 1.8}},
+		{When: map[string]string{"generation_mode": "high-precision_white_model"}, Usage: map[string]float64{customArk3DOutput: 1.2}},
+		{When: map[string]string{"generation_mode": "standard_textured_model"}, Usage: map[string]float64{customArk3DOutput: 1.4}},
+		{When: map[string]string{"generation_mode": "standard_white_model"}, Usage: map[string]float64{customArk3DOutput: 0.8}},
+	}, byteplus[hitem].Tiers)
+	assert.Equal(t, []customVendorTier{{Usage: map[string]float64{customArk3DOutput: 0.399}}}, byteplus[hyper].Tiers)
+	synced := convertCustomBytePlusPricesToBillingExpr(nil, byteplus)
+	for _, name := range []string{hitem, hyper} {
+		assert.NotContains(t, synced["billing_expr"], name)
+		assert.Contains(t, synced[customPricingSkippedField], name)
+	}
 	// Video, image and embedding models: the price sync offers each as the
 	// expression the task plugin serving that name can charge.
 	syncExpr := func(prices map[string]customVendorPrice, listed, served string) string {
