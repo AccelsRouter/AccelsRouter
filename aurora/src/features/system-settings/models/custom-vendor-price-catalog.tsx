@@ -9,6 +9,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { StatusBadge } from '@/components/status-badge'
 import { formatUnit } from './custom-price-risk'
+import { CustomUpstreamScheduleCard } from './custom-upstream-schedule-card'
 
 type SourceStatus = {
   source: string
@@ -197,6 +198,8 @@ export function CustomVendorPriceCatalog() {
         </p>
       </div>
 
+      <CustomUpstreamScheduleCard />
+
       <div className='space-y-2'>
         <div className='flex flex-wrap items-center gap-2'>
           <Button
@@ -254,6 +257,8 @@ export function CustomVendorPriceCatalog() {
           )}
         </ul>
       </div>
+
+      <CustomUpstreamScheduleCard />
 
       <div className='space-y-2'>
         <h4 className='text-sm font-medium'>
@@ -332,6 +337,8 @@ export function CustomVendorPriceCatalog() {
           </details>
         )}
       </div>
+
+      <CustomUpstreamScheduleCard />
 
       <div className='space-y-2'>
         <h4 className='text-sm font-medium'>{t('Manual prices')}</h4>
