@@ -1,0 +1,24 @@
+package controller
+
+import (
+	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/model"
+	"github.com/gin-gonic/gin"
+)
+
+// AdminGetResellerModelUpstreams — GET /api/admin/organizations/:id/model-upstreams
+// Returns a model-first catalog of all models served by enabled platform
+// channels, enriched with supplier discounts/properties and the reseller's
+// current configuration. Admin-only; never exposed to reseller consoles.
+func AdminGetResellerModelUpstreams(c *gin.Context) {
+	org := resellerOrgFromPath(c)
+	if org == nil {
+		return
+	}
+	catalog, err := model.BuildResellerModelCatalog(org)
+	if err != nil {
+		common.ApiError(c, err)
+		return
+	}
+	common.ApiSuccess(c, catalog)
+}

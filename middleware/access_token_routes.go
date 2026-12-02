@@ -344,6 +344,7 @@ var accessTokenRouteRules = map[string]accessTokenRouteRule{
 	"GET /api/admin/organizations/:id/reseller-admins":             accessTokenScopeRule("user:read"),
 	"GET /api/admin/organizations/:id/routing":                     accessTokenScopeRule("user:read"),
 	"GET /api/admin/organizations/:id/routing/channels":            accessTokenScopeRule("user:read"),
+	"GET /api/admin/organizations/:id/model-upstreams":             accessTokenScopeRule("user:read"), // Fork
 	"GET /api/admin/organizations/:id/sso-domains":                 accessTokenScopeRule("user:read"),
 	"GET /api/admin/organizations/:id/usage":                       accessTokenScopeRule("user:read"),
 	"GET /api/admin/organizations/applications":                    accessTokenScopeRule("user:read"),
