@@ -1,0 +1,640 @@
+import { useEffect, useMemo, useState } from 'react'
+import { useQuery } from '@tanstack/react-query'
+import { Search, Sparkles } from 'lucide-react'
+import { useTranslation } from 'react-i18next'
+import { EmptyState } from '@/components/empty-state'
+import { LoadingState } from '@/components/loading-state'
+import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
+import { Checkbox } from '@/components/ui/checkbox'
+import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
+import { Switch } from '@/components/ui/switch'
+import { getResellerModelUpstreams } from './api'
+import type {
+  Organization,
+  ResellerModelCatalogItem,
+  ResellerRoutingRule,
+  ResellerUpstreamOffer,
+} from './types'
+
+export type ResellerModelPickerDraft = {
+  allowedModels: string[]
+  wholesaleRatios: Record<string, number>
+  channelIds: number[]
+  rules: ResellerRoutingRule[]
+  fallback: boolean
+  affinityOff: boolean
+  valid: boolean
+  uncoveredCount: number
+}
+
+type Props = {
+  org: Organization
+  onDraftChange: (draft: ResellerModelPickerDraft) => void
+}
+
+type NatureFilter = 'ALL' | 'TOKEN' | 'PER_CALL' | 'TASK_PLUGIN'
+type SelectionFilter = 'ALL' | 'SELECTED' | 'UNSELECTED'
+
+function pickDefaultChannelForModel(item: ResellerModelCatalogItem): number[] {
+  const bound = item.upstreams.filter((u) => u.bound).map((u) => u.channel_id)
+  if (bound.length > 0) return bound
+  if (item.upstreams.length > 0) return [item.upstreams[0].channel_id]
+  return []
+}
+
+function formatRatio(n: number): string {
+  return Number(n.toFixed(4)).toString()
+}
+
+function upstreamNatureSummary(o: ResellerUpstreamOffer): string[] {
+  const tags: string[] = []
+  if (o.source) tags.push(o.source)
+  if (o.variant) tags.push(o.variant)
+  if (o.concurrency != null && o.concurrency > 0)
+    tags.push(`C:${o.concurrency}`)
+  if (o.prompt_retention) tags.push(o.prompt_retention)
+  if (o.data_region) tags.push(o.data_region)
+  return tags
+}
+
+export function ResellerModelPicker(props: Props) {
+  const { t } = useTranslation()
+  const org = props.org
+
+  const catalogQuery = useQuery({
+    queryKey: ['admin-reseller-model-upstreams', org.id],
+    queryFn: () => getResellerModelUpstreams(org.id),
+  })
+
+  const [initializedOrgId, setInitializedOrgId] = useState<number | null>(null)
+  const [selectedModels, setSelectedModels] = useState<Record<string, boolean>>(
+    {}
+  )
+  const [modelChannels, setModelChannels] = useState<Record<string, number[]>>(
+    {}
+  )
+  const [wholesaleInputs, setWholesaleInputs] = useState<
+    Record<string, string>
+  >({})
+  const [fallback, setFallback] = useState(false)
+  const [affinityOff, setAffinityOff] = useState(false)
+
+  const [search, setSearch] = useState('')
+  const [vendorFilter, setVendorFilter] = useState('ALL')
+  const [natureFilter, setNatureFilter] = useState<NatureFilter>('ALL')
+  const [selectionFilter, setSelectionFilter] =
+    useState<SelectionFilter>('ALL')
+  const [batchRatio, setBatchRatio] = useState('0.85')
+  const [batchMarkupPct, setBatchMarkupPct] = useState('5')
+
+  useEffect(() => {
+    const data = catalogQuery.data
+    if (!data || initializedOrgId === data.reseller_org_id) return
+
+    const nextSelected: Record<string, boolean> = {}
+    const nextChannels: Record<string, number[]> = {}
+    const nextRatios: Record<string, string> = {}
+
+    for (const m of data.models) {
+      if (m.allowed) {
+        nextSelected[m.model_name] = true
+      }
+      if (m.wholesale_ratio != null) {
+        nextRatios[m.model_name] = formatRatio(m.wholesale_ratio)
+      }
+      const bound = m.upstreams
+        .filter((u) => u.bound)
+        .sort((a, b) => (a.priority ?? 999) - (b.priority ?? 999))
+        .map((u) => u.channel_id)
+      if (bound.length > 0) {
+        nextChannels[m.model_name] = bound
+      }
+    }
+
+    setSelectedModels(nextSelected)
+    setModelChannels(nextChannels)
+    setWholesaleInputs(nextRatios)
+    setFallback(data.fallback)
+    setAffinityOff(data.affinity_off)
+    setInitializedOrgId(data.reseller_org_id)
+  }, [catalogQuery.data, initializedOrgId])
+
+  const models = catalogQuery.data?.models ?? []
+
+  const vendorCounts = useMemo(() => {
+    const counts = new Map<string, number>()
+    for (const m of models) {
+      const v = m.vendor || t('Other')
+      counts.set(v, (counts.get(v) ?? 0) + 1)
+    }
+    return Array.from(counts.entries()).sort((a, b) =>
+      a[0].localeCompare(b[0])
+    )
+  }, [models, t])
+
+  const filteredModels = useMemo(() => {
+    const q = search.trim().toLowerCase()
+    return models.filter((m) => {
+      const vendorName = m.vendor || t('Other')
+      if (vendorFilter !== 'ALL' && vendorName !== vendorFilter) return false
+      if (q && !m.model_name.toLowerCase().includes(q)) return false
+      if (natureFilter === 'TOKEN' && m.quota_type !== 0) return false
+      if (natureFilter === 'PER_CALL' && m.quota_type !== 1) return false
+      if (natureFilter === 'TASK_PLUGIN' && !m.is_task_plugin) return false
+      const isSelected = Boolean(selectedModels[m.model_name])
+      if (selectionFilter === 'SELECTED' && !isSelected) return false
+      if (selectionFilter === 'UNSELECTED' && isSelected) return false
+      return true
+    })
+  }, [
+    models,
+    search,
+    vendorFilter,
+    natureFilter,
+    selectionFilter,
+    selectedModels,
+    t,
+  ])
+
+  const draft = useMemo<ResellerModelPickerDraft>(() => {
+    const allowedModels: string[] = []
+    const wholesaleRatios: Record<string, number> = {}
+    const channelSet = new Set<number>()
+    const rules: ResellerRoutingRule[] = []
+    let valid = true
+    let uncoveredCount = 0
+
+    for (const m of models) {
+      const isSelected = Boolean(selectedModels[m.model_name])
+      if (isSelected) {
+        allowedModels.push(m.model_name)
+        const rawRatio = (wholesaleInputs[m.model_name] ?? '').trim()
+        if (rawRatio !== '') {
+          const parsed = Number(rawRatio)
+          if (!Number.isFinite(parsed) || parsed <= 0 || parsed > 1) {
+            valid = false
+          } else {
+            wholesaleRatios[m.model_name] = parsed
+          }
+        }
+        const chosen = modelChannels[m.model_name] ?? []
+        if (chosen.length === 0) {
+          uncoveredCount++
+        } else {
+          chosen.forEach((chId, index) => {
+            channelSet.add(chId)
+            rules.push({
+              model: m.model_name,
+              channel_id: chId,
+              priority: Math.min(50, index),
+              weight: 0,
+            })
+          })
+        }
+      }
+    }
+
+    return {
+      allowedModels,
+      wholesaleRatios,
+      channelIds: Array.from(channelSet),
+      rules,
+      fallback,
+      affinityOff,
+      valid,
+      uncoveredCount,
+    }
+  }, [models, selectedModels, wholesaleInputs, modelChannels, fallback, affinityOff])
+
+  useEffect(() => {
+    props.onDraftChange(draft)
+  }, [draft, props.onDraftChange])
+
+  const toggleModel = (item: ResellerModelCatalogItem, checked: boolean) => {
+    setSelectedModels((prev) => ({ ...prev, [item.model_name]: checked }))
+    if (checked) {
+      setModelChannels((prev) => {
+        if ((prev[item.model_name] ?? []).length > 0) return prev
+        return {
+          ...prev,
+          [item.model_name]: pickDefaultChannelForModel(item),
+        }
+      })
+    }
+  }
+
+  const toggleUpstream = (modelName: string, channelId: number) => {
+    setSelectedModels((prev) => ({ ...prev, [modelName]: true }))
+    setModelChannels((prev) => {
+      const current = prev[modelName] ?? []
+      const exists = current.includes(channelId)
+      const next = exists
+        ? current.filter((id) => id !== channelId)
+        : [...current, channelId]
+      return { ...prev, [modelName]: next }
+    })
+  }
+
+  const selectAllFiltered = () => {
+    setSelectedModels((prev) => {
+      const next = { ...prev }
+      for (const m of filteredModels) {
+        next[m.model_name] = true
+      }
+      return next
+    })
+    setModelChannels((prev) => {
+      const next = { ...prev }
+      for (const m of filteredModels) {
+        if ((next[m.model_name] ?? []).length === 0) {
+          next[m.model_name] = pickDefaultChannelForModel(m)
+        }
+      }
+      return next
+    })
+  }
+
+  const clearFiltered = () => {
+    setSelectedModels((prev) => {
+      const next = { ...prev }
+      for (const m of filteredModels) {
+        delete next[m.model_name]
+      }
+      return next
+    })
+  }
+
+  const autoPickCheapestForSelected = () => {
+    setModelChannels((prev) => {
+      const next = { ...prev }
+      for (const m of models) {
+        if (!selectedModels[m.model_name]) continue
+        if (m.upstreams.length > 0) {
+          next[m.model_name] = [m.upstreams[0].channel_id]
+        }
+      }
+      return next
+    })
+  }
+
+  const applyBatchFixedRatio = () => {
+    const parsed = Number(batchRatio)
+    if (!Number.isFinite(parsed) || parsed <= 0 || parsed > 1) return
+    setWholesaleInputs((prev) => {
+      const next = { ...prev }
+      for (const m of filteredModels) {
+        if (selectedModels[m.model_name]) {
+          next[m.model_name] = formatRatio(parsed)
+        }
+      }
+      return next
+    })
+  }
+
+  const applyBatchMarkup = () => {
+    const markup = Number(batchMarkupPct)
+    if (!Number.isFinite(markup)) return
+    setWholesaleInputs((prev) => {
+      const next = { ...prev }
+      for (const m of filteredModels) {
+        if (!selectedModels[m.model_name]) continue
+        const chosen = modelChannels[m.model_name] ?? []
+        const chosenOffers = m.upstreams.filter((u) =>
+          chosen.includes(u.channel_id)
+        )
+        const pool = chosenOffers.length > 0 ? chosenOffers : m.upstreams
+        const discounts = pool
+          .map((u) => u.discount_pct)
+          .filter((d): d is number => d != null)
+        if (discounts.length === 0) continue
+        const minPct = Math.min(...discounts)
+        const ratio = Math.min(1, Math.max(0.01, (minPct + markup) / 100))
+        next[m.model_name] = formatRatio(ratio)
+      }
+      return next
+    })
+  }
+
+  if (catalogQuery.isLoading) {
+    return <LoadingState message={t('Loading models & supplier upstreams...')} />
+  }
+
+  if (models.length === 0) {
+    return (
+      <EmptyState
+        title={t('No enabled upstream models')}
+        description={t(
+          'Enable at least one platform channel with models before configuring resellers.'
+        )}
+      />
+    )
+  }
+
+  return (
+    <div className='flex min-h-0 flex-1 flex-col gap-3'>
+      <div className='bg-muted/30 flex flex-col gap-2 rounded-md border p-2.5'>
+        <div className='flex flex-col gap-2 lg:flex-row lg:items-center'>
+          <div className='relative flex-1'>
+            <Search className='text-muted-foreground absolute top-2.5 left-2.5 h-4 w-4' />
+            <Input
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder={t('Search model name...')}
+              className='h-8 pl-8 text-xs'
+            />
+          </div>
+          <div className='flex flex-wrap items-center gap-1.5'>
+            <select
+              value={natureFilter}
+              onChange={(e) => setNatureFilter(e.target.value as NatureFilter)}
+              className='bg-background h-8 rounded-md border px-2 text-xs'
+              aria-label={t('Model nature')}
+            >
+              <option value='ALL'>{t('All natures')}</option>
+              <option value='TOKEN'>{t('Token billing')}</option>
+              <option value='PER_CALL'>{t('Per-call billing')}</option>
+              <option value='TASK_PLUGIN'>{t('Task plugin')}</option>
+            </select>
+            <select
+              value={selectionFilter}
+              onChange={(e) =>
+                setSelectionFilter(e.target.value as SelectionFilter)
+              }
+              className='bg-background h-8 rounded-md border px-2 text-xs'
+              aria-label={t('Selection status')}
+            >
+              <option value='ALL'>
+                {t('All')} ({models.length})
+              </option>
+              <option value='SELECTED'>
+                {t('Selected')} ({draft.allowedModels.length})
+              </option>
+              <option value='UNSELECTED'>{t('Unselected')}</option>
+            </select>
+            <Button
+              type='button'
+              size='xs'
+              variant='outline'
+              onClick={selectAllFiltered}
+            >
+              {t('Select filtered')}
+            </Button>
+            <Button
+              type='button'
+              size='xs'
+              variant='outline'
+              onClick={clearFiltered}
+            >
+              {t('Clear filtered')}
+            </Button>
+          </div>
+        </div>
+
+        <div className='flex flex-wrap gap-1'>
+          <Button
+            type='button'
+            size='xs'
+            variant={vendorFilter === 'ALL' ? 'default' : 'outline'}
+            onClick={() => setVendorFilter('ALL')}
+          >
+            {t('All vendors')} ({models.length})
+          </Button>
+          {vendorCounts.map(([vendor, count]) => (
+            <Button
+              key={vendor}
+              type='button'
+              size='xs'
+              variant={vendorFilter === vendor ? 'default' : 'outline'}
+              onClick={() => setVendorFilter(vendor)}
+            >
+              {vendor} ({count})
+            </Button>
+          ))}
+        </div>
+
+        <div className='flex flex-wrap items-center gap-2 border-t pt-2 text-xs'>
+          <Button
+            type='button'
+            size='xs'
+            variant='secondary'
+            className='gap-1'
+            onClick={autoPickCheapestForSelected}
+          >
+            <Sparkles className='h-3 w-3' />
+            {t('Auto-pick cheapest upstream')}
+          </Button>
+          <div className='flex items-center gap-1'>
+            <span className='text-muted-foreground'>{t('Markup +')}</span>
+            <Input
+              value={batchMarkupPct}
+              onChange={(e) => setBatchMarkupPct(e.target.value)}
+              className='h-7 w-14 text-center text-xs tabular-nums'
+            />
+            <span className='text-muted-foreground'>%</span>
+            <Button
+              type='button'
+              size='xs'
+              variant='outline'
+              onClick={applyBatchMarkup}
+            >
+              {t('Apply')}
+            </Button>
+          </div>
+          <div className='flex items-center gap-1'>
+            <span className='text-muted-foreground'>{t('Set ratio')}</span>
+            <Input
+              value={batchRatio}
+              onChange={(e) => setBatchRatio(e.target.value)}
+              className='h-7 w-16 text-center text-xs tabular-nums'
+            />
+            <Button
+              type='button'
+              size='xs'
+              variant='outline'
+              onClick={applyBatchFixedRatio}
+            >
+              {t('Apply')}
+            </Button>
+          </div>
+          <div className='ml-auto flex items-center gap-3'>
+            <Label className='flex cursor-pointer items-center gap-1.5 text-xs'>
+              <Switch checked={fallback} onCheckedChange={setFallback} />
+              {t('Fallback to platform')}
+            </Label>
+            <Label className='flex cursor-pointer items-center gap-1.5 text-xs'>
+              <Switch checked={!affinityOff} onCheckedChange={(v) => setAffinityOff(!v)} />
+              {t('Sticky affinity')}
+            </Label>
+          </div>
+        </div>
+      </div>
+
+      <div className='min-h-0 flex-1 overflow-y-auto rounded-md border'>
+        {filteredModels.length === 0 ? (
+          <div className='text-muted-foreground p-6 text-center text-sm'>
+            {t('No matching models')}
+          </div>
+        ) : (
+          <div className='divide-y'>
+            {filteredModels.map((item) => {
+              const isSelected = Boolean(selectedModels[item.model_name])
+              const chosen = modelChannels[item.model_name] ?? []
+              const rawRatio = wholesaleInputs[item.model_name] ?? ''
+              const ratioNum = Number(rawRatio)
+              const ratioInvalid =
+                isSelected &&
+                rawRatio.trim() !== '' &&
+                (!Number.isFinite(ratioNum) || ratioNum <= 0 || ratioNum > 1)
+
+              const selectedDiscounts = item.upstreams
+                .filter(
+                  (u) => chosen.includes(u.channel_id) && u.discount_pct != null
+                )
+                .map((u) => u.discount_pct as number)
+              const minSelectedDiscount =
+                selectedDiscounts.length > 0
+                  ? Math.min(...selectedDiscounts)
+                  : undefined
+              const belowCost =
+                isSelected &&
+                rawRatio.trim() !== '' &&
+                !ratioInvalid &&
+                minSelectedDiscount != null &&
+                ratioNum * 100 < minSelectedDiscount
+
+              return (
+                <div
+                  key={item.model_name}
+                  className={`flex flex-col gap-2 p-2.5 transition-colors ${
+                    isSelected ? 'bg-primary/[0.03]' : ''
+                  }`}
+                >
+                  <div className='flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between'>
+                    <div className='flex min-w-0 items-center gap-2'>
+                      <Checkbox
+                        checked={isSelected}
+                        onCheckedChange={(v) => toggleModel(item, Boolean(v))}
+                      />
+                      <span className='font-mono text-xs font-semibold break-all sm:text-sm'>
+                        {item.model_name}
+                      </span>
+                      {item.vendor && (
+                        <Badge variant='secondary' className='text-[10px]'>
+                          {item.vendor}
+                        </Badge>
+                      )}
+                      <Badge variant='outline' className='text-[10px]'>
+                        {item.quota_type === 1 ? t('Per-call') : t('Token')}
+                      </Badge>
+                      {item.is_task_plugin && (
+                        <Badge variant='outline' className='text-[10px]'>
+                          {t('Task plugin')}
+                        </Badge>
+                      )}
+                      {item.min_discount_pct != null && (
+                        <span className='text-[11px] font-medium text-emerald-600 dark:text-emerald-400'>
+                          {t('Best upstream: {{pct}}%', {
+                            pct: item.min_discount_pct,
+                          })}
+                        </span>
+                      )}
+                    </div>
+
+                    <div className='flex shrink-0 items-center gap-2 pl-6 sm:pl-0'>
+                      <span className='text-muted-foreground text-xs'>
+                        {t('Wholesale')}
+                      </span>
+                      <Input
+                        value={rawRatio}
+                        onChange={(e) =>
+                          setWholesaleInputs((prev) => ({
+                            ...prev,
+                            [item.model_name]: e.target.value,
+                          }))
+                        }
+                        placeholder='1.00'
+                        disabled={!isSelected}
+                        className={`h-7 w-20 text-right text-xs tabular-nums ${
+                          ratioInvalid || belowCost ? 'border-destructive' : ''
+                        }`}
+                      />
+                      {belowCost && (
+                        <Badge variant='destructive' className='text-[10px]'>
+                          {t('Below cost')}
+                        </Badge>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className='flex flex-wrap gap-1.5 pl-6'>
+                    {item.upstreams.length === 0 ? (
+                      <span className='text-destructive text-xs'>
+                        {t('No enabled upstream channel serves this model')}
+                      </span>
+                    ) : (
+                      item.upstreams.map((u, idx) => {
+                        const checked = chosen.includes(u.channel_id)
+                        const natures = upstreamNatureSummary(u)
+                        const isCheapest = idx === 0 && u.discount_pct != null
+                        return (
+                          <button
+                            key={u.channel_id}
+                            type='button'
+                            onClick={() =>
+                              toggleUpstream(item.model_name, u.channel_id)
+                            }
+                            className={`flex items-center gap-1.5 rounded-md border px-2 py-1 text-left text-[11px] transition-colors ${
+                              checked
+                                ? 'border-primary bg-primary/10 text-foreground font-medium'
+                                : 'border-border bg-background text-muted-foreground hover:border-foreground/30'
+                            }`}
+                          >
+                            <span
+                              className={`inline-block h-2 w-2 rounded-full ${
+                                checked
+                                  ? 'bg-primary'
+                                  : 'bg-muted-foreground/30'
+                              }`}
+                            />
+                            <span>{u.channel_name}</span>
+                            {u.supplier_name && (
+                              <span className='opacity-75'>
+                                ({u.supplier_name})
+                              </span>
+                            )}
+                            {u.discount_pct != null ? (
+                              <span
+                                className={`rounded px-1 py-0.2 font-semibold tabular-nums ${
+                                  isCheapest
+                                    ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-400'
+                                    : 'bg-amber-500/15 text-amber-700 dark:text-amber-400'
+                                }`}
+                              >
+                                {u.discount_pct}%
+                              </span>
+                            ) : (
+                              <span className='opacity-60'>
+                                {t('No discount')}
+                              </span>
+                            )}
+                            {natures.length > 0 && (
+                              <span className='opacity-70'>
+                                · {natures.join(' / ')}
+                              </span>
+                            )}
+                          </button>
+                        )
+                      })
+                    )}
+                  </div>
+                </div>
+              )
+            })}
+          </div>
+        )}
+      </div>
+    </div>
+  )
+}

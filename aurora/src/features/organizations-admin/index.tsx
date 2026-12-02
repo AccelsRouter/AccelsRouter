@@ -76,10 +76,16 @@ import {
   listOrgLedger,
   listSsoDomains,
   listSsoProviders,
+  setResellerRouting,
   updateOrganization,
 } from './api'
 import { ApplicationsPanel } from './applications'
 import { CreateOrgDialog } from './create-org-dialog'
+import {
+  ResellerModelPicker,
+  type ResellerModelPickerDraft,
+} from './reseller-model-picker'
+import { ResellerModelsDetailDialog } from './reseller-models-detail-dialog'
 import { RoutingPanel } from './routing-panel'
 import type {
   CreditOrgPayload,
@@ -109,6 +115,7 @@ export function OrganizationsAdmin() {
   const [attachOrg, setAttachOrg] = useState<Organization | null>(null)
   const [ssoOrg, setSsoOrg] = useState<Organization | null>(null)
   const [usageOrg, setUsageOrg] = useState<Organization | null>(null)
+  const [detailOrg, setDetailOrg] = useState<Organization | null>(null)
 
   const { data, isLoading, isFetching, refetch } = useQuery({
     queryKey: ['admin-organizations', page, category],
@@ -246,25 +253,11 @@ export function OrganizationsAdmin() {
                           {o.price_group || '-'}
                         </Td>
                         <Td>
-                          {o.type === 'reseller' &&
-                          o.wholesale_ratios &&
-                          Object.keys(o.wholesale_ratios).length > 0 ? (
-                            <div className='flex max-w-[260px] flex-wrap gap-1'>
-                              {Object.entries(o.wholesale_ratios).map(
-                                ([m, r]) => (
-                                  <span
-                                    key={m}
-                                    className='rounded bg-amber-500/15 px-1.5 py-0.5 text-[11px] font-semibold text-amber-600 dark:text-amber-400'
-                                    title={m}
-                                  >
-                                    <span className='font-mono font-normal'>
-                                      {m}
-                                    </span>{' '}
-                                    {r.toFixed(2)}
-                                  </span>
-                                )
-                              )}
-                            </div>
+                          {o.type === 'reseller' ? (
+                            <ResellerModelsSummaryCell
+                              org={o}
+                              onOpenDetail={() => setDetailOrg(o)}
+                            />
                           ) : (
                             <span className='text-muted-foreground'>-</span>
                           )}
@@ -361,6 +354,11 @@ export function OrganizationsAdmin() {
           onClose={() => setEditOrg(null)}
           onSaved={invalidate}
         />
+        <ResellerModelsDetailDialog
+          org={detailOrg}
+          onClose={() => setDetailOrg(null)}
+          onEdit={(o) => setEditOrg(o)}
+        />
         <AttachAccountDialog
           org={attachOrg}
           onClose={() => setAttachOrg(null)}
@@ -397,13 +395,69 @@ function parseModelsField(s?: string): string[] {
   }
 }
 
+function ResellerModelsSummaryCell(props: {
+  org: Organization
+  onOpenDetail: () => void
+}) {
+  const { t } = useTranslation()
+  const org = props.org
+  const allowed = parseModelsField(org.allowed_models)
+  const ratios = org.wholesale_ratios ?? {}
+  const ratioValues = Object.values(ratios)
+  const totalModels = Math.max(allowed.length, ratioValues.length)
+  if (totalModels === 0) {
+    return (
+      <Button
+        type='button'
+        variant='ghost'
+        size='xs'
+        onClick={props.onOpenDetail}
+        className='text-muted-foreground h-6 px-1.5 text-xs'
+      >
+        {t('All models')}
+      </Button>
+    )
+  }
+
+  let rangeText = ''
+  if (ratioValues.length > 0) {
+    const min = Math.min(...ratioValues)
+    const max = Math.max(...ratioValues)
+    rangeText =
+      min === max
+        ? min.toFixed(2)
+        : `${min.toFixed(2)}–${max.toFixed(2)}`
+  }
+
+  return (
+    <button
+      type='button'
+      onClick={props.onOpenDetail}
+      className='bg-muted/50 hover:bg-muted inline-flex max-w-[240px] items-center gap-1.5 rounded-md border px-2 py-1 text-left text-xs transition-colors'
+    >
+      <span className='font-medium tabular-nums'>
+        {t('{{count}} models', { count: totalModels })}
+      </span>
+      {rangeText && (
+        <span className='rounded bg-amber-500/15 px-1.5 py-0.5 text-[11px] font-semibold text-amber-600 tabular-nums dark:text-amber-400'>
+          {rangeText}
+        </span>
+      )}
+    </button>
+  )
+}
+
 function EditOrgDialog(props: {
   org: Organization | null
   onClose: () => void
   onSaved: () => void
 }) {
   const { t } = useTranslation()
+  const queryClient = useQueryClient()
   const org = props.org
+  const [resellerMode, setResellerMode] = useState<'model' | 'channel'>('model')
+  const [pickerDraft, setPickerDraft] =
+    useState<ResellerModelPickerDraft | null>(null)
   const [name, setName] = useState('')
   const [priceGroup, setPriceGroup] = useState('')
   const [status, setStatus] = useState<OrgStatus>('active')
@@ -451,6 +505,8 @@ function EditOrgDialog(props: {
     setAllowedModels(parseModelsField(org.allowed_models).join('\n'))
     setDirectPay(org.direct_pay_enabled ?? false)
     setTab('basics')
+    setResellerMode('model')
+    setPickerDraft(null)
     setCovered([])
     setBoundCount(0)
     setBoundProviders(new Map())
@@ -495,31 +551,59 @@ function EditOrgDialog(props: {
       (e) => !covered.some((m) => modelMatchesToken(e, m))
     )
   })()
-  // Offerable models must be reachable through the bound channels: saving
-  // is refused while any entry is unserved (or no channel is bound at all).
-  const coverageBlocked = isReseller && uncovered.length > 0
+  const useModelPicker = isReseller && resellerMode === 'model' && !!pickerDraft
+  const coverageBlocked = useModelPicker
+    ? pickerDraft.uncoveredCount > 0 ||
+      (pickerDraft.allowedModels.length > 0 &&
+        pickerDraft.channelIds.length === 0)
+    : isReseller && uncovered.length > 0
 
   const mutation = useMutation({
-    mutationFn: () =>
-      updateOrganization(org!.id, {
+    mutationFn: () => {
+      const nextRatios = useModelPicker
+        ? pickerDraft.wholesaleRatios
+        : wholesaleRatios
+      const nextModels = useModelPicker
+        ? pickerDraft.allowedModels
+        : allowedModels
+            .split(/[\n,]/)
+            .map((m) => m.trim())
+            .filter(Boolean)
+      return updateOrganization(org!.id, {
         name: name.trim(),
         price_group: isReseller ? 'default' : priceGroup.trim(),
         status,
         remark: remark.trim(),
         ...(isReseller
           ? {
-              wholesale_ratios: wholesaleRatios,
-              allowed_models: allowedModels
-                .split(/[\n,]/)
-                .map((m) => m.trim())
-                .filter(Boolean),
+              wholesale_ratios: nextRatios,
+              allowed_models: nextModels,
               direct_pay_enabled: directPay,
             }
           : {}),
-      }),
+      })
+    },
     onSuccess: async () => {
       // Reseller: persist the routing edited in the same dialog.
-      if (isReseller && routingSaveRef.current) {
+      if (useModelPicker) {
+        try {
+          await setResellerRouting(org!.id, {
+            channel_ids: pickerDraft.channelIds,
+            rules: pickerDraft.rules,
+            fallback: pickerDraft.fallback,
+            affinity_off: pickerDraft.affinityOff,
+          })
+          await queryClient.invalidateQueries({
+            queryKey: ['admin-reseller-model-upstreams', org!.id],
+          })
+          await queryClient.invalidateQueries({
+            queryKey: ['admin-reseller-routing', org!.id],
+          })
+        } catch (e) {
+          toast.error(e instanceof Error ? e.message : String(e))
+          return
+        }
+      } else if (isReseller && routingSaveRef.current) {
         try {
           await routingSaveRef.current()
         } catch (e) {
@@ -667,7 +751,7 @@ function EditOrgDialog(props: {
       <DialogContent
         className={
           isReseller
-            ? 'max-h-[90vh] overflow-y-auto sm:max-w-4xl'
+            ? 'flex max-h-[90vh] w-[95vw] flex-col overflow-hidden sm:max-w-5xl'
             : 'sm:max-w-md'
         }
       >
@@ -684,97 +768,144 @@ function EditOrgDialog(props: {
           <Tabs
             value={tab}
             onValueChange={(v) => setTab(v as EditTab)}
-            className='min-w-0'
+            className='flex min-h-0 min-w-0 flex-1 flex-col'
           >
-            <TabsList>
-              <TabsTrigger value='basics'>{t('Basics')}</TabsTrigger>
-              <TabsTrigger value='reseller' className='gap-1.5'>
-                {t('Upstream, models & pricing')}
-                {uncovered.length > 0 && (
-                  <Badge
-                    variant='destructive'
-                    className='h-4 min-w-4 px-1 text-[10px] tabular-nums'
+            <div className='flex flex-wrap items-center justify-between gap-2'>
+              <TabsList>
+                <TabsTrigger value='basics'>{t('Basics')}</TabsTrigger>
+                <TabsTrigger value='reseller' className='gap-1.5'>
+                  {t('Upstream, models & pricing')}
+                  {(useModelPicker
+                    ? pickerDraft.uncoveredCount > 0
+                    : uncovered.length > 0) && (
+                    <Badge
+                      variant='destructive'
+                      className='h-4 min-w-4 px-1 text-[10px] tabular-nums'
+                    >
+                      {useModelPicker
+                        ? pickerDraft.uncoveredCount
+                        : uncovered.length}
+                    </Badge>
+                  )}
+                </TabsTrigger>
+              </TabsList>
+              {tab === 'reseller' && (
+                <div className='bg-muted inline-flex rounded-md p-0.5 text-xs'>
+                  <button
+                    type='button'
+                    onClick={() => setResellerMode('model')}
+                    className={`rounded px-2.5 py-1 transition-colors ${
+                      resellerMode === 'model'
+                        ? 'bg-background text-foreground font-medium shadow-xs'
+                        : 'text-muted-foreground hover:text-foreground'
+                    }`}
                   >
-                    {uncovered.length}
-                  </Badge>
-                )}
-              </TabsTrigger>
-            </TabsList>
-            <TabsContent value='basics' keepMounted className='pt-3'>
+                    {t('By model (quick)')}
+                  </button>
+                  <button
+                    type='button'
+                    onClick={() => setResellerMode('channel')}
+                    className={`rounded px-2.5 py-1 transition-colors ${
+                      resellerMode === 'channel'
+                        ? 'bg-background text-foreground font-medium shadow-xs'
+                        : 'text-muted-foreground hover:text-foreground'
+                    }`}
+                  >
+                    {t('By channel (matrix)')}
+                  </button>
+                </div>
+              )}
+            </div>
+            <TabsContent
+              value='basics'
+              keepMounted
+              className='min-h-0 flex-1 overflow-y-auto pt-3'
+            >
               <div className='flex flex-col gap-3'>{basicFields}</div>
             </TabsContent>
-            <TabsContent value='reseller' keepMounted className='pt-3'>
-              {/* Top to bottom: upstream channels → offerable models → wholesale. */}
-              <div className='flex flex-col gap-5'>
-                {org && (
-                  <section className='flex flex-col gap-2'>
-                    <span className='text-sm font-medium'>
-                      {t('1. Upstream channels')}
-                    </span>
-                    <RoutingPanel
-                      org={org}
-                      offerableModels={offerableList}
-                      onCoverageChange={(c, n, p) => {
-                        setCovered(c)
-                        setBoundCount(n)
-                        setBoundProviders(p)
-                        // Unbinding a channel drops the offerable models (and
-                        // their wholesale ratios) it alone served, instead of
-                        // leaving entries the save would refuse. With no
-                        // channel bound the list is kept and the save stays
-                        // blocked, since blank would mean every model.
-                        if (n === 0) return
-                        const served = (token: string) =>
-                          c.some((m) => modelMatchesToken(token, m))
-                        const droppedModels = offerableList.filter(
-                          (e) => !served(e)
-                        )
-                        const droppedRatios = Object.keys(
-                          wholesaleRatios
-                        ).filter((k) => !served(k))
-                        if (!droppedModels.length && !droppedRatios.length)
-                          return
-                        if (droppedModels.length) {
-                          setAllowedModels(
-                            offerableList.filter(served).join('\n')
+            <TabsContent
+              value='reseller'
+              keepMounted
+              className={
+                resellerMode === 'model'
+                  ? 'flex min-h-0 flex-1 flex-col overflow-hidden pt-3'
+                  : 'min-h-0 flex-1 overflow-y-auto pt-3'
+              }
+            >
+              {org && resellerMode === 'model' ? (
+                <ResellerModelPicker
+                  key={org.id}
+                  org={org}
+                  onDraftChange={setPickerDraft}
+                />
+              ) : (
+                /* Top to bottom: upstream channels → offerable models → wholesale. */
+                <div className='flex flex-col gap-5'>
+                  {org && (
+                    <section className='flex flex-col gap-2'>
+                      <span className='text-sm font-medium'>
+                        {t('1. Upstream channels')}
+                      </span>
+                      <RoutingPanel
+                        org={org}
+                        offerableModels={offerableList}
+                        onCoverageChange={(c, n, p) => {
+                          setCovered(c)
+                          setBoundCount(n)
+                          setBoundProviders(p)
+                          if (n === 0) return
+                          const served = (token: string) =>
+                            c.some((m) => modelMatchesToken(token, m))
+                          const droppedModels = offerableList.filter(
+                            (e) => !served(e)
                           )
-                        }
-                        if (droppedRatios.length) {
-                          const next = Object.fromEntries(
-                            Object.entries(wholesaleRatios).filter(([k]) =>
-                              served(k)
+                          const droppedRatios = Object.keys(
+                            wholesaleRatios
+                          ).filter((k) => !served(k))
+                          if (!droppedModels.length && !droppedRatios.length)
+                            return
+                          if (droppedModels.length) {
+                            setAllowedModels(
+                              offerableList.filter(served).join('\n')
+                            )
+                          }
+                          if (droppedRatios.length) {
+                            const next = Object.fromEntries(
+                              Object.entries(wholesaleRatios).filter(([k]) =>
+                                served(k)
+                              )
+                            )
+                            setWholesaleRatios(next)
+                            setRatioSeed((seed) => ({
+                              map: next,
+                              version: seed.version + 1,
+                            }))
+                          }
+                          toast.info(
+                            t(
+                              'Removed models no bound channel serves, with their wholesale ratios: {{models}}',
+                              {
+                                models: Array.from(
+                                  new Set([...droppedModels, ...droppedRatios])
+                                ).join(', '),
+                              }
                             )
                           )
-                          setWholesaleRatios(next)
-                          setRatioSeed((seed) => ({
-                            map: next,
-                            version: seed.version + 1,
-                          }))
+                        }}
+                        embedded
+                        onSaveHandle={(fn) => {
+                          routingSaveRef.current = fn
+                        }}
+                        middle={
+                          <section className='flex flex-col gap-3'>
+                            {pricingFields}
+                          </section>
                         }
-                        toast.info(
-                          t(
-                            'Removed models no bound channel serves, with their wholesale ratios: {{models}}',
-                            {
-                              models: Array.from(
-                                new Set([...droppedModels, ...droppedRatios])
-                              ).join(', '),
-                            }
-                          )
-                        )
-                      }}
-                      embedded
-                      onSaveHandle={(fn) => {
-                        routingSaveRef.current = fn
-                      }}
-                      middle={
-                        <section className='flex flex-col gap-3'>
-                          {pricingFields}
-                        </section>
-                      }
-                    />
-                  </section>
-                )}
-              </div>
+                      />
+                    </section>
+                  )}
+                </div>
+              )}
             </TabsContent>
           </Tabs>
         ) : (
@@ -791,21 +922,29 @@ function EditOrgDialog(props: {
             </Button>
             {coverageBlocked && (
               <span className='text-destructive mr-auto self-center text-xs'>
-                {boundCount === 0
-                  ? t('Bind an upstream channel before saving.')
-                  : t(
-                      '{{count}} offerable models are not served by any bound channel.',
+                {useModelPicker
+                  ? t(
+                      '{{count}} selected models have no upstream channel.',
                       {
-                        count: uncovered.length,
+                        count: pickerDraft.uncoveredCount,
                       }
-                    )}
+                    )
+                  : boundCount === 0
+                    ? t('Bind an upstream channel before saving.')
+                    : t(
+                        '{{count}} offerable models are not served by any bound channel.',
+                        {
+                          count: uncovered.length,
+                        }
+                      )}
               </span>
             )}
             <Button
               onClick={() => mutation.mutate()}
               disabled={
                 name.trim().length === 0 ||
-                (isReseller && !wholesaleValid) ||
+                (isReseller &&
+                  (useModelPicker ? !pickerDraft.valid : !wholesaleValid)) ||
                 coverageBlocked ||
                 mutation.isPending
               }

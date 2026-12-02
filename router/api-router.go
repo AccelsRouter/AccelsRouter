@@ -288,6 +288,7 @@ func SetApiRouter(router *gin.Engine) {
 			orgAdminRoute.GET("/:id/routing", controller.AdminGetResellerRouting)
 			orgAdminRoute.PUT("/:id/routing", controller.AdminSetResellerRouting)
 			orgAdminRoute.GET("/:id/routing/channels", controller.AdminListResellerRoutingChannels)
+			orgAdminRoute.GET("/:id/model-upstreams", controller.AdminGetResellerModelUpstreams) // Fork: model-first reseller catalog with supplier discounts & properties
 			orgAdminRoute.POST("/accounts", controller.AdminAttachOrgAccount)
 			orgAdminRoute.DELETE("/:id/accounts/:user_id", controller.AdminDetachOrgAccount)
 			// Reseller-admin management (per-admin offboarding / containment).

@@ -89,6 +89,49 @@ export type ResellerRoutingChannel = {
   weight: number
 }
 
+export type ResellerUpstreamOffer = {
+  channel_id: number
+  channel_name: string
+  channel_type: number
+  channel_status: number
+  supplier_id?: number
+  supplier_name?: string
+  supplier_grade?: string
+  discount_pct?: number
+  source?: string
+  variant?: string
+  concurrency?: number
+  rpm?: number
+  tpm?: number
+  prompt_retention?: string
+  data_region?: string
+  bound: boolean
+  priority?: number
+  weight?: number
+}
+
+export type ResellerModelCatalogItem = {
+  model_name: string
+  vendor: string
+  quota_type: number
+  billing_mode?: string
+  is_task_plugin?: boolean
+  endpoints?: string[]
+  allowed: boolean
+  wholesale_ratio?: number
+  min_discount_pct?: number
+  upstreams: ResellerUpstreamOffer[]
+}
+
+export type ResellerModelCatalog = {
+  reseller_org_id: number
+  bound_channels: number[]
+  fallback: boolean
+  affinity_off: boolean
+  vendors: string[]
+  models: ResellerModelCatalogItem[]
+}
+
 export type OrgLedgerEntry = {
   id: number
   from_org_id: number
