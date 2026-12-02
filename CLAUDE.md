@@ -14,3 +14,4 @@ Rules:
 - After reading, follow every rule in `AGENTS.md` for the rest of the work.
 - If the task touches `web/`, also Read `web/AGENTS.md` before editing frontend files.
 - If the task touches billing as defined under **Billing rules (mandatory read gate)** in `AGENTS.md`, also Read `.agents/rules/billing.md` in full before planning or editing. Tasks outside that definition may skip it.
+- Before any custom development, channel/plugin work, upstream sync, or branch/tag release operation, also Read `.agents/rules/fork-and-channel.md` in full and check `FORK_SYNC.md`.
