@@ -170,15 +170,9 @@ func runCustomUpstreamSyncCycle(ctx context.Context, cfg CustomUpstreamSyncConfi
 		errs = append(errs, "vendor catalog: "+err.Error())
 	}
 
-	if changed, err := recordCustomChannelPrices(ctx); err != nil {
-		errs = append(errs, "channel prices: "+err.Error())
-	} else {
-		st.ChannelPricesChanged = changed
-	}
-
 	if cfg.SyncChannelModels {
 		summary := runChannelUpstreamModelUpdateTaskOnce(ctx, true, true, nil)
-		st.ChannelModelsAdded = summary.AutoAddedModels + summary.DetectedAddModels
+		st.ChannelModelsAdded = summary.DetectedAddModels
 	} else {
 		st.ChannelModelsAdded = 0
 	}
@@ -191,6 +185,12 @@ func runCustomUpstreamSyncCycle(ctx context.Context, cfg CustomUpstreamSyncConfi
 		}
 	} else {
 		st.SupplierModelsAdded = 0
+	}
+
+	if changed, err := recordCustomChannelPrices(ctx); err != nil {
+		errs = append(errs, "channel prices: "+err.Error())
+	} else {
+		st.ChannelPricesChanged = changed
 	}
 
 	// Count vendor source health for status summary.
@@ -224,6 +224,12 @@ func runCustomUpstreamSyncCycle(ctx context.Context, cfg CustomUpstreamSyncConfi
 }
 
 func runCustomUpstreamSyncLoop() {
+	initCfg := loadCustomUpstreamSyncConfig()
+	if initCfg.Enabled {
+		customUpstreamStatusMu.Lock()
+		customUpstreamLiveStatus.NextRunAt = time.Now().Add(time.Minute).Unix()
+		customUpstreamStatusMu.Unlock()
+	}
 	time.Sleep(time.Minute)
 	for {
 		cfg := loadCustomUpstreamSyncConfig()
@@ -282,11 +288,25 @@ func PutCustomUpstreamSchedule(c *gin.Context) {
 }
 
 // RunCustomUpstreamScheduleNow — POST /api/ratio_sync/upstream_schedule/run
+// Triggers an asynchronous full sync cycle and returns immediately so reverse
+// proxies never time out while vendor pages and channels are fetched.
 func RunCustomUpstreamScheduleNow(c *gin.Context) {
 	cfg := loadCustomUpstreamSyncConfig()
-	ctx, cancel := context.WithTimeout(c.Request.Context(), 5*time.Minute)
-	defer cancel()
-	st := runCustomUpstreamSyncCycle(ctx, cfg)
+	st := loadCustomUpstreamSyncStatus()
+	if !st.Running {
+		st.Running = true
+		st.LastError = ""
+		customUpstreamStatusMu.Lock()
+		customUpstreamLiveStatus = st
+		customUpstreamStatusMu.Unlock()
+
+		go func() {
+			defer customRecoverJob("manual upstream sync")
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+			defer cancel()
+			runCustomUpstreamSyncCycle(ctx, cfg)
+		}()
+	}
 	common.ApiSuccess(c, gin.H{
 		"config": cfg,
 		"status": st,

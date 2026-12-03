@@ -8335,6 +8335,7 @@
     "Limits": "Лимиты",
     "Monthly limit (USD)": "Месячный лимит (USD)",
     "Per-model spend, concurrency & rate limits": "Лимиты расходов, параллелизма и скорости по моделям",
-    "Markup +{{pct}}%": "Наценка +{{pct}}%"
+    "Markup +{{pct}}%": "Наценка +{{pct}}%",
+    "Full upstream sync started": "Полная синхронизация запущена"
   }
 }

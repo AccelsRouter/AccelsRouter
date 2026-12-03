@@ -62,6 +62,8 @@ export function CustomUpstreamScheduleCard() {
     queryKey: SCHEDULE_KEY,
     queryFn: fetchSchedule,
     refetchOnWindowFocus: false,
+    refetchInterval: (query) =>
+      query.state.data?.status?.running ? 3000 : false,
   })
 
   const [config, setConfig] = useState<UpstreamSyncConfig>({
@@ -114,7 +116,11 @@ export function CustomUpstreamScheduleCard() {
       void queryClient.invalidateQueries({
         queryKey: ['custom-vendor-price-changes'],
       })
-      toast.success(t('Full upstream sync completed'))
+      toast.success(
+        data.status.running
+          ? t('Full upstream sync started')
+          : t('Full upstream sync completed')
+      )
     },
     onError: (err: Error) =>
       handleServerError(err, t('Failed to run upstream sync')),

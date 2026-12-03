@@ -9879,6 +9879,7 @@
     "Limits": "限额/限流",
     "Monthly limit (USD)": "月消费限额 (USD)",
     "Per-model spend, concurrency & rate limits": "按模型消费限额、并发与速率限制",
-    "Markup +{{pct}}%": "溢价 +{{pct}}%"
+    "Markup +{{pct}}%": "溢价 +{{pct}}%",
+    "Full upstream sync started": "已启动全量上游同步"
   }
 }

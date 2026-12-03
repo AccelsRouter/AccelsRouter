@@ -8335,6 +8335,7 @@
     "Limits": "Limites",
     "Monthly limit (USD)": "Limite mois (USD)",
     "Per-model spend, concurrency & rate limits": "Limites de dépenses, concurrence et débit par modèle",
-    "Markup +{{pct}}%": "Marge +{{pct}}%"
+    "Markup +{{pct}}%": "Marge +{{pct}}%",
+    "Full upstream sync started": "Synchro amont lancée"
   }
 }
