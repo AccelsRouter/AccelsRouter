@@ -27,9 +27,9 @@ function modelNatureBadges(
 ): string[] {
   const labels: string[] = []
   if (item.quota_type === 1) {
-    labels.push(t('Per-call'))
+    labels.push(t('Per-call billing'))
   } else {
-    labels.push(t('Token'))
+    labels.push(t('Token billing'))
   }
   if (item.is_task_plugin) {
     labels.push(t('Task plugin'))

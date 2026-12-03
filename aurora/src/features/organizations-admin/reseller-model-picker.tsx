@@ -526,7 +526,9 @@ export function ResellerModelPicker(props: Props) {
                         </Badge>
                       )}
                       <Badge variant='outline' className='text-[10px]'>
-                        {item.quota_type === 1 ? t('Per-call') : t('Token')}
+                        {item.quota_type === 1
+                          ? t('Per-call billing')
+                          : t('Token billing')}
                       </Badge>
                       {item.is_task_plugin && (
                         <Badge variant='outline' className='text-[10px]'>
