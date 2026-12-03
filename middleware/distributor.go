@@ -109,6 +109,9 @@ func Distribute() func(c *gin.Context) {
 			if payer, perr := model.GetOrgPayerInfo(c.GetInt("id")); modelRequest.Model != "" && perr == nil && payer != nil && (len(payer.ModelLimits) > 0 || len(payer.ResellerModelLimits) > 0) {
 				releaseLimits, limitErr := service.AcquireOrgModelLimits(c.Request.Context(), payer, modelRequest.Model)
 				if limitErr != nil {
+					model.RecordErrorLog(c, c.GetInt("id"), 0, modelRequest.Model,
+						c.GetString("token_name"), limitErr.Error(), c.GetInt("token_id"), 0, false,
+						common.GetContextKeyString(c, constant.ContextKeyUsingGroup), nil)
 					abortWithOpenAiMessage(c, http.StatusTooManyRequests, limitErr.Error())
 					return
 				}

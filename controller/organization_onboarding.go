@@ -212,10 +212,10 @@ func AdminApproveOrgApplication(c *gin.Context) {
 		return
 	}
 	// Per-model wholesale is optional now (unset = no discount = reseller pays full
-	// standard, per call). Validate any provided ratios: (0,1], ≤2 decimals.
+	// standard, per call). Validate any provided ratios: (0,2], ≤2 decimals.
 	for token, ratio := range req.WholesaleRatios {
-		if ratio <= 0 || ratio > 1 {
-			common.ApiErrorMsg(c, "批发折必须在 (0,1] 之间: "+token)
+		if ratio <= 0 || ratio > 2 {
+			common.ApiErrorMsg(c, "批发折必须在 (0,2] 之间: "+token)
 			return
 		}
 		if !ratioAtMost2Decimals(ratio) {
@@ -236,7 +236,7 @@ func AdminApproveOrgApplication(c *gin.Context) {
 	}
 	// Persist the per-model wholesale map on the freshly created reseller org.
 	if len(req.WholesaleRatios) > 0 && org != nil {
-		stored, mErr := model.MarshalRetailDiscounts(req.WholesaleRatios)
+		stored, mErr := model.MarshalWholesaleRatios(req.WholesaleRatios)
 		if mErr != nil {
 			common.ApiError(c, mErr)
 			return
