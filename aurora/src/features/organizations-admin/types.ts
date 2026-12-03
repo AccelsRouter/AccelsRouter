@@ -20,6 +20,8 @@ For commercial licensing, please contact support@quantumnous.com
 Organization admin types. Mirror the backend model.Organization and
 model.OrgLedger JSON shapes (see model/organization.go).
 */
+import type { OrgModelLimit } from '@/components/custom-org-model-limit-fields'
+
 export type OrgType = 'enterprise' | 'reseller'
 export type OrgStatus = 'active' | 'suspended'
 
@@ -119,6 +121,7 @@ export type ResellerModelCatalogItem = {
   endpoints?: string[]
   allowed: boolean
   wholesale_ratio?: number
+  model_limit?: OrgModelLimit
   min_discount_pct?: number
   upstreams: ResellerUpstreamOffer[]
 }
@@ -167,6 +170,7 @@ export type UpdateOrgPayload = {
   wholesale_ratio?: number
   wholesale_ratios?: Record<string, number>
   allowed_models?: string[]
+  model_limits?: Record<string, OrgModelLimit>
   direct_pay_enabled?: boolean
 }
 

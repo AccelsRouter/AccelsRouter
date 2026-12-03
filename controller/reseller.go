@@ -607,7 +607,9 @@ func GetMyCustomerModels(c *gin.Context) {
 		// The platform's offerable tokens for this reseller (exact names or
 		// prefixes); empty = the whole group catalog. Lets the console show
 		// which token admits each catalog model.
-		"offerable": reseller.AllowedModelList(),
+		"offerable":             reseller.AllowedModelList(),
+		"model_limits":          model.ParseOrgModelLimits(customer.ModelLimits),
+		"reseller_model_limits": model.ParseOrgModelLimits(reseller.ModelLimits),
 	})
 }
 
@@ -708,8 +710,9 @@ func SetMyCustomerOffer(c *gin.Context) {
 		return
 	}
 	var req struct {
-		Models    []string           `json:"models"`
-		Discounts map[string]float64 `json:"discounts"`
+		Models      []string                        `json:"models"`
+		Discounts   map[string]float64              `json:"discounts"`
+		ModelLimits *map[string]model.OrgModelLimit `json:"model_limits"`
 	}
 	if err := c.ShouldBindJSON(&req); err != nil {
 		common.ApiError(c, err)
@@ -734,10 +737,19 @@ func SetMyCustomerOffer(c *gin.Context) {
 		common.ApiError(c, err)
 		return
 	}
-	if err := model.UpdateOrganizationFields(customerId, map[string]interface{}{
+	fields := map[string]any{
 		"allowed_models":   storedModels,
 		"retail_discounts": storedDiscounts,
-	}); err != nil {
+	}
+	if req.ModelLimits != nil {
+		storedLimits, lErr := model.MarshalOrgModelLimits(*req.ModelLimits)
+		if lErr != nil {
+			common.ApiError(c, lErr)
+			return
+		}
+		fields["model_limits"] = storedLimits
+	}
+	if err := model.UpdateOrganizationFields(customerId, fields); err != nil {
 		common.ApiError(c, err)
 		return
 	}

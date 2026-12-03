@@ -127,13 +127,14 @@ func AdminCreateOrganization(c *gin.Context) {
 }
 
 type adminUpdateOrgRequest struct {
-	Name            *string             `json:"name"`
-	PriceGroup      *string             `json:"price_group"`
-	Status          *string             `json:"status"`
-	Remark          *string             `json:"remark"`
-	WholesaleRatio  *float64            `json:"wholesale_ratio"`
-	WholesaleRatios *map[string]float64 `json:"wholesale_ratios"`
-	AllowedModels   *[]string           `json:"allowed_models"`
+	Name            *string                         `json:"name"`
+	PriceGroup      *string                         `json:"price_group"`
+	Status          *string                         `json:"status"`
+	Remark          *string                         `json:"remark"`
+	WholesaleRatio  *float64                        `json:"wholesale_ratio"`
+	WholesaleRatios *map[string]float64             `json:"wholesale_ratios"`
+	AllowedModels   *[]string                       `json:"allowed_models"`
+	ModelLimits     *map[string]model.OrgModelLimit `json:"model_limits"`
 	// DirectPayEnabled lets a reseller open customers that pay the platform
 	// themselves; it means nothing on any other organization.
 	DirectPayEnabled *bool `json:"direct_pay_enabled"`
@@ -234,6 +235,14 @@ func AdminUpdateOrganization(c *gin.Context) {
 		}
 		fields["allowed_models"] = stored
 	}
+	if req.ModelLimits != nil {
+		stored, lErr := model.MarshalOrgModelLimits(*req.ModelLimits)
+		if lErr != nil {
+			common.ApiError(c, lErr)
+			return
+		}
+		fields["model_limits"] = stored
+	}
 	if req.DirectPayEnabled != nil {
 		if before.Type != model.OrgTypeReseller {
 			common.ApiErrorT(c, "Direct top-up can only be enabled for a distributor")
@@ -251,7 +260,7 @@ func AdminUpdateOrganization(c *gin.Context) {
 	}
 	// Suspension and model-allow changes must reflect on the hot path for the
 	// org's accounts at once (both are enforced from the cached OrgPayerInfo).
-	if req.Status != nil || req.AllowedModels != nil {
+	if req.Status != nil || req.AllowedModels != nil || req.ModelLimits != nil {
 		invalidateOrgAccountsCache(id)
 	}
 	model.RecordOrgAudit(id, c.GetInt("id"), "org.update", fmt.Sprintf("org:%d", id), orgUpdateAuditDetail(before, fields))

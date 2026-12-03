@@ -8326,6 +8326,14 @@
     "Supplier models added": "Modèles fournisseur ajoutés",
     "Sync channel models": "Sync modèles canaux",
     "Sync interval": "Intervalle",
-    "Sync to supplier archive": "Sync vers archive fournisseur"
+    "Sync to supplier archive": "Sync vers archive fournisseur",
+    "Apply to selected": "Appliquer à la sélection",
+    "Batch limits": "Limites groupées",
+    "Blank = unlimited": "Vide = illimité",
+    "Concurrency": "Concurrence",
+    "Daily limit (USD)": "Limite jour (USD)",
+    "Limits": "Limites",
+    "Monthly limit (USD)": "Limite mois (USD)",
+    "Per-model spend, concurrency & rate limits": "Limites de dépenses, concurrence et débit par modèle"
   }
 }

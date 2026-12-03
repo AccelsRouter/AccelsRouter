@@ -105,6 +105,16 @@ func Distribute() func(c *gin.Context) {
 				}
 			}
 
+			// Fork: per-model org/reseller spend, concurrency, RPM, and TPM limits.
+			if payer, perr := model.GetOrgPayerInfo(c.GetInt("id")); modelRequest.Model != "" && perr == nil && payer != nil && (len(payer.ModelLimits) > 0 || len(payer.ResellerModelLimits) > 0) {
+				releaseLimits, limitErr := service.AcquireOrgModelLimits(c.Request.Context(), payer, modelRequest.Model)
+				if limitErr != nil {
+					abortWithOpenAiMessage(c, http.StatusTooManyRequests, limitErr.Error())
+					return
+				}
+				defer releaseLimits()
+			}
+
 			if shouldSelectChannel {
 				if modelRequest.Model == "" {
 					abortWithOpenAiMessage(c, http.StatusBadRequest, i18n.T(c, i18n.MsgDistributorModelNameRequired))

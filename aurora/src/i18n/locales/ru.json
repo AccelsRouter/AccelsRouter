@@ -8326,6 +8326,14 @@
     "Supplier models added": "Добавлено в архив поставщика",
     "Sync channel models": "Синхр. модели каналов",
     "Sync interval": "Интервал",
-    "Sync to supplier archive": "В архив поставщиков"
+    "Sync to supplier archive": "В архив поставщиков",
+    "Apply to selected": "Применить к выбранным",
+    "Batch limits": "Пакетные лимиты",
+    "Blank = unlimited": "Пусто = без лимита",
+    "Concurrency": "Параллелизм",
+    "Daily limit (USD)": "Дневной лимит (USD)",
+    "Limits": "Лимиты",
+    "Monthly limit (USD)": "Месячный лимит (USD)",
+    "Per-model spend, concurrency & rate limits": "Лимиты расходов, параллелизма и скорости по моделям"
   }
 }

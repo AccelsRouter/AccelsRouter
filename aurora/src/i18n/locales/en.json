@@ -9848,6 +9848,13 @@
     "Supplier models added": "Supplier models added",
     "Sync channel models": "Sync channel models",
     "Sync interval": "Sync interval",
-    "Sync to supplier archive": "Sync to supplier archive"
+    "Sync to supplier archive": "Sync to supplier archive",
+    "Apply to selected": "Apply to selected",
+    "Batch limits": "Batch limits",
+    "Blank = unlimited": "Blank = unlimited",
+    "Daily limit (USD)": "Daily limit (USD)",
+    "Limits": "Limits",
+    "Monthly limit (USD)": "Monthly limit (USD)",
+    "Per-model spend, concurrency & rate limits": "Per-model spend, concurrency & rate limits"
   }
 }
