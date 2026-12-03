@@ -230,10 +230,10 @@ func runCustomUpstreamSyncLoop() {
 		customUpstreamLiveStatus.NextRunAt = time.Now().Add(time.Minute).Unix()
 		customUpstreamStatusMu.Unlock()
 	}
-	time.Sleep(time.Minute)
-	for {
-		cfg := loadCustomUpstreamSyncConfig()
-		if cfg.Enabled {
+	bootTimer := time.NewTimer(time.Minute)
+	select {
+	case <-bootTimer.C:
+		if cfg := loadCustomUpstreamSyncConfig(); cfg.Enabled {
 			func() {
 				defer customRecoverJob("upstream periodic sync")
 				ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
@@ -241,7 +241,12 @@ func runCustomUpstreamSyncLoop() {
 				runCustomUpstreamSyncCycle(ctx, cfg)
 			}()
 		}
+	case <-customUpstreamWakeupCh:
+		bootTimer.Stop()
+	}
 
+	for {
+		cfg := loadCustomUpstreamSyncConfig()
 		interval := time.Duration(normalizeCustomUpstreamSyncConfig(cfg).IntervalHours) * time.Hour
 		nextAt := int64(0)
 		if cfg.Enabled {
@@ -254,6 +259,15 @@ func runCustomUpstreamSyncLoop() {
 		timer := time.NewTimer(interval)
 		select {
 		case <-timer.C:
+			latestCfg := loadCustomUpstreamSyncConfig()
+			if latestCfg.Enabled {
+				func() {
+					defer customRecoverJob("upstream periodic sync")
+					ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+					defer cancel()
+					runCustomUpstreamSyncCycle(ctx, latestCfg)
+				}()
+			}
 		case <-customUpstreamWakeupCh:
 			timer.Stop()
 		}
@@ -292,14 +306,16 @@ func PutCustomUpstreamSchedule(c *gin.Context) {
 // proxies never time out while vendor pages and channels are fetched.
 func RunCustomUpstreamScheduleNow(c *gin.Context) {
 	cfg := loadCustomUpstreamSyncConfig()
-	st := loadCustomUpstreamSyncStatus()
-	if !st.Running {
-		st.Running = true
-		st.LastError = ""
-		customUpstreamStatusMu.Lock()
-		customUpstreamLiveStatus = st
-		customUpstreamStatusMu.Unlock()
+	customUpstreamStatusMu.Lock()
+	alreadyRunning := customUpstreamLiveStatus.Running
+	if !alreadyRunning {
+		customUpstreamLiveStatus.Running = true
+		customUpstreamLiveStatus.LastError = ""
+	}
+	st := customUpstreamLiveStatus
+	customUpstreamStatusMu.Unlock()
 
+	if !alreadyRunning {
 		go func() {
 			defer customRecoverJob("manual upstream sync")
 			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)

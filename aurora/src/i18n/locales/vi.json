@@ -8336,6 +8336,7 @@
     "Monthly limit (USD)": "Giới hạn tháng (USD)",
     "Per-model spend, concurrency & rate limits": "Giới hạn chi tiêu, đồng thời & tốc độ theo mô hình",
     "Markup +{{pct}}%": "Cộng thêm +{{pct}}%",
-    "Full upstream sync started": "Đã bắt đầu đồng bộ nguồn"
+    "Full upstream sync started": "Đã bắt đầu đồng bộ nguồn",
+    "Ratio must be within (0, 2].": "Tỷ lệ phải nằm trong (0, 2]."
   }
 }

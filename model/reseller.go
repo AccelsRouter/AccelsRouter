@@ -18,8 +18,14 @@ import (
 )
 
 // ParseRetailDiscounts parses a customer org's retail discount map {token ->
-// ratio}. Invalid/empty yields an empty map (no discount).
+// ratio} in (0,2]. Invalid/empty yields an empty map (no discount).
 func ParseRetailDiscounts(s string) map[string]float64 {
+	return ParseWholesaleRatios(s)
+}
+
+// ParseWholesaleRatios parses a reseller's per-model wholesale ratio map
+// {token -> ratio} in (0,2]. Invalid/empty yields an empty map.
+func ParseWholesaleRatios(s string) map[string]float64 {
 	s = strings.TrimSpace(s)
 	out := map[string]float64{}
 	if s == "" {
@@ -31,7 +37,7 @@ func ParseRetailDiscounts(s string) map[string]float64 {
 	}
 	for token, ratio := range raw {
 		token = strings.ToLower(strings.TrimSpace(token))
-		if token != "" && ratio > 0 && ratio <= 1 {
+		if token != "" && ratio > 0 && ratio <= 2 {
 			out[token] = ratio
 		}
 	}
@@ -41,21 +47,7 @@ func ParseRetailDiscounts(s string) map[string]float64 {
 // MarshalRetailDiscounts serializes a validated discount map for storage. An
 // empty map serializes to "".
 func MarshalRetailDiscounts(m map[string]float64) (string, error) {
-	clean := map[string]float64{}
-	for token, ratio := range m {
-		token = strings.ToLower(strings.TrimSpace(token))
-		if token != "" && ratio > 0 && ratio <= 1 {
-			clean[token] = ratio
-		}
-	}
-	if len(clean) == 0 {
-		return "", nil
-	}
-	b, err := common.Marshal(clean)
-	if err != nil {
-		return "", err
-	}
-	return string(b), nil
+	return MarshalWholesaleRatios(m)
 }
 
 // MarshalWholesaleRatios serializes per-model reseller wholesale ratios in (0,2].

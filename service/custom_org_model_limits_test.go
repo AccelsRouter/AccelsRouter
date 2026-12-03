@@ -84,6 +84,27 @@ func TestAcquireOrgModelLimitsEnforcesAllDimensions(t *testing.T) {
 	_, err = AcquireOrgModelLimits(ctx, tpmPayer, "deepseek-v3")
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "TPM rate limit")
+
+	// 4. Case-insensitive model matching & concurrency rejection does not consume RPM.
+	casePayer := &model.OrgPayerInfo{
+		OrgId:   104,
+		OrgType: model.OrgTypeEnterprise,
+		ModelLimits: map[string]model.OrgModelLimit{
+			"gpt-5.2": {MaxConcurrency: 1, RpmLimit: 1},
+		},
+	}
+	c1, err := AcquireOrgModelLimits(ctx, casePayer, "GPT-5.2")
+	require.NoError(t, err)
+	// Concurrent request is rejected by concurrency limit, not RPM.
+	_, err = AcquireOrgModelLimits(ctx, casePayer, "gpt-5.2")
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "concurrency limit")
+	c1()
+
+	// Next request after release would be blocked by RPM=1 (c1 consumed 1, rejected call consumed 0).
+	_, err = AcquireOrgModelLimits(ctx, casePayer, "GPT-5.2")
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "RPM rate limit")
 }
 
 func TestOrgModelSpendLimitQueriesDailyAndMonthly(t *testing.T) {

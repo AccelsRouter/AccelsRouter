@@ -4,11 +4,13 @@ import (
 	"context"
 	"fmt"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/model"
+	"github.com/QuantumNous/new-api/setting/ratio_setting"
 )
 
 func init() {
@@ -41,18 +43,26 @@ var (
 )
 
 func orgModelKey(orgID int, modelName string) string {
-	return strconv.Itoa(orgID) + ":" + modelName
+	return strconv.Itoa(orgID) + ":" + strings.ToLower(strings.TrimSpace(modelName))
 }
 
-func resolveOrgModelLimit(limits map[string]model.OrgModelLimit, modelName string) (model.OrgModelLimit, bool) {
+func resolveOrgModelLimit(limits map[string]model.OrgModelLimit, modelName string) (string, model.OrgModelLimit, bool) {
 	if len(limits) == 0 || modelName == "" {
-		return model.OrgModelLimit{}, false
+		return "", model.OrgModelLimit{}, false
 	}
-	lim, ok := limits[modelName]
-	if !ok || lim.IsEmpty() {
-		return model.OrgModelLimit{}, false
+	if lim, ok := limits[modelName]; ok && !lim.IsEmpty() {
+		return strings.ToLower(modelName), lim, true
 	}
-	return lim, true
+	normalized := ratio_setting.FormatMatchingModelName(modelName)
+	for k, lim := range limits {
+		if lim.IsEmpty() {
+			continue
+		}
+		if strings.EqualFold(k, modelName) || (normalized != "" && strings.EqualFold(k, normalized)) {
+			return strings.ToLower(k), lim, true
+		}
+	}
+	return "", model.OrgModelLimit{}, false
 }
 
 // AcquireOrgModelLimits checks and acquires per-model spend, RPM, TPM, and
@@ -67,21 +77,24 @@ func AcquireOrgModelLimits(ctx context.Context, payer *model.OrgPayerInfo, model
 	type layer struct {
 		orgID      int
 		isReseller bool
+		bucketKey  string
 		limit      model.OrgModelLimit
 	}
 	var layers []layer
-	if lim, ok := resolveOrgModelLimit(payer.ModelLimits, modelName); ok {
+	if keyModel, lim, ok := resolveOrgModelLimit(payer.ModelLimits, modelName); ok {
 		layers = append(layers, layer{
 			orgID:      payer.OrgId,
 			isReseller: payer.OrgType == model.OrgTypeReseller,
+			bucketKey:  keyModel,
 			limit:      lim,
 		})
 	}
 	if payer.ResellerOrgId > 0 && payer.ResellerOrgId != payer.OrgId {
-		if lim, ok := resolveOrgModelLimit(payer.ResellerModelLimits, modelName); ok {
+		if keyModel, lim, ok := resolveOrgModelLimit(payer.ResellerModelLimits, modelName); ok {
 			layers = append(layers, layer{
 				orgID:      payer.ResellerOrgId,
 				isReseller: true,
+				bucketKey:  keyModel,
 				limit:      lim,
 			})
 		}
@@ -98,25 +111,40 @@ func AcquireOrgModelLimits(ctx context.Context, payer *model.OrgPayerInfo, model
 	}
 
 	now := time.Now()
+	// Phase 1: read-only spend/TPM checks and concurrency slot acquisition.
 	for _, l := range layers {
-		if err := checkOrgModelSpendLimit(l.orgID, l.isReseller, modelName, l.limit, now); err != nil {
+		if err := checkOrgModelSpendLimit(l.orgID, l.isReseller, l.bucketKey, l.limit, now); err != nil {
 			releaseAll()
 			return func() {}, err
 		}
-		if err := checkOrgModelTpmLimit(ctx, l.orgID, modelName, l.limit, now); err != nil {
+		if err := checkOrgModelTpmLimit(ctx, l.orgID, l.bucketKey, l.limit, now); err != nil {
 			releaseAll()
 			return func() {}, err
 		}
-		if err := acquireOrgModelRpmLimit(ctx, l.orgID, modelName, l.limit, now); err != nil {
-			releaseAll()
-			return func() {}, err
-		}
-		rel, err := acquireOrgModelConcurrency(ctx, l.orgID, modelName, l.limit)
+		rel, err := acquireOrgModelConcurrency(ctx, l.orgID, l.bucketKey, l.limit)
 		if err != nil {
 			releaseAll()
 			return func() {}, err
 		}
 		releases = append(releases, rel)
+	}
+
+	// Phase 2: RPM acquisition with rollback on cross-layer failure so a
+	// concurrency- or reseller-rejected request never consumes RPM quota.
+	var rpmRollbacks []func()
+	rollbackRPMs := func() {
+		for i := len(rpmRollbacks) - 1; i >= 0; i-- {
+			rpmRollbacks[i]()
+		}
+	}
+	for _, l := range layers {
+		rb, err := acquireOrgModelRpmLimit(ctx, l.orgID, l.bucketKey, l.limit, now)
+		if err != nil {
+			rollbackRPMs()
+			releaseAll()
+			return func() {}, err
+		}
+		rpmRollbacks = append(rpmRollbacks, rb)
 	}
 
 	return releaseAll, nil
@@ -181,9 +209,9 @@ func checkOrgModelTpmLimit(ctx context.Context, orgID int, modelName string, lim
 	return nil
 }
 
-func acquireOrgModelRpmLimit(ctx context.Context, orgID int, modelName string, lim model.OrgModelLimit, now time.Time) error {
+func acquireOrgModelRpmLimit(ctx context.Context, orgID int, modelName string, lim model.OrgModelLimit, now time.Time) (func(), error) {
 	if lim.RpmLimit <= 0 {
-		return nil
+		return func() {}, nil
 	}
 	bucket := now.Unix() / orgModelRateWindowSeconds
 	key := orgModelKey(orgID, modelName)
@@ -196,10 +224,14 @@ func acquireOrgModelRpmLimit(ctx context.Context, orgID int, modelName string, l
 				_ = common.RDB.Expire(ctx, rKey, 2*time.Minute).Err()
 			}
 			if int(n) > lim.RpmLimit {
-				return fmt.Errorf("RPM rate limit reached for model %s", modelName)
+				_ = common.RDB.Decr(ctx, rKey).Err()
+				return func() {}, fmt.Errorf("RPM rate limit reached for model %s", modelName)
 			}
+			return func() {
+				_, _ = common.RDB.Decr(context.Background(), rKey).Result()
+			}, nil
 		}
-		return nil
+		return func() {}, nil
 	}
 
 	orgModelLimitsMu.Lock()
@@ -209,11 +241,19 @@ func acquireOrgModelRpmLimit(ctx context.Context, orgID int, modelName string, l
 		entry = orgModelWindowEntry{bucket: bucket, count: 0}
 	}
 	if int(entry.count) >= lim.RpmLimit {
-		return fmt.Errorf("RPM rate limit reached for model %s", modelName)
+		return func() {}, fmt.Errorf("RPM rate limit reached for model %s", modelName)
 	}
 	entry.count++
 	orgModelRpmWindows[key] = entry
-	return nil
+	return func() {
+		orgModelLimitsMu.Lock()
+		cur := orgModelRpmWindows[key]
+		if cur.bucket == bucket && cur.count > 0 {
+			cur.count--
+			orgModelRpmWindows[key] = cur
+		}
+		orgModelLimitsMu.Unlock()
+	}, nil
 }
 
 func acquireOrgModelConcurrency(ctx context.Context, orgID int, modelName string, lim model.OrgModelLimit) (func(), error) {

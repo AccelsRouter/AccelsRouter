@@ -94,7 +94,7 @@ func QueryOrgModelSpend(orgID int, isReseller bool, modelName string, now time.T
 	}
 	var row spendRow
 	var amountExpr string
-	q := DB.Model(&OrgUsageDaily{}).Where("model_name = ? AND day_bucket >= ?", modelName, monthStart)
+	q := DB.Model(&OrgUsageDaily{}).Where("LOWER(model_name) = LOWER(?) AND day_bucket >= ?", modelName, monthStart)
 	if isReseller {
 		q = q.Where("org_id = ? OR reseller_org_id = ?", orgID, orgID)
 		amountExpr = "CASE WHEN reseller_org_id = ? THEN cost_quota ELSE charged_quota END"

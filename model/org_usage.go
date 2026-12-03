@@ -215,7 +215,7 @@ func ListOrgLogs(orgId int, from, to int64, startIdx, num int, resellerView bool
 		if resellerId, ok := ResellerOrgIdForCustomer(orgId); ok {
 			resellerCost = true
 			if reseller, err := GetOrganizationById(resellerId); err == nil && reseller != nil {
-				wholesale = ParseRetailDiscounts(reseller.WholesaleRatios)
+				wholesale = ParseWholesaleRatios(reseller.WholesaleRatios)
 			}
 		}
 	}
@@ -289,7 +289,7 @@ func ListResellerLogs(resellerOrgId int, from, to int64, startIdx, num int) ([]*
 	if reseller, err := GetOrganizationById(resellerOrgId); err == nil && reseller != nil {
 		nameByOrg[resellerOrgId] = reseller.Name
 		if reseller.WholesaleRatios != "" {
-			discountsByOrg[resellerOrgId] = ParseRetailDiscounts(reseller.WholesaleRatios)
+			discountsByOrg[resellerOrgId] = ParseWholesaleRatios(reseller.WholesaleRatios)
 		}
 	}
 	for i, lg := range logs {

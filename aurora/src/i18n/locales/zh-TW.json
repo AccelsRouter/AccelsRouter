@@ -9930,6 +9930,7 @@
     "Monthly limit (USD)": "月消費限額 (USD)",
     "Per-model spend, concurrency & rate limits": "按模型消費限額、並發與速率限制",
     "Markup +{{pct}}%": "溢價 +{{pct}}%",
-    "Full upstream sync started": "已啟動全量上游同步"
+    "Full upstream sync started": "已啟動全量上游同步",
+    "Ratio must be within (0, 2].": "折扣比例必須在 (0, 2] 之間。"
   }
 }

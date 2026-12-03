@@ -365,13 +365,32 @@ func SetOrgAllowedModels(orgId int, stored string) error {
 }
 
 // InvalidateOrgPayerCacheForOrg drops the cached payer record of every account
-// in an org, so a change to the org's allow-list (which the distributor enforces
-// from that cache) converges within one request instead of the TTL.
+// in an org, its reseller admins (if it is a reseller), and all customer
+// accounts under it, so allow-list / model-limit / status changes converge
+// immediately instead of waiting for the TTL.
 func InvalidateOrgPayerCacheForOrg(orgId int) {
+	if DB == nil || orgId <= 0 {
+		return
+	}
 	var userIds []int
 	if err := DB.Model(&OrgAccount{}).Where("org_id = ?", orgId).Pluck("user_id", &userIds).Error; err == nil {
 		for _, uid := range userIds {
 			InvalidateOrgPayerCache(uid)
+		}
+	}
+	var adminIds []int
+	if err := DB.Model(&ResellerAdmin{}).Where("org_id = ?", orgId).Pluck("user_id", &adminIds).Error; err == nil {
+		for _, uid := range adminIds {
+			InvalidateOrgPayerCache(uid)
+		}
+	}
+	var customerOrgIds []int
+	if err := DB.Model(&ResellerCustomerLink{}).Where("reseller_org_id = ?", orgId).Pluck("customer_org_id", &customerOrgIds).Error; err == nil && len(customerOrgIds) > 0 {
+		var custUserIds []int
+		if err := DB.Model(&OrgAccount{}).Where("org_id IN ?", customerOrgIds).Pluck("user_id", &custUserIds).Error; err == nil {
+			for _, uid := range custUserIds {
+				InvalidateOrgPayerCache(uid)
+			}
 		}
 	}
 }

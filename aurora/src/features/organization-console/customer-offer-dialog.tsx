@@ -188,7 +188,7 @@ export function CustomerOfferDialog(props: {
     return (
       twoDecimals(r.ratio) &&
       ratio > 0 &&
-      ratio <= 1 &&
+      ratio <= 2 &&
       ratio >= floorFor(r.token).floor
     )
   }
@@ -196,8 +196,8 @@ export function CustomerOfferDialog(props: {
     if (!r.token.trim()) return ''
     if (!r.ratio.trim()) return '' // blank ratio = no discount
     const ratio = Number(r.ratio)
-    if (!twoDecimals(r.ratio) || ratio <= 0 || ratio > 1)
-      return t('Ratio must be within (0, 1].')
+    if (!twoDecimals(r.ratio) || ratio <= 0 || ratio > 2)
+      return t('Ratio must be within (0, 2].')
     const { floor, drivenBy, matched } = floorFor(r.token)
     if (ratio < floor)
       return matched > 0
@@ -217,9 +217,10 @@ export function CustomerOfferDialog(props: {
           )
     return ''
   }
-  const invalid = rows.some(
-    (r) => r.token.trim() && r.ratio.trim() && !rowValid(r)
-  )
+  const limitsInvalid = Object.values(limitInputs).some((d) => !isDraftValid(d))
+  const invalid =
+    limitsInvalid ||
+    rows.some((r) => r.token.trim() && r.ratio.trim() && !rowValid(r))
 
   // Pricing rows follow the model selection: a newly checked model gets a
   // row with a blank ratio (= no discount) unless an existing row already

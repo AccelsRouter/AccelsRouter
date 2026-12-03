@@ -374,7 +374,7 @@ func BackfillOrgUsageDaily() error {
 		}
 		var m map[string]float64
 		if org, err := GetOrganizationById(resellerId); err == nil && org != nil {
-			m = ParseRetailDiscounts(org.WholesaleRatios)
+			m = ParseWholesaleRatios(org.WholesaleRatios)
 		}
 		wholesaleByReseller[resellerId] = m
 		return m

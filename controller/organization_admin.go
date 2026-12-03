@@ -70,7 +70,7 @@ func AdminListOrganizations(c *gin.Context) {
 	// string field is not serialized).
 	for _, o := range orgs {
 		if o.Type == model.OrgTypeReseller && o.WholesaleRatios != "" {
-			o.WholesaleRatioMap = model.ParseRetailDiscounts(o.WholesaleRatios)
+			o.WholesaleRatioMap = model.ParseWholesaleRatios(o.WholesaleRatios)
 		}
 	}
 	page.SetTotal(int(total))
@@ -306,8 +306,8 @@ func orgUpdateAuditDetail(before *model.Organization, fields map[string]any) str
 			}
 		case "wholesale_ratios":
 			stored, _ := value.(string)
-			ratios := model.ParseRetailDiscounts(stored)
-			if !maps.Equal(ratios, model.ParseRetailDiscounts(before.WholesaleRatios)) {
+			ratios := model.ParseWholesaleRatios(stored)
+			if !maps.Equal(ratios, model.ParseWholesaleRatios(before.WholesaleRatios)) {
 				changes[key] = ratios
 			}
 		case "allowed_models":
@@ -441,15 +441,9 @@ func AdminListOrgLedger(c *gin.Context) {
 }
 
 // invalidateOrgAccountsCache drops the payer cache for every account under an
-// org (used after org-wide status changes).
+// org, its reseller admins, and its customer orgs.
 func invalidateOrgAccountsCache(orgId int) {
-	accounts, err := model.ListOrgAccounts(orgId)
-	if err != nil {
-		return
-	}
-	for _, a := range accounts {
-		model.InvalidateOrgPayerCache(a.UserId)
-	}
+	model.InvalidateOrgPayerCacheForOrg(orgId)
 }
 
 type adminAttachRequest struct {

@@ -9857,6 +9857,7 @@
     "Monthly limit (USD)": "Monthly limit (USD)",
     "Per-model spend, concurrency & rate limits": "Per-model spend, concurrency & rate limits",
     "Markup +{{pct}}%": "Markup +{{pct}}%",
-    "Full upstream sync started": "Full upstream sync started"
+    "Full upstream sync started": "Full upstream sync started",
+    "Ratio must be within (0, 2].": "Ratio must be within (0, 2]."
   }
 }
