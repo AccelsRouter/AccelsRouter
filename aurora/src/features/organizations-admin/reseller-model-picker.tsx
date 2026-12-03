@@ -200,10 +200,10 @@ export function ResellerModelPicker(props: Props) {
         const rawRatio = (wholesaleInputs[m.model_name] ?? '').trim()
         if (rawRatio !== '') {
           const parsed = Number(rawRatio)
-          if (!Number.isFinite(parsed) || parsed <= 0 || parsed > 1) {
+          if (!Number.isFinite(parsed) || parsed <= 0 || parsed > 2) {
             valid = false
           } else {
-            wholesaleRatios[m.model_name] = parsed
+            wholesaleRatios[m.model_name] = Math.round(parsed * 100) / 100
           }
         }
         const limDraft = limitInputs[m.model_name]
@@ -328,12 +328,13 @@ export function ResellerModelPicker(props: Props) {
 
   const applyBatchFixedRatio = () => {
     const parsed = Number(batchRatio)
-    if (!Number.isFinite(parsed) || parsed <= 0 || parsed > 1) return
+    if (!Number.isFinite(parsed) || parsed <= 0 || parsed > 2) return
+    const rounded = Math.round(parsed * 100) / 100
     setWholesaleInputs((prev) => {
       const next = { ...prev }
       for (const m of filteredModels) {
         if (selectedModels[m.model_name]) {
-          next[m.model_name] = formatRatio(parsed)
+          next[m.model_name] = formatRatio(rounded)
         }
       }
       return next
@@ -355,9 +356,10 @@ export function ResellerModelPicker(props: Props) {
         const discounts = pool
           .map((u) => u.discount_pct)
           .filter((d): d is number => d != null)
-        if (discounts.length === 0) continue
-        const minPct = Math.min(...discounts)
-        const ratio = Math.min(1, Math.max(0.01, (minPct + markup) / 100))
+        // When no supplier discount is recorded, treat standard list price (100%) as baseline.
+        const basePct = discounts.length > 0 ? Math.min(...discounts) : 100
+        const raw = Math.min(2, Math.max(0.01, (basePct + markup) / 100))
+        const ratio = Math.round(raw * 100) / 100
         next[m.model_name] = formatRatio(ratio)
       }
       return next
@@ -576,7 +578,12 @@ export function ResellerModelPicker(props: Props) {
               const ratioInvalid =
                 isSelected &&
                 rawRatio.trim() !== '' &&
-                (!Number.isFinite(ratioNum) || ratioNum <= 0 || ratioNum > 1)
+                (!Number.isFinite(ratioNum) || ratioNum <= 0 || ratioNum > 2)
+              const isMarkup =
+                isSelected &&
+                rawRatio.trim() !== '' &&
+                !ratioInvalid &&
+                ratioNum > 1
 
               const selectedDiscounts = item.upstreams
                 .filter(
@@ -649,9 +656,20 @@ export function ResellerModelPicker(props: Props) {
                         placeholder='1.00'
                         disabled={!isSelected}
                         className={`h-7 w-20 text-right text-xs tabular-nums ${
-                          ratioInvalid || belowCost ? 'border-destructive' : ''
+                          ratioInvalid || belowCost
+                            ? 'border-destructive'
+                            : isMarkup
+                              ? 'border-amber-500 bg-amber-500/10 font-semibold text-amber-700 dark:text-amber-300'
+                              : ''
                         }`}
                       />
+                      {isMarkup && (
+                        <Badge className='bg-amber-500 text-white hover:bg-amber-500 text-[10px] tabular-nums'>
+                          {t('Markup +{{pct}}%', {
+                            pct: Math.round((ratioNum - 1) * 100),
+                          })}
+                        </Badge>
+                      )}
                       <Button
                         type='button'
                         size='xs'

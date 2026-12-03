@@ -58,6 +58,25 @@ func MarshalRetailDiscounts(m map[string]float64) (string, error) {
 	return string(b), nil
 }
 
+// MarshalWholesaleRatios serializes per-model reseller wholesale ratios in (0,2].
+func MarshalWholesaleRatios(m map[string]float64) (string, error) {
+	clean := map[string]float64{}
+	for token, ratio := range m {
+		token = strings.ToLower(strings.TrimSpace(token))
+		if token != "" && ratio > 0 && ratio <= 2 {
+			clean[token] = ratio
+		}
+	}
+	if len(clean) == 0 {
+		return "", nil
+	}
+	b, err := common.Marshal(clean)
+	if err != nil {
+		return "", err
+	}
+	return string(b), nil
+}
+
 // discountRatioFor resolves the ratio for a model from a {token -> ratio} map
 // with a fixed precedence: an exact full-model-name key wins over any prefix,
 // and among prefixes the longest (most specific) wins; 1.0 (no discount) when

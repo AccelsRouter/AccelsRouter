@@ -8334,6 +8334,7 @@
     "Daily limit (USD)": "Дневной лимит (USD)",
     "Limits": "Лимиты",
     "Monthly limit (USD)": "Месячный лимит (USD)",
-    "Per-model spend, concurrency & rate limits": "Лимиты расходов, параллелизма и скорости по моделям"
+    "Per-model spend, concurrency & rate limits": "Лимиты расходов, параллелизма и скорости по моделям",
+    "Markup +{{pct}}%": "Наценка +{{pct}}%"
   }
 }

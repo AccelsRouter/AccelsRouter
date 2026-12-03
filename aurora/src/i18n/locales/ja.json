@@ -8334,6 +8334,7 @@
     "Daily limit (USD)": "日次上限 (USD)",
     "Limits": "制限",
     "Monthly limit (USD)": "月次上限 (USD)",
-    "Per-model spend, concurrency & rate limits": "モデル別の利用上限・同時実行・レート制限"
+    "Per-model spend, concurrency & rate limits": "モデル別の利用上限・同時実行・レート制限",
+    "Markup +{{pct}}%": "上乗せ +{{pct}}%"
   }
 }

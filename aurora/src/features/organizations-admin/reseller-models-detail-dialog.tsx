@@ -242,11 +242,25 @@ export function ResellerModelsDetailDialog(props: Props) {
                         <span className='text-muted-foreground text-[11px]'>
                           {t('Wholesale ratio')}
                         </span>
-                        <span className='rounded bg-amber-500/15 px-2 py-0.5 text-xs font-semibold text-amber-700 tabular-nums dark:text-amber-400'>
-                          {item.wholesale_ratio != null
-                            ? item.wholesale_ratio.toFixed(4).replace(/\.?0+$/, '')
-                            : t('Standard (1.0)')}
-                        </span>
+                        {item.wholesale_ratio != null &&
+                        item.wholesale_ratio > 1 ? (
+                          <span className='rounded bg-amber-500 px-2 py-0.5 text-xs font-semibold text-white tabular-nums'>
+                            {item.wholesale_ratio
+                              .toFixed(4)
+                              .replace(/\.?0+$/, '')}{' '}
+                            ({t('Markup +{{pct}}%', {
+                              pct: Math.round((item.wholesale_ratio - 1) * 100),
+                            })})
+                          </span>
+                        ) : (
+                          <span className='rounded bg-amber-500/15 px-2 py-0.5 text-xs font-semibold text-amber-700 tabular-nums dark:text-amber-400'>
+                            {item.wholesale_ratio != null
+                              ? item.wholesale_ratio
+                                  .toFixed(4)
+                                  .replace(/\.?0+$/, '')
+                              : t('Standard (1.0)')}
+                          </span>
+                        )}
                       </div>
                     </div>
                   )

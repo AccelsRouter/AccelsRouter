@@ -208,10 +208,10 @@ func AdminUpdateOrganization(c *gin.Context) {
 	}
 	if req.WholesaleRatios != nil {
 		// Per-model wholesale (route-2): the reseller's per-model cost basis. Each
-		// ratio (0,1], ≤2 decimals; empty map clears it (= no discount = 1.0).
+		// ratio (0,2], ≤2 decimals; empty map clears it (= no discount = 1.0).
 		for token, ratio := range *req.WholesaleRatios {
-			if ratio <= 0 || ratio > 1 {
-				common.ApiErrorMsg(c, "批发折必须在 (0,1] 之间: "+token)
+			if ratio <= 0 || ratio > 2 {
+				common.ApiErrorMsg(c, "批发折必须在 (0,2] 之间: "+token)
 				return
 			}
 			if !ratioAtMost2Decimals(ratio) {
@@ -219,7 +219,7 @@ func AdminUpdateOrganization(c *gin.Context) {
 				return
 			}
 		}
-		stored, mErr := model.MarshalRetailDiscounts(*req.WholesaleRatios)
+		stored, mErr := model.MarshalWholesaleRatios(*req.WholesaleRatios)
 		if mErr != nil {
 			common.ApiError(c, mErr)
 			return

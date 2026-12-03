@@ -8334,6 +8334,7 @@
     "Daily limit (USD)": "Limite jour (USD)",
     "Limits": "Limites",
     "Monthly limit (USD)": "Limite mois (USD)",
-    "Per-model spend, concurrency & rate limits": "Limites de dépenses, concurrence et débit par modèle"
+    "Per-model spend, concurrency & rate limits": "Limites de dépenses, concurrence et débit par modèle",
+    "Markup +{{pct}}%": "Marge +{{pct}}%"
   }
 }

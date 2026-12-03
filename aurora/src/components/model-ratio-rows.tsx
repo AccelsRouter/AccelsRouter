@@ -41,6 +41,7 @@ export function ModelRatioRows({
   floorFor,
   onChange,
   tokens,
+  maxRatio = 1,
 }: {
   initial: Record<string, number>
   // Optional floor per model token; a ratio below it is invalid. Return 0 for
@@ -52,6 +53,7 @@ export function ModelRatioRows({
   // token gets a row with a blank ratio (= no discount) ready to edit; a
   // token picked off again drops its row only while the ratio is still blank.
   tokens?: string[]
+  maxRatio?: number
 }) {
   const { t } = useTranslation()
   const [rows, setRows] = useState<Row[]>(() => {
@@ -64,7 +66,7 @@ export function ModelRatioRows({
 
   const rowValid = (r: Row) => {
     const ratio = Number(r.ratio)
-    if (!twoDecimals(r.ratio) || ratio <= 0 || ratio > 1) return false
+    if (!twoDecimals(r.ratio) || ratio <= 0 || ratio > maxRatio) return false
     const floor = floorFor ? floorFor(r.token.trim().toLowerCase()) : 0
     return ratio >= floor
   }

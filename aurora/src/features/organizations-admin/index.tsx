@@ -733,6 +733,7 @@ function EditOrgDialog(props: {
           key={`${org?.id}:${ratioSeed.version}`}
           initial={ratioSeed.map}
           tokens={offerableList}
+          maxRatio={2}
           onChange={(map, valid) => {
             setWholesaleRatios(map)
             setWholesaleValid(valid)
