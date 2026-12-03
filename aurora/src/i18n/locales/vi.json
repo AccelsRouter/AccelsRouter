@@ -8326,6 +8326,14 @@
     "Supplier models added": "Mô hình NCC đã thêm",
     "Sync channel models": "Đồng bộ mô hình kênh",
     "Sync interval": "Chu kỳ đồng bộ",
-    "Sync to supplier archive": "Đồng bộ vào hồ sơ NCC"
+    "Sync to supplier archive": "Đồng bộ vào hồ sơ NCC",
+    "Apply to selected": "Áp dụng cho mục đã chọn",
+    "Batch limits": "Giới hạn hàng loạt",
+    "Blank = unlimited": "Trống = không giới hạn",
+    "Concurrency": "Đồng thời",
+    "Daily limit (USD)": "Giới hạn ngày (USD)",
+    "Limits": "Giới hạn",
+    "Monthly limit (USD)": "Giới hạn tháng (USD)",
+    "Per-model spend, concurrency & rate limits": "Giới hạn chi tiêu, đồng thời & tốc độ theo mô hình"
   }
 }

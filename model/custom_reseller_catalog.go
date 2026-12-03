@@ -43,6 +43,7 @@ type ResellerModelCatalogItem struct {
 	Endpoints      []string                `json:"endpoints,omitempty"`
 	Allowed        bool                    `json:"allowed"`
 	WholesaleRatio *float64                `json:"wholesale_ratio,omitempty"`
+	ModelLimit     *OrgModelLimit          `json:"model_limit,omitempty"`
 	MinDiscountPct *float64                `json:"min_discount_pct,omitempty"`
 	Upstreams      []ResellerUpstreamOffer `json:"upstreams"`
 }
@@ -98,6 +99,7 @@ func BuildResellerModelCatalog(org *Organization) (*ResellerModelCatalogResponse
 		allowedSet[m] = true
 	}
 	wholesaleMap := parseWholesaleRatiosMap(org.WholesaleRatios)
+	modelLimitsMap := ParseOrgModelLimits(org.ModelLimits)
 
 	channelIDs := make([]int, 0, len(channels))
 	for _, ch := range channels {
@@ -169,6 +171,10 @@ func BuildResellerModelCatalog(org *Organization) (*ResellerModelCatalogResponse
 	vendorSet := make(map[string]struct{})
 	models := make([]ResellerModelCatalogItem, 0, len(byModel))
 	for _, item := range byModel {
+		if lim, ok := modelLimitsMap[item.ModelName]; ok && !lim.IsEmpty() {
+			l := lim
+			item.ModelLimit = &l
+		}
 		sortUpstreamOffers(item.Upstreams)
 		item.MinDiscountPct = minUpstreamDiscount(item.Upstreams)
 		if item.Vendor != "" {

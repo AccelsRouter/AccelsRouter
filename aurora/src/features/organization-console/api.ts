@@ -21,6 +21,7 @@ Organization console API client. Wraps /api/organization/* endpoints used
 by an org owner/admin to manage their own organization.
 */
 import { api } from '@/lib/api'
+import type { OrgModelLimit } from '@/components/custom-org-model-limit-fields'
 import { getServerMessage } from '@/lib/server-error-message'
 import type {
   AcquiringFeeSchedule,
@@ -317,6 +318,8 @@ export type CustomerModels = {
   catalog: string[]
   // Platform-set offerable tokens for the reseller (names or prefixes); empty = whole group.
   offerable: string[]
+  model_limits?: Record<string, OrgModelLimit>
+  reseller_model_limits?: Record<string, OrgModelLimit>
 }
 
 export async function getCustomerModels(
@@ -330,6 +333,8 @@ export async function getCustomerModels(
     allowed: data.allowed ?? [],
     catalog: data.catalog ?? [],
     offerable: data.offerable ?? [],
+    model_limits: data.model_limits,
+    reseller_model_limits: data.reseller_model_limits,
   }
 }
 
@@ -347,7 +352,11 @@ export async function getCustomerPricing(
 // half-saved state where the models changed but the pricing was rejected.
 export async function setCustomerOffer(
   customerId: number,
-  offer: { models: string[]; discounts: Record<string, number> }
+  offer: {
+    models: string[]
+    discounts: Record<string, number>
+    model_limits?: Record<string, OrgModelLimit>
+  }
 ): Promise<void> {
   const res = await api.put<ApiResp<unknown>>(
     `/api/reseller/customers/${customerId}/offer`,

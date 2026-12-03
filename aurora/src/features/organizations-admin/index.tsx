@@ -578,6 +578,9 @@ function EditOrgDialog(props: {
           ? {
               wholesale_ratios: nextRatios,
               allowed_models: nextModels,
+              ...(useModelPicker
+                ? { model_limits: pickerDraft.modelLimits }
+                : {}),
               direct_pay_enabled: directPay,
             }
           : {}),

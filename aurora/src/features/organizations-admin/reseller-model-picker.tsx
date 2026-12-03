@@ -2,6 +2,16 @@ import { useEffect, useMemo, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Search, Sparkles } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
+import {
+  CustomOrgModelLimitFields,
+  draftToLimit,
+  emptyLimitDraft,
+  formatLimitBadges,
+  isDraftValid,
+  limitToDraft,
+  type OrgModelLimit,
+  type OrgModelLimitDraft,
+} from '@/components/custom-org-model-limit-fields'
 import { EmptyState } from '@/components/empty-state'
 import { LoadingState } from '@/components/loading-state'
 import { Badge } from '@/components/ui/badge'
@@ -21,6 +31,7 @@ import type {
 export type ResellerModelPickerDraft = {
   allowedModels: string[]
   wholesaleRatios: Record<string, number>
+  modelLimits: Record<string, OrgModelLimit>
   channelIds: number[]
   rules: ResellerRoutingRule[]
   fallback: boolean
@@ -78,6 +89,16 @@ export function ResellerModelPicker(props: Props) {
   const [wholesaleInputs, setWholesaleInputs] = useState<
     Record<string, string>
   >({})
+  const [limitInputs, setLimitInputs] = useState<
+    Record<string, OrgModelLimitDraft>
+  >({})
+  const [expandedLimitModel, setExpandedLimitModel] = useState<string | null>(
+    null
+  )
+  const [batchLimitOpen, setBatchLimitOpen] = useState(false)
+  const [batchLimitDraft, setBatchLimitDraft] = useState<OrgModelLimitDraft>(
+    emptyLimitDraft()
+  )
   const [fallback, setFallback] = useState(false)
   const [affinityOff, setAffinityOff] = useState(false)
 
@@ -96,6 +117,7 @@ export function ResellerModelPicker(props: Props) {
     const nextSelected: Record<string, boolean> = {}
     const nextChannels: Record<string, number[]> = {}
     const nextRatios: Record<string, string> = {}
+    const nextLimits: Record<string, OrgModelLimitDraft> = {}
 
     for (const m of data.models) {
       if (m.allowed) {
@@ -103,6 +125,9 @@ export function ResellerModelPicker(props: Props) {
       }
       if (m.wholesale_ratio != null) {
         nextRatios[m.model_name] = formatRatio(m.wholesale_ratio)
+      }
+      if (m.model_limit) {
+        nextLimits[m.model_name] = limitToDraft(m.model_limit)
       }
       const bound = m.upstreams
         .filter((u) => u.bound)
@@ -116,6 +141,7 @@ export function ResellerModelPicker(props: Props) {
     setSelectedModels(nextSelected)
     setModelChannels(nextChannels)
     setWholesaleInputs(nextRatios)
+    setLimitInputs(nextLimits)
     setFallback(data.fallback)
     setAffinityOff(data.affinity_off)
     setInitializedOrgId(data.reseller_org_id)
@@ -161,6 +187,7 @@ export function ResellerModelPicker(props: Props) {
   const draft = useMemo<ResellerModelPickerDraft>(() => {
     const allowedModels: string[] = []
     const wholesaleRatios: Record<string, number> = {}
+    const modelLimits: Record<string, OrgModelLimit> = {}
     const channelSet = new Set<number>()
     const rules: ResellerRoutingRule[] = []
     let valid = true
@@ -177,6 +204,17 @@ export function ResellerModelPicker(props: Props) {
             valid = false
           } else {
             wholesaleRatios[m.model_name] = parsed
+          }
+        }
+        const limDraft = limitInputs[m.model_name]
+        if (limDraft) {
+          if (!isDraftValid(limDraft)) {
+            valid = false
+          } else {
+            const parsedLim = draftToLimit(limDraft)
+            if (parsedLim) {
+              modelLimits[m.model_name] = parsedLim
+            }
           }
         }
         const chosen = modelChannels[m.model_name] ?? []
@@ -199,6 +237,7 @@ export function ResellerModelPicker(props: Props) {
     return {
       allowedModels,
       wholesaleRatios,
+      modelLimits,
       channelIds: Array.from(channelSet),
       rules,
       fallback,
@@ -206,7 +245,15 @@ export function ResellerModelPicker(props: Props) {
       valid,
       uncoveredCount,
     }
-  }, [models, selectedModels, wholesaleInputs, modelChannels, fallback, affinityOff])
+  }, [
+    models,
+    selectedModels,
+    wholesaleInputs,
+    limitInputs,
+    modelChannels,
+    fallback,
+    affinityOff,
+  ])
 
   useEffect(() => {
     props.onDraftChange(draft)
@@ -315,6 +362,20 @@ export function ResellerModelPicker(props: Props) {
       }
       return next
     })
+  }
+
+  const applyBatchLimits = () => {
+    if (!isDraftValid(batchLimitDraft)) return
+    setLimitInputs((prev) => {
+      const next = { ...prev }
+      for (const m of filteredModels) {
+        if (selectedModels[m.model_name]) {
+          next[m.model_name] = { ...batchLimitDraft }
+        }
+      }
+      return next
+    })
+    setBatchLimitOpen(false)
   }
 
   if (catalogQuery.isLoading) {
@@ -458,6 +519,14 @@ export function ResellerModelPicker(props: Props) {
               {t('Apply')}
             </Button>
           </div>
+          <Button
+            type='button'
+            size='xs'
+            variant={batchLimitOpen ? 'default' : 'outline'}
+            onClick={() => setBatchLimitOpen((v) => !v)}
+          >
+            {t('Batch limits')}
+          </Button>
           <div className='ml-auto flex items-center gap-3'>
             <Label className='flex cursor-pointer items-center gap-1.5 text-xs'>
               <Switch checked={fallback} onCheckedChange={setFallback} />
@@ -469,6 +538,27 @@ export function ResellerModelPicker(props: Props) {
             </Label>
           </div>
         </div>
+        {batchLimitOpen && (
+          <div className='flex flex-col gap-2 border-t pt-2'>
+            <CustomOrgModelLimitFields
+              value={batchLimitDraft}
+              onChange={setBatchLimitDraft}
+            />
+            <div className='flex justify-end gap-2'>
+              <Button
+                type='button'
+                size='xs'
+                variant='outline'
+                onClick={() => setBatchLimitOpen(false)}
+              >
+                {t('Cancel')}
+              </Button>
+              <Button type='button' size='xs' onClick={applyBatchLimits}>
+                {t('Apply to selected')}
+              </Button>
+            </div>
+          </div>
+        )}
       </div>
 
       <div className='min-h-0 flex-1 overflow-y-auto rounded-md border'>
@@ -562,6 +652,23 @@ export function ResellerModelPicker(props: Props) {
                           ratioInvalid || belowCost ? 'border-destructive' : ''
                         }`}
                       />
+                      <Button
+                        type='button'
+                        size='xs'
+                        variant={
+                          expandedLimitModel === item.model_name
+                            ? 'default'
+                            : 'outline'
+                        }
+                        disabled={!isSelected}
+                        onClick={() =>
+                          setExpandedLimitModel((cur) =>
+                            cur === item.model_name ? null : item.model_name
+                          )
+                        }
+                      >
+                        {t('Limits')}
+                      </Button>
                       {belowCost && (
                         <Badge variant='destructive' className='text-[10px]'>
                           {t('Below cost')}
@@ -569,6 +676,50 @@ export function ResellerModelPicker(props: Props) {
                       )}
                     </div>
                   </div>
+                  {isSelected &&
+                    (limitInputs[item.model_name] ||
+                      expandedLimitModel === item.model_name) && (
+                      <div className='flex flex-col gap-1.5 pl-6'>
+                        {(() => {
+                          const badges = formatLimitBadges(
+                            limitInputs[item.model_name] ?? emptyLimitDraft(),
+                            t
+                          )
+                          if (
+                            badges.length === 0 &&
+                            expandedLimitModel !== item.model_name
+                          ) {
+                            return null
+                          }
+                          return badges.length > 0 ? (
+                            <div className='flex flex-wrap gap-1'>
+                              {badges.map((b) => (
+                                <Badge
+                                  key={b}
+                                  variant='secondary'
+                                  className='text-[10px]'
+                                >
+                                  {b}
+                                </Badge>
+                              ))}
+                            </div>
+                          ) : null
+                        })()}
+                        {expandedLimitModel === item.model_name && (
+                          <CustomOrgModelLimitFields
+                            value={
+                              limitInputs[item.model_name] ?? emptyLimitDraft()
+                            }
+                            onChange={(next) =>
+                              setLimitInputs((prev) => ({
+                                ...prev,
+                                [item.model_name]: next,
+                              }))
+                            }
+                          />
+                        )}
+                      </div>
+                    )}
 
                   <div className='flex flex-wrap gap-1.5 pl-6'>
                     {item.upstreams.length === 0 ? (

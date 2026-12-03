@@ -9871,6 +9871,13 @@
     "Supplier models added": "供应商档案新增",
     "Sync channel models": "同步渠道上游模型",
     "Sync interval": "同步周期",
-    "Sync to supplier archive": "自动回填供应商档案"
+    "Sync to supplier archive": "自动回填供应商档案",
+    "Apply to selected": "应用到已选模型",
+    "Batch limits": "批量限额",
+    "Blank = unlimited": "留空 = 不限制",
+    "Daily limit (USD)": "日消费限额 (USD)",
+    "Limits": "限额/限流",
+    "Monthly limit (USD)": "月消费限额 (USD)",
+    "Per-model spend, concurrency & rate limits": "按模型消费限额、并发与速率限制"
   }
 }

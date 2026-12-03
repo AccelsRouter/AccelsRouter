@@ -13,7 +13,18 @@ import { Loader2, Plus, X } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import { modelMatchesToken } from '@/lib/model-match'
+import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import {
+  CustomOrgModelLimitFields,
+  draftToLimit,
+  emptyLimitDraft,
+  formatLimitBadges,
+  isDraftValid,
+  limitToDraft,
+  type OrgModelLimit,
+  type OrgModelLimitDraft,
+} from '@/components/custom-org-model-limit-fields'
 import {
   Dialog,
   DialogContent,
@@ -51,6 +62,12 @@ export function CustomerOfferDialog(props: {
   const [filter, setFilter] = useState('')
   const [vendor, setVendor] = useState(ANY_VENDOR)
   const [rows, setRows] = useState<Row[]>([])
+  const [limitInputs, setLimitInputs] = useState<
+    Record<string, OrgModelLimitDraft>
+  >({})
+  const [expandedLimitModel, setExpandedLimitModel] = useState<string | null>(
+    null
+  )
   const [loadedId, setLoadedId] = useState<number | null>(null)
 
   const modelsQuery = useQuery({
@@ -86,6 +103,14 @@ export function CustomerOfferDialog(props: {
     setSelected(
       new Set(modelsQuery.data.allowed.filter((m) => assignable.has(m)))
     )
+    const nextLimits: Record<string, OrgModelLimitDraft> = {}
+    for (const [m, lim] of Object.entries(
+      modelsQuery.data.model_limits ?? {}
+    )) {
+      nextLimits[m] = limitToDraft(lim)
+    }
+    setLimitInputs(nextLimits)
+    setExpandedLimitModel(null)
     setFilter('')
     setVendor(ANY_VENDOR)
     const seeded = Object.entries(pricingQuery.data).map(([token, ratio]) => ({
@@ -234,9 +259,16 @@ export function CustomerOfferDialog(props: {
         const token = r.token.trim().toLowerCase()
         if (token && rowValid(r)) discounts[token] = Number(r.ratio)
       }
+      const modelLimits: Record<string, OrgModelLimit> = {}
+      for (const [m, d] of Object.entries(limitInputs)) {
+        if (!isDraftValid(d)) continue
+        const lim = draftToLimit(d)
+        if (lim) modelLimits[m] = lim
+      }
       return setCustomerOffer(customer!.org.id, {
         models: [...selected],
         discounts,
+        model_limits: modelLimits,
       })
     },
     onSuccess: () => {
@@ -546,6 +578,67 @@ export function CustomerOfferDialog(props: {
                 <Plus className='h-3.5 w-3.5' />
                 {t('Add series')}
               </Button>
+            </section>
+
+            {/* Per-model spend, concurrency & rate limits */}
+            <section className='flex flex-col gap-2'>
+              <div className='flex items-center justify-between gap-2'>
+                <span className='text-sm font-medium'>
+                  {t('Per-model spend, concurrency & rate limits')}
+                </span>
+                <span className='text-muted-foreground text-xs'>
+                  {t('Blank = unlimited')}
+                </span>
+              </div>
+              <div className='max-h-56 divide-y overflow-y-auto rounded-md border'>
+                {(selected.size > 0 ? [...selected] : catalog).map((m) => {
+                  const d = limitInputs[m] ?? emptyLimitDraft()
+                  const badges = formatLimitBadges(d, t)
+                  const cap = modelsQuery.data?.reseller_model_limits?.[m]
+                  const isOpen = expandedLimitModel === m
+                  return (
+                    <div key={m} className='flex flex-col gap-2 p-2'>
+                      <div className='flex flex-wrap items-center justify-between gap-2'>
+                        <div className='flex min-w-0 flex-wrap items-center gap-1.5'>
+                          <span className='font-mono text-xs font-medium break-all'>
+                            {m}
+                          </span>
+                          {badges.map((b) => (
+                            <Badge
+                              key={b}
+                              variant='secondary'
+                              className='text-[10px]'
+                            >
+                              {b}
+                            </Badge>
+                          ))}
+                        </div>
+                        <Button
+                          type='button'
+                          size='xs'
+                          variant={isOpen ? 'default' : 'outline'}
+                          onClick={() =>
+                            setExpandedLimitModel((cur) =>
+                              cur === m ? null : m
+                            )
+                          }
+                        >
+                          {t('Limits')}
+                        </Button>
+                      </div>
+                      {isOpen && (
+                        <CustomOrgModelLimitFields
+                          value={d}
+                          cap={cap}
+                          onChange={(next) =>
+                            setLimitInputs((prev) => ({ ...prev, [m]: next }))
+                          }
+                        />
+                      )}
+                    </div>
+                  )
+                })}
+              </div>
             </section>
           </div>
         )}

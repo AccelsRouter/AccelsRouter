@@ -46,6 +46,7 @@ func TestAdminGetResellerModelUpstreams(t *testing.T) {
 		Status:          model.OrgStatusActive,
 		AllowedModels:   `["seedance-2.0","gpt-5.2"]`,
 		WholesaleRatios: `{"seedance-2.0":0.85}`,
+		ModelLimits:     `{"seedance-2.0":{"daily_quota_limit":500000,"max_concurrency":10,"rpm_limit":60,"tpm_limit":100000}}`,
 	}
 	require.NoError(t, db.Create(&org).Error)
 
@@ -116,6 +117,11 @@ func TestAdminGetResellerModelUpstreams(t *testing.T) {
 	assert.InDelta(t, 0.85, *seedance.WholesaleRatio, 0.0001)
 	require.NotNil(t, seedance.MinDiscountPct)
 	assert.InDelta(t, 72.0, *seedance.MinDiscountPct, 0.0001)
+	require.NotNil(t, seedance.ModelLimit)
+	assert.Equal(t, int64(500000), seedance.ModelLimit.DailyQuotaLimit)
+	assert.Equal(t, 10, seedance.ModelLimit.MaxConcurrency)
+	assert.Equal(t, 60, seedance.ModelLimit.RpmLimit)
+	assert.Equal(t, int64(100000), seedance.ModelLimit.TpmLimit)
 
 	// Disabled channel is excluded; cheapest discount comes first.
 	require.Len(t, seedance.Upstreams, 2)
