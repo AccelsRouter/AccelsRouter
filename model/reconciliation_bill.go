@@ -61,10 +61,12 @@ type UpstreamBillEntry struct {
 // camel-case names are those of Baidu's model service usage export.
 var upstreamBillColumns = map[string]string{
 	"时间": "time", "time": "time", "created_at": "time", "createdat": "time", "created_time": "time", "request_time": "time", "start_time": "time", "日期": "time", "date": "time", "starttime": "time", "timestamp": "time",
+	"billingday": "time", "billing_day": "time", "billinghour": "time", "billing_hour": "time", "billingmonth": "time", "billing_month": "time",
 	"模型名": "model", "模型": "model", "model": "model", "model_name": "model", "modelname": "model", "model_id": "model", "modelid": "model", "endpoint": "model",
 	"输入token": "prompt", "输入tokens": "prompt", "prompt_tokens": "prompt", "prompttokens": "prompt", "input_tokens": "prompt", "inputtokens": "prompt", "totalinputtokens": "prompt",
 	"输出token": "completion", "输出tokens": "completion", "completion_tokens": "completion", "completiontokens": "completion", "output_tokens": "completion", "outputtokens": "completion", "totaloutputtokens": "completion",
 	"缓存读取": "cache", "cache_read_tokens": "cache", "cached_tokens": "cache", "cachedtokens": "cache",
+	"tokentype": "tokentype", "token_type": "tokentype", "totaltokens": "totaltokens", "total_tokens": "totaltokens",
 	// Baidu counts cached input per kind of content; together they are the
 	// cached input.
 	"inputtextcachedtokens": "cache", "inputaudiocachedtokens": "cache", "inputimagecachedtokens": "cache",
@@ -76,7 +78,7 @@ var upstreamBillColumns = map[string]string{
 
 // upstreamBillCostPrefixes, in order of preference: what the upstream charged
 // after discount, else the undiscounted price.
-var upstreamBillCostPrefixes = []string{"折后价", "discountedamount", "费用", "total_cost", "cost_usd", "cost", "amount", "usd", "credits", "credit", "billed", "原价", "originalamount", "price"}
+var upstreamBillCostPrefixes = []string{"折后价", "discountedamount", "discountedprice", "actualprice", "payable", "费用", "total_cost", "cost_usd", "cost", "amount", "usd", "credits", "credit", "billed", "原价", "originalamount", "originalprice", "price"}
 
 var upstreamBillZonedTimeLayouts = []string{
 	time.RFC3339Nano, time.RFC3339, "2006-01-02 15:04:05Z", "2006-01-02 15:04:05-07:00",
@@ -201,6 +203,7 @@ func parseUpstreamBillRows(next func() ([]string, error)) ([]UpstreamBillEntry, 
 	// The header is the first row naming both a time and a model column.
 	// Several columns may fill one field (Baidu's cached input per kind).
 	var cols map[string][]int
+	var timeCol string
 	line := 0
 	aggregated := false
 	for cols == nil {
@@ -217,12 +220,16 @@ func parseUpstreamBillRows(next func() ([]string, error)) ([]UpstreamBillEntry, 
 		line++
 		found := map[string][]int{}
 		costColumns := make([][]int, len(upstreamBillCostPrefixes))
+		var firstTimeCol string
 		for j, cell := range row {
 			name := strings.ToLower(strings.TrimSpace(cell))
 			aggregated = aggregated || name == "time_bucket"
 			if field, ok := upstreamBillColumns[name]; ok {
 				if field == "cache" || len(found[field]) == 0 {
 					found[field] = append(found[field], j)
+				}
+				if field == "time" && firstTimeCol == "" {
+					firstTimeCol = name
 				}
 				continue
 			}
@@ -235,6 +242,7 @@ func parseUpstreamBillRows(next func() ([]string, error)) ([]UpstreamBillEntry, 
 				found["cost"] = append(found["cost"], columns...)
 			}
 			cols = found
+			timeCol = firstTimeCol
 		}
 	}
 	cell := func(row []string, at int) string {
@@ -282,23 +290,7 @@ func parseUpstreamBillRows(next func() ([]string, error)) ([]UpstreamBillEntry, 
 		if when == "" {
 			continue
 		}
-		var wall time.Time
-		for _, layout := range upstreamBillZonedTimeLayouts {
-			if parsed, parseErr := time.Parse(layout, when); parseErr == nil {
-				wall = parsed.UTC()
-				err = nil
-				break
-			} else {
-				err = parseErr
-			}
-		}
-		if err != nil {
-			for _, layout := range upstreamBillTimeLayouts {
-				if wall, err = time.ParseInLocation(layout, when, time.UTC); err == nil {
-					break
-				}
-			}
-		}
+		wall, span, err := parseUpstreamBillTime(when, timeCol)
 		model := normalizeUpstreamBillModel(cell(row, cols["model"][0]))
 		if err != nil {
 			// A totals row ("合计") names no model.
@@ -307,17 +299,35 @@ func parseUpstreamBillRows(next func() ([]string, error)) ([]UpstreamBillEntry, 
 			}
 			return nil, fmt.Errorf("row %d: unrecognized time %q", line, when)
 		}
-		entry := UpstreamBillEntry{Wall: wall.Unix(), Model: model, Requests: 1}
-		fields := []struct {
-			name string
-			dst  *int64
-		}{{"prompt", &entry.PromptTokens}, {"completion", &entry.CompletionTokens}, {"cache", &entry.CacheReadTokens}}
-		for _, f := range fields {
-			v, err := number(row, f.name)
+		entry := UpstreamBillEntry{Wall: wall.Unix(), Span: span, Model: model, Requests: 1}
+		if len(cols["tokentype"]) > 0 && len(cols["totaltokens"]) > 0 {
+			entry.Requests = 0
+			tokens, err := number(row, "totaltokens")
 			if err != nil {
-				return nil, fmt.Errorf("row %d: %s: %w", line, f.name, err)
+				return nil, fmt.Errorf("row %d: totaltokens: %w", line, err)
 			}
-			*f.dst = int64(v)
+			tok := int64(math.Round(tokens))
+			tt := strings.ToUpper(cell(row, cols["tokentype"][0]))
+			switch {
+			case strings.Contains(tt, "CACHE") && (strings.Contains(tt, "READ") || strings.Contains(tt, "HIT") || strings.Contains(tt, "CACHED")):
+				entry.CacheReadTokens = tok
+			case strings.HasPrefix(tt, "INPUT"):
+				entry.PromptTokens = tok
+			case strings.HasPrefix(tt, "OUTPUT"):
+				entry.CompletionTokens = tok
+			}
+		} else {
+			fields := []struct {
+				name string
+				dst  *int64
+			}{{"prompt", &entry.PromptTokens}, {"completion", &entry.CompletionTokens}, {"cache", &entry.CacheReadTokens}}
+			for _, f := range fields {
+				v, err := number(row, f.name)
+				if err != nil {
+					return nil, fmt.Errorf("row %d: %s: %w", line, f.name, err)
+				}
+				*f.dst = int64(v)
+			}
 		}
 		if entry.Cost, err = number(row, "cost"); err != nil {
 			return nil, fmt.Errorf("row %d: cost: %w", line, err)
@@ -344,6 +354,48 @@ func upstreamBillCostRank(name string) int {
 		}
 	}
 	return len(upstreamBillCostPrefixes)
+}
+
+func parseUpstreamBillTime(when, timeCol string) (time.Time, int64, error) {
+	for _, layout := range upstreamBillZonedTimeLayouts {
+		if parsed, err := time.Parse(layout, when); err == nil {
+			return parsed.UTC(), 0, nil
+		}
+	}
+	// Compact VOD-style periods: hourly (YYYYMMDDHH), daily (YYYYMMDD), monthly (YYYYMM).
+	for _, period := range []struct {
+		layout string
+		span   func(time.Time) int64
+	}{
+		{"2006010215", func(time.Time) int64 { return 3600 }},
+		{"20060102", func(time.Time) int64 { return 86400 }},
+		{"200601", func(t time.Time) int64 { return int64(t.AddDate(0, 1, 0).Sub(t).Seconds()) }},
+	} {
+		if parsed, err := time.ParseInLocation(period.layout, when, time.UTC); err == nil {
+			return parsed, period.span(parsed), nil
+		}
+	}
+	if timeCol == "billingmonth" || timeCol == "billing_month" {
+		if parsed, err := time.ParseInLocation("2006-01", when, time.UTC); err == nil {
+			return parsed, int64(parsed.AddDate(0, 1, 0).Sub(parsed).Seconds()), nil
+		}
+	}
+	if timeCol == "billinghour" || timeCol == "billing_hour" {
+		for _, layout := range []string{"2006-01-02 15", "2006-01-02T15", "20060102 15"} {
+			if parsed, err := time.ParseInLocation(layout, when, time.UTC); err == nil {
+				return parsed, 3600, nil
+			}
+		}
+	}
+	for _, layout := range upstreamBillTimeLayouts {
+		if parsed, err := time.ParseInLocation(layout, when, time.UTC); err == nil {
+			if layout == "2006-01-02" && (timeCol == "billingday" || timeCol == "billing_day") {
+				return parsed, 86400, nil
+			}
+			return parsed, 0, nil
+		}
+	}
+	return time.Time{}, 0, fmt.Errorf("unrecognized time %q", when)
 }
 
 // UpstreamBillSide is one side of a comparison: ours (quota_data: standard

@@ -313,8 +313,23 @@ func TestParseCustomByteDancePricing(t *testing.T) {
 	expr, ok := customVendorSyncExpr("seed-2-0-lite-260428", byteplus["seed-2-0-lite-260428"])
 	require.True(t, ok)
 	assert.Equal(t, `len <= 128000 ? tier("base", p * 0.25 + c * 2 + cr * 0.05 + ai * 3.75) : tier("tier_2", p * 0.5 + c * 4 + cr * 0.1 + ai * 7.5)`, expr)
-	assert.NotContains(t, byteplus, "deepseek-v4-pro-ga-260813")
-	assert.NotContains(t, byteplus, "glm-5-2-260617")
+	assert.Equal(t, customVendorPrice{Provider: customVendorBytePlusProvider, Input: 1.32, Output: value(3.96), CacheRead: value(0.044)}, byteplus["deepseek-v4-pro-ga-260813"])
+	assert.Equal(t, customVendorPrice{Provider: customVendorBytePlusProvider, Input: 1.4, Output: value(4.4), CacheRead: value(0.26)}, byteplus["glm-5-2-260617"])
+	assert.Equal(t, customVendorPrice{Provider: customVendorBytePlusProvider, Input: 0.15, Output: value(0.5), CacheRead: value(0.03)}, byteplus["glm-5-3-flash-260828"])
+	economyExpr, ok := customVendorSyncExpr("deepseek-v4-1-flash-economy-261017", byteplus["deepseek-v4-1-flash-economy-261017"])
+	require.True(t, ok)
+	assert.Equal(t, customVendorDeepSeekPeak+` ? tier("peak", p * 0.24 + cr * 0.005 + c * 0.96) : tier("off_peak", p * 0.12 + cr * 0.002 + c * 0.48)`, economyExpr)
+
+	changedWindow := strings.ReplaceAll(string(customVendorFixture(t, "byteplus.md")), "09:00\\-12:00", "10:00\\-12:00")
+	peakOnly, err := parseCustomBytePlusVendorPricing([]byte(changedWindow))
+	require.NoError(t, err)
+	assert.Nil(t, peakOnly["deepseek-v4-1-flash-economy-261017"].Tiers)
+	assert.Equal(t, 0.24, peakOnly["deepseek-v4-1-flash-economy-261017"].Input)
+
+	missingOffPeakOutput := strings.Replace(string(customVendorFixture(t, "byteplus.md")), "|$0.12 |$0.002 |$0.0083 |$0.48 |", "|$0.12 |$0.002 |$0.0083 |- |", 1)
+	droppedMissingOutput, err := parseCustomBytePlusVendorPricing([]byte(missingOffPeakOutput))
+	require.NoError(t, err)
+	assert.NotContains(t, droppedMissingOutput, "deepseek-v4-1-flash-economy-261017")
 	const hitem, hyper = "hitem3d-2-0-251223", "hyper3d-gen2-260112"
 	assert.Equal(t, []customVendorTier{
 		{When: map[string]string{"generation_mode": "high-precision_textured_model"}, Usage: map[string]float64{customArk3DOutput: 1.8}},
