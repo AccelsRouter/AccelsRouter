@@ -70,7 +70,7 @@ func AdminListOrganizations(c *gin.Context) {
 	// string field is not serialized).
 	for _, o := range orgs {
 		if o.Type == model.OrgTypeReseller && o.WholesaleRatios != "" {
-			o.WholesaleRatioMap = model.ParseRetailDiscounts(o.WholesaleRatios)
+			o.WholesaleRatioMap = model.ParseWholesaleRatios(o.WholesaleRatios)
 		}
 	}
 	page.SetTotal(int(total))
@@ -127,13 +127,14 @@ func AdminCreateOrganization(c *gin.Context) {
 }
 
 type adminUpdateOrgRequest struct {
-	Name            *string             `json:"name"`
-	PriceGroup      *string             `json:"price_group"`
-	Status          *string             `json:"status"`
-	Remark          *string             `json:"remark"`
-	WholesaleRatio  *float64            `json:"wholesale_ratio"`
-	WholesaleRatios *map[string]float64 `json:"wholesale_ratios"`
-	AllowedModels   *[]string           `json:"allowed_models"`
+	Name            *string                         `json:"name"`
+	PriceGroup      *string                         `json:"price_group"`
+	Status          *string                         `json:"status"`
+	Remark          *string                         `json:"remark"`
+	WholesaleRatio  *float64                        `json:"wholesale_ratio"`
+	WholesaleRatios *map[string]float64             `json:"wholesale_ratios"`
+	AllowedModels   *[]string                       `json:"allowed_models"`
+	ModelLimits     *map[string]model.OrgModelLimit `json:"model_limits"`
 	// DirectPayEnabled lets a reseller open customers that pay the platform
 	// themselves; it means nothing on any other organization.
 	DirectPayEnabled *bool `json:"direct_pay_enabled"`
@@ -207,10 +208,10 @@ func AdminUpdateOrganization(c *gin.Context) {
 	}
 	if req.WholesaleRatios != nil {
 		// Per-model wholesale (route-2): the reseller's per-model cost basis. Each
-		// ratio (0,1], ≤2 decimals; empty map clears it (= no discount = 1.0).
+		// ratio (0,2], ≤2 decimals; empty map clears it (= no discount = 1.0).
 		for token, ratio := range *req.WholesaleRatios {
-			if ratio <= 0 || ratio > 1 {
-				common.ApiErrorMsg(c, "批发折必须在 (0,1] 之间: "+token)
+			if ratio <= 0 || ratio > 2 {
+				common.ApiErrorMsg(c, "批发折必须在 (0,2] 之间: "+token)
 				return
 			}
 			if !ratioAtMost2Decimals(ratio) {
@@ -218,7 +219,7 @@ func AdminUpdateOrganization(c *gin.Context) {
 				return
 			}
 		}
-		stored, mErr := model.MarshalRetailDiscounts(*req.WholesaleRatios)
+		stored, mErr := model.MarshalWholesaleRatios(*req.WholesaleRatios)
 		if mErr != nil {
 			common.ApiError(c, mErr)
 			return
@@ -233,6 +234,14 @@ func AdminUpdateOrganization(c *gin.Context) {
 			return
 		}
 		fields["allowed_models"] = stored
+	}
+	if req.ModelLimits != nil {
+		stored, lErr := model.MarshalOrgModelLimits(*req.ModelLimits)
+		if lErr != nil {
+			common.ApiError(c, lErr)
+			return
+		}
+		fields["model_limits"] = stored
 	}
 	if req.DirectPayEnabled != nil {
 		if before.Type != model.OrgTypeReseller {
@@ -251,7 +260,7 @@ func AdminUpdateOrganization(c *gin.Context) {
 	}
 	// Suspension and model-allow changes must reflect on the hot path for the
 	// org's accounts at once (both are enforced from the cached OrgPayerInfo).
-	if req.Status != nil || req.AllowedModels != nil {
+	if req.Status != nil || req.AllowedModels != nil || req.ModelLimits != nil {
 		invalidateOrgAccountsCache(id)
 	}
 	model.RecordOrgAudit(id, c.GetInt("id"), "org.update", fmt.Sprintf("org:%d", id), orgUpdateAuditDetail(before, fields))
@@ -297,8 +306,8 @@ func orgUpdateAuditDetail(before *model.Organization, fields map[string]any) str
 			}
 		case "wholesale_ratios":
 			stored, _ := value.(string)
-			ratios := model.ParseRetailDiscounts(stored)
-			if !maps.Equal(ratios, model.ParseRetailDiscounts(before.WholesaleRatios)) {
+			ratios := model.ParseWholesaleRatios(stored)
+			if !maps.Equal(ratios, model.ParseWholesaleRatios(before.WholesaleRatios)) {
 				changes[key] = ratios
 			}
 		case "allowed_models":
@@ -432,15 +441,9 @@ func AdminListOrgLedger(c *gin.Context) {
 }
 
 // invalidateOrgAccountsCache drops the payer cache for every account under an
-// org (used after org-wide status changes).
+// org, its reseller admins, and its customer orgs.
 func invalidateOrgAccountsCache(orgId int) {
-	accounts, err := model.ListOrgAccounts(orgId)
-	if err != nil {
-		return
-	}
-	for _, a := range accounts {
-		model.InvalidateOrgPayerCache(a.UserId)
-	}
+	model.InvalidateOrgPayerCacheForOrg(orgId)
 }
 
 type adminAttachRequest struct {

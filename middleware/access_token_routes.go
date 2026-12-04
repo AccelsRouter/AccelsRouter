@@ -250,6 +250,7 @@ var accessTokenRouteRules = map[string]accessTokenRouteRule{
 	"GET /api/log/export":                       accessTokenScopeRule("log:read"),
 	"GET /api/log/self/export":                  accessTokenScopeRule("usage:read"),
 	"GET /api/data/":                            accessTokenScopeRule("log:read"),
+	"GET /api/data/perf-metrics/summary":        accessTokenScopeRule("log:read"),
 	"GET /api/data/users":                       accessTokenScopeRule("log:read"),
 	"GET /api/data/self":                        accessTokenScopeRule("usage:read"),
 	"GET /api/data/flow":                        accessTokenScopeRule("log:read"),
@@ -282,6 +283,7 @@ var accessTokenRouteRules = map[string]accessTokenRouteRule{
 	"POST /api/models/sync_upstream":        accessTokenScopeRule("model:write"),
 	"POST /api/models/delete":               accessTokenScopeRule("model:write"),
 	"GET /api/models/missing":               accessTokenScopeRule("model:read"),
+	"GET /api/models/square_usage":          accessTokenScopeRule("log:read"),
 	"GET /api/models/":                      accessTokenScopeRule("model:read"),
 	"GET /api/models/search":                accessTokenScopeRule("model:read"),
 	"GET /api/models/:id":                   accessTokenScopeRule("model:read"),
@@ -342,6 +344,7 @@ var accessTokenRouteRules = map[string]accessTokenRouteRule{
 	"GET /api/admin/organizations/:id/reseller-admins":             accessTokenScopeRule("user:read"),
 	"GET /api/admin/organizations/:id/routing":                     accessTokenScopeRule("user:read"),
 	"GET /api/admin/organizations/:id/routing/channels":            accessTokenScopeRule("user:read"),
+	"GET /api/admin/organizations/:id/model-upstreams":             accessTokenScopeRule("user:read"), // Fork
 	"GET /api/admin/organizations/:id/sso-domains":                 accessTokenScopeRule("user:read"),
 	"GET /api/admin/organizations/:id/usage":                       accessTokenScopeRule("user:read"),
 	"GET /api/admin/organizations/applications":                    accessTokenScopeRule("user:read"),
@@ -395,6 +398,7 @@ var accessTokenRouteRules = map[string]accessTokenRouteRule{
 	"GET /api/personal_byok/fallback":                              accessTokenAnyRule,
 	"GET /api/personal_byok/keys":                                  accessTokenAnyRule,
 	"GET /api/ratio_sync/channel_prices":                           accessTokenScopeRule("option:read"),
+	"GET /api/ratio_sync/upstream_schedule":                        accessTokenScopeRule("option:read"), // Fork
 	"GET /api/ratio_sync/vendor_price_catalog":                     accessTokenScopeRule("option:read"),
 	"GET /api/ratio_sync/vendor_price_changes":                     accessTokenScopeRule("option:read"),
 	"GET /api/ratio_sync/vendor_prices":                            accessTokenScopeRule("option:read"),
@@ -471,6 +475,7 @@ var accessTokenRouteRules = map[string]accessTokenRouteRule{
 	"POST /api/ratio_sync/vendor_price_changes/:id/accept":         accessTokenScopeRule("option:write"),
 	"POST /api/ratio_sync/vendor_price_changes/:id/reject":         accessTokenScopeRule("option:write"),
 	"POST /api/ratio_sync/vendor_prices/refresh":                   accessTokenScopeRule("option:write"),
+	"POST /api/ratio_sync/upstream_schedule/run":                   accessTokenScopeRule("option:write"), // Fork
 	"POST /api/reseller/customers/:id/invitations":                 accessTokenSessionRule,
 	"POST /api/reseller/customers/:id/invitations/:inv_id/resend":  accessTokenSessionRule,
 	"POST /api/reseller/keys":                                      accessTokenSessionRule,
@@ -490,6 +495,7 @@ var accessTokenRouteRules = map[string]accessTokenRouteRule{
 	"PUT /api/organization/workspaces/:id":                         accessTokenSessionRule,
 	"PUT /api/personal_byok/fallback":                              accessTokenSessionRule,
 	"PUT /api/ratio_sync/vendor_prices/manual":                     accessTokenScopeRule("option:write"),
+	"PUT /api/ratio_sync/upstream_schedule":                        accessTokenScopeRule("option:write"), // Fork
 	"PUT /api/reseller/brand":                                      accessTokenSessionRule,
 	"PUT /api/reseller/join-code":                                  accessTokenSessionRule,
 	"PUT /api/reseller/customers/:id/models":                       accessTokenSessionRule,

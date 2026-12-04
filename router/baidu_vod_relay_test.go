@@ -237,7 +237,7 @@ func TestBaiduTaskPluginLeavesSharedModelsToTheirPlugins(t *testing.T) {
 	}
 	assert.Equal(t, []string{"hailuo", "kling", "vertex-ai", "vidu"}, slices.Sorted(maps.Keys(shared)))
 	assert.ElementsMatch(t, []string{"kling-4.0", "kling-v2-5-turbo", "kling-v2-6", "kling-v3"}, shared["kling"])
-	assert.ElementsMatch(t, []string{"MiniMax-H3", "MiniMax-Hailuo-2.3", "MiniMax-Hailuo-2.3-Fast", "MiniMax-Hailuo-02"}, shared["hailuo"])
+	assert.ElementsMatch(t, []string{"MiniMax-H3", "MiniMax-H3-Max", "MiniMax-Hailuo-2.3", "MiniMax-Hailuo-2.3-Fast", "MiniMax-Hailuo-02"}, shared["hailuo"])
 	assert.ElementsMatch(t, []string{"gemini-omni-flash-preview"}, shared["vertex-ai"])
 	assert.Len(t, shared["vidu"], 13)
 
@@ -1076,7 +1076,7 @@ func TestBaiduTaskPluginBoundsWhatIsBilled(t *testing.T) {
 		},
 		"h3 max": {
 			decode: "createH3Task", path: "/v2/video_generation",
-			body: `{"model":"MiniMax-H3-MAX","content":[{"type":"text","text":"a cat"}],"duration":6,"resolution":"480P"}`,
+			body: `{"model":"MiniMax-H3-Max","content":[{"type":"text","text":"a cat"}],"duration":6,"resolution":"480P"}`,
 			want: map[string]any{"seconds": float64(6), "resolution": "480P"},
 		},
 		"h3 duration past the longest": {
@@ -1415,11 +1415,11 @@ func TestBaiduTaskPluginServesOpenAIVideoAsTheVendorPluginsDo(t *testing.T) {
 			created: `{"task_id":"tsk-v1"}`, facts: `{"duration":5,"resolution":"4K"}`, reserved: 0.5,
 		},
 		{
-			name: "minimax h3 max", body: `{"model":"MiniMax-H3-MAX","prompt":"a cat","size":"480P"}`,
-			path: "/v3/aigc/minimax/v2/video_generation", sent: `{"model":"MiniMax-H3-MAX","content":[{"type":"text","text":"a cat"}],"resolution":"480P","duration":5,"ratio":"16:9"}`,
+			name: "minimax h3 max", body: `{"model":"MiniMax-H3-Max","prompt":"a cat","size":"480P"}`,
+			path: "/v3/aigc/minimax/v2/video_generation", sent: `{"model":"MiniMax-H3-Max","content":[{"type":"text","text":"a cat"}],"resolution":"480P","duration":5,"ratio":"16:9"}`,
 			created: `{"task_id":"tsk-m1"}`, facts: `{"seconds":5,"resolution":"480P"}`, reserved: 0.5,
 		},
-		{name: "minimax h3 max resolution of h3", body: `{"model":"MiniMax-H3-MAX","prompt":"a cat","size":"2K"}`, message: "MiniMax-H3-MAX resolution must be 480P or 768P"},
+		{name: "minimax h3 max resolution of h3", body: `{"model":"MiniMax-H3-Max","prompt":"a cat","size":"2K"}`, message: "MiniMax-H3-Max resolution must be 480P or 768P"},
 		{
 			name: "gemini omni from a size", body: `{"model":"gemini-omni-flash-preview","prompt":"a cat","seconds":10,"size":"3840x2160"}`,
 			path: "/v3/chat/gc/v1beta/interactions", sent: `{"model":"gemini-omni-flash-preview","input":[{"type":"text","text":"a cat"}],"background":true,"response_format":{"type":"video","delivery":"uri"}}`,

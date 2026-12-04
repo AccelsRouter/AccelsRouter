@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"testing"
 	"time"
 
@@ -11,6 +12,7 @@ import (
 	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/relaykit/dto"
+	"github.com/QuantumNous/new-api/setting/billing_setting"
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -113,9 +115,8 @@ func TestCustomChannelPricesAreRecordedAndPriceTheBill(t *testing.T) {
 	assert.InDelta(t, 8.44+2, report.Expected.Highest, 1e-9)
 }
 
-// A channel pointed at Baidu's model service is charged each vendor's list
-// price: its models take the catalog's price under the name the upstream
-// knows them by, and nothing is asked of the upstream itself.
+// The international channel takes documented and manually configured prices
+// under the names the upstream knows, without asking the endpoint itself.
 func TestCustomChannelPricesOfBaiduModelService(t *testing.T) {
 	db := setupCustomVendorCatalogDB(t)
 	require.NoError(t, db.AutoMigrate(&model.CustomChannelPrice{}))
@@ -139,7 +140,11 @@ func TestCustomChannelPricesOfBaiduModelService(t *testing.T) {
 		// Image input and cached image input have prices of their own.
 		"gpt-image-2.5-flare": customOpenAIImagePrice(),
 	} {
-		row := customVendorRowFromPrice(name, "anthropic", price, 100)
+		source := "anthropic"
+		if name == "claude-opus-5" || name == "gemini-3-flash" {
+			source = customVendorManualSource
+		}
+		row := customVendorRowFromPrice(name, source, price, 100)
 		require.NoError(t, db.Create(&row).Error)
 	}
 	base := "https://eos-sg.aigc.exp.bcevod.com"
@@ -188,6 +193,94 @@ func TestCustomChannelPricesOfBaiduModelService(t *testing.T) {
 	require.NotNil(t, expected["gpt-image-2.5-flare"])
 	assert.InDelta(t, 4+0.25+0.3, expected["gpt-image-2.5-flare"].Lowest, 1e-9)
 	assert.InDelta(t, 6.4+0.4+0.3, expected["gpt-image-2.5-flare"].Highest, 1e-9)
+}
+
+func TestBaiduVODPricingSyncAndRecording(t *testing.T) {
+	for _, dialect := range []struct{ kind, env string }{{"sqlite", ""}, {"mysql", "TEST_MYSQL_DSN"}, {"postgres", "TEST_POSTGRES_DSN"}} {
+		t.Run(dialect.kind, func(t *testing.T) {
+			if dialect.env != "" && os.Getenv(dialect.env) == "" {
+				t.Skip("set " + dialect.env + " to run this database")
+			}
+			db := modelManagementDB(t, dialect.kind, os.Getenv(dialect.env))
+			require.NoError(t, db.AutoMigrate(&model.CustomVendorPrice{}, &model.CustomChannelPrice{}, &model.UserChannel{}, &model.OrgChannel{}))
+			base := "https://eos-sg.aigc.exp.bcevod.com"
+			mapping := `{"chat":"gpt-6.2-sol"}`
+			channels := []model.Channel{
+				{Id: 6, Name: "vod-sg", Type: constant.ChannelTypeTaskPlugin, Status: common.ChannelStatusEnabled,
+					BaseURL: &base, Models: "chat,gemini-nano-banana-2.1,claude-haiku-5-5,gemini-3.1-flash-image,gemini-3.1-flash-lite,unknown", ModelMapping: &mapping},
+				{Id: 5, Name: "vod-sg-video", Type: constant.ChannelTypeTaskPlugin, Status: common.ChannelStatusEnabled,
+					BaseURL: &base, Models: "doubao-seedance-2-5-260628,doubao-seedance-2-0-260128"},
+			}
+			require.NoError(t, db.Create(&channels).Error)
+			otherVendor := customVendorRowFromPrice("unknown", "anthropic", customVendorTestPrice(42, 84), 100)
+			require.NoError(t, db.Create(&otherVendor).Error)
+			require.NoError(t, db.Create(&model.CustomChannelPrice{
+				ChannelId: 6, ModelName: "unknown", EffectiveAt: 100, Pricing: `{"model_price":42}`,
+			}).Error)
+
+			var response struct {
+				Success bool
+				Data    struct {
+					TestResults []dto.TestResult                                         `json:"test_results"`
+					Prices      map[string]struct{ Upstreams map[string]map[string]any } `json:"prices"`
+					Skipped     map[string]map[string]string                             `json:"skipped"`
+				}
+			}
+			modelManagementRequest(t, FetchUpstreamRatios, http.MethodPost, "/api/ratio_sync/fetch", map[string]any{
+				"channel_ids": []int{6, 5}, "include_unchanged": true,
+			}, &response)
+			require.True(t, response.Success)
+			require.Len(t, response.Data.TestResults, 2)
+			for _, result := range response.Data.TestResults {
+				assert.Equal(t, "success", result.Status, result.Error)
+			}
+			chat := `len <= 272000 ? tier("base", p * 2 + c * 10 + cr * 0.1 + cc * 2.5) : tier("tier_2", p * 4 + c * 15 + cr * 0.2 + cc * 5)`
+			assert.Equal(t, chat, response.Data.Prices["chat"].Upstreams["vod-sg(6)"][billing_setting.BillingExprField])
+			assert.Equal(t, `tier("base", p * 1.5 + c * 7.5 + cr * 0.15 + img_o * 30)`,
+				response.Data.Prices["gemini-nano-banana-2.1"].Upstreams["vod-sg(6)"][billing_setting.BillingExprField])
+			haiku := `len <= 100000 ? tier("base", p * 0.1 + c * 0.5 + cr * 0.01 + cc * 0.125 + cc1h * 0.2) : tier("tier_2", p * 0.5 + c * 2.5 + cr * 0.05 + cc * 0.625 + cc1h * 1)`
+			assert.Equal(t, haiku, response.Data.Prices["claude-haiku-5-5"].Upstreams["vod-sg(6)"][billing_setting.BillingExprField])
+			assert.Equal(t, `tier("base", p * 0.5 + c * 3 + img_o * 60)`,
+				response.Data.Prices["gemini-3.1-flash-image"].Upstreams["vod-sg(6)"][billing_setting.BillingExprField])
+			assert.Contains(t, response.Data.Skipped["vod-sg(6)"]["gemini-3.1-flash-lite"], "cached audio")
+			video := response.Data.Prices["doubao-seedance-2-5-260628"].Upstreams["vod-sg-video(5)"][billing_setting.BillingExprField]
+			require.IsType(t, "", video)
+			assert.Contains(t, video, `u("tokens") * 14.04 / 1000000`)
+			assert.Contains(t, response.Data.Skipped["vod-sg-video(5)"]["doubao-seedance-2-0-260128"], "do not cover")
+			assert.Contains(t, response.Data.Skipped["vod-sg(6)"]["unknown"], "No verified")
+			assert.NotContains(t, response.Data.Prices, "unknown")
+
+			changed, err := recordCustomChannelPrices(t.Context())
+			require.NoError(t, err)
+			assert.Equal(t, 6, changed)
+			var recorded model.CustomChannelPrice
+			require.NoError(t, db.Where("channel_id = ? AND model_name = ?", 6, "gpt-6.2-sol").First(&recorded).Error)
+			var data map[string]any
+			require.NoError(t, common.UnmarshalJsonStr(recorded.Pricing, &data))
+			assert.Equal(t, chat, data[billing_setting.BillingExprField])
+			recorded = model.CustomChannelPrice{}
+			require.NoError(t, db.Where("channel_id = ? AND model_name = ?", 6, "claude-haiku-5-5").First(&recorded).Error)
+			require.NoError(t, common.UnmarshalJsonStr(recorded.Pricing, &data))
+			assert.Equal(t, haiku, data[billing_setting.BillingExprField])
+			var expired model.CustomChannelPrice
+			require.NoError(t, db.Where("channel_id = ? AND model_name = ?", 6, "unknown").Last(&expired).Error)
+			assert.Empty(t, expired.Pricing)
+			changed, err = recordCustomChannelPrices(t.Context())
+			require.NoError(t, err)
+			assert.Zero(t, changed)
+		})
+	}
+}
+
+func TestBaiduInternationalArgonPricingTransition(t *testing.T) {
+	const host, name = "eos-sg.aigc.exp.bcevod.com", "gemini-4-argon"
+	boundary := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
+	before, ok := baiduInternationalChannelPrice(host, name, boundary.Add(-time.Second))
+	require.True(t, ok)
+	assert.Equal(t, [3]float64{2, 10, 0.1}, [3]float64{before.Input, *before.Output, *before.CacheRead})
+	after, ok := baiduInternationalChannelPrice(host, name, boundary)
+	require.True(t, ok)
+	assert.Equal(t, [3]float64{4, 20, 0.2}, [3]float64{after.Input, *after.Output, *after.CacheRead})
 }
 
 func TestBaiduInternationalFlashPricingTransition(t *testing.T) {

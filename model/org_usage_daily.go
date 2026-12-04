@@ -69,14 +69,22 @@ func usageBucketOf(ts int64) int64 {
 // with the actual amounts for a settled org-billed request. Cross-DB safe:
 // UPDATE-then-INSERT with a single retry to absorb the first-write race.
 func RecordOrgUsageDaily(createdAt int64, orgId, workspaceId, resellerOrgId, userId int, modelName string, standard, charged, cost, commission, prompt, completion int64) error {
-	return upsertOrgUsageDaily(createdAt, orgId, workspaceId, resellerOrgId, userId, modelName, standard, charged, cost, commission, 1, prompt, completion)
+	err := upsertOrgUsageDaily(createdAt, orgId, workspaceId, resellerOrgId, userId, modelName, standard, charged, cost, commission, 1, prompt, completion)
+	if err == nil && OnOrgUsageRecorded != nil {
+		OnOrgUsageRecorded(orgId, resellerOrgId, modelName, prompt+completion, charged, cost)
+	}
+	return err
 }
 
 // AdjustOrgUsageDaily applies an async task's settlement (an overshoot or a
 // refund, signed) to the bucket its submission was recorded in. The request
 // was already counted at submission, so only the amounts move.
 func AdjustOrgUsageDaily(createdAt int64, orgId, workspaceId, resellerOrgId, userId int, modelName string, standard, charged, cost, commission int64) error {
-	return upsertOrgUsageDaily(createdAt, orgId, workspaceId, resellerOrgId, userId, modelName, standard, charged, cost, commission, 0, 0, 0)
+	err := upsertOrgUsageDaily(createdAt, orgId, workspaceId, resellerOrgId, userId, modelName, standard, charged, cost, commission, 0, 0, 0)
+	if err == nil && OnOrgUsageRecorded != nil {
+		OnOrgUsageRecorded(orgId, resellerOrgId, modelName, 0, charged, cost)
+	}
+	return err
 }
 
 func upsertOrgUsageDaily(createdAt int64, orgId, workspaceId, resellerOrgId, userId int, modelName string, standard, charged, cost, commission, requests, prompt, completion int64) error {
@@ -366,7 +374,7 @@ func BackfillOrgUsageDaily() error {
 		}
 		var m map[string]float64
 		if org, err := GetOrganizationById(resellerId); err == nil && org != nil {
-			m = ParseRetailDiscounts(org.WholesaleRatios)
+			m = ParseWholesaleRatios(org.WholesaleRatios)
 		}
 		wholesaleByReseller[resellerId] = m
 		return m

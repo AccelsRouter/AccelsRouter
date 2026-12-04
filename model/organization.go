@@ -94,6 +94,9 @@ type Organization struct {
 	// Stored as the raw JSON string; the parsed map is exposed to the frontend via
 	// the computed WholesaleRatioMap below (this raw field is not serialized).
 	WholesaleRatios string `json:"-" gorm:"type:text"`
+	// ModelLimits is a JSON map {model -> OrgModelLimit} storing per-model
+	// daily/monthly spend, concurrency, RPM, and TPM limits (fork).
+	ModelLimits string `json:"-" gorm:"type:text"`
 	// DirectPayEnabled lets a RESELLER org open customers that pay the platform
 	// themselves (FundingMode "direct"). Platform-set; off unless granted.
 	DirectPayEnabled bool `json:"direct_pay_enabled"`
@@ -125,7 +128,8 @@ type Organization struct {
 	// WholesaleRatioMap is the computed, non-persisted parsed form of
 	// WholesaleRatios ({model -> ratio}) for the admin frontend. Populated where an
 	// org is returned to the admin UI (see AdminListOrganizations).
-	WholesaleRatioMap map[string]float64 `json:"wholesale_ratios,omitempty" gorm:"-"`
+	WholesaleRatioMap map[string]float64       `json:"wholesale_ratios,omitempty" gorm:"-"`
+	ModelLimitMap     map[string]OrgModelLimit `json:"model_limits,omitempty" gorm:"-"`
 }
 
 // OrgAccount binds a user to the organization that pays for it. UserId is
@@ -361,13 +365,32 @@ func SetOrgAllowedModels(orgId int, stored string) error {
 }
 
 // InvalidateOrgPayerCacheForOrg drops the cached payer record of every account
-// in an org, so a change to the org's allow-list (which the distributor enforces
-// from that cache) converges within one request instead of the TTL.
+// in an org, its reseller admins (if it is a reseller), and all customer
+// accounts under it, so allow-list / model-limit / status changes converge
+// immediately instead of waiting for the TTL.
 func InvalidateOrgPayerCacheForOrg(orgId int) {
+	if DB == nil || orgId <= 0 {
+		return
+	}
 	var userIds []int
 	if err := DB.Model(&OrgAccount{}).Where("org_id = ?", orgId).Pluck("user_id", &userIds).Error; err == nil {
 		for _, uid := range userIds {
 			InvalidateOrgPayerCache(uid)
+		}
+	}
+	var adminIds []int
+	if err := DB.Model(&ResellerAdmin{}).Where("org_id = ?", orgId).Pluck("user_id", &adminIds).Error; err == nil {
+		for _, uid := range adminIds {
+			InvalidateOrgPayerCache(uid)
+		}
+	}
+	var customerOrgIds []int
+	if err := DB.Model(&ResellerCustomerLink{}).Where("reseller_org_id = ?", orgId).Pluck("customer_org_id", &customerOrgIds).Error; err == nil && len(customerOrgIds) > 0 {
+		var custUserIds []int
+		if err := DB.Model(&OrgAccount{}).Where("org_id IN ?", customerOrgIds).Pluck("user_id", &custUserIds).Error; err == nil {
+			for _, uid := range custUserIds {
+				InvalidateOrgPayerCache(uid)
+			}
 		}
 	}
 }
@@ -391,6 +414,8 @@ type OrgPayerInfo struct {
 	// everything it may offer, regardless of the customer's own (possibly empty)
 	// list. Populated only for reseller customers.
 	ResellerAllowedModels map[string]bool
+	ModelLimits           map[string]OrgModelLimit
+	ResellerModelLimits   map[string]OrgModelLimit
 	// ResellerOrgId is the owning reseller (0 = not a reseller customer). Lets
 	// the distributor resolve reseller upstream routing from this cached record
 	// without another lookup on the hot path.
@@ -434,13 +459,14 @@ func GetOrgPayerInfo(userId int) (*OrgPayerInfo, error) {
 		MonthlyBudget int
 		Relation      string
 		AllowedModels string
+		ModelLimits   string
 	}
 	// Table names go through the naming strategy so a prefixed schema (tests)
 	// resolves the same way as production.
 	accounts := DB.NamingStrategy.TableName("org_accounts")
 	orgs := DB.NamingStrategy.TableName("organizations")
 	err := DB.Table(accounts).
-		Select(accounts+".org_id as org_id, "+orgs+".status as org_status, "+orgs+".type as org_type, "+accounts+".status as account_status, "+accounts+".monthly_budget as monthly_budget, "+accounts+".relation as relation, "+orgs+".allowed_models as allowed_models").
+		Select(accounts+".org_id as org_id, "+orgs+".status as org_status, "+orgs+".type as org_type, "+accounts+".status as account_status, "+accounts+".monthly_budget as monthly_budget, "+accounts+".relation as relation, "+orgs+".allowed_models as allowed_models, "+orgs+".model_limits as model_limits").
 		Joins("join "+orgs+" on "+orgs+".id = "+accounts+".org_id").
 		Where(accounts+".user_id = ?", userId).
 		Limit(1).
@@ -462,6 +488,7 @@ func GetOrgPayerInfo(userId int) (*OrgPayerInfo, error) {
 				OrgType:       OrgTypeReseller,
 				AccountStatus: OrgStatusActive,
 				AllowedModels: parseAllowedModels(reseller.AllowedModels),
+				ModelLimits:   ParseOrgModelLimits(reseller.ModelLimits),
 				ResellerOrgId: reseller.Id,
 			}
 		}
@@ -474,6 +501,7 @@ func GetOrgPayerInfo(userId int) (*OrgPayerInfo, error) {
 			MonthlyBudget: row.MonthlyBudget,
 			Relation:      row.Relation,
 			AllowedModels: parseAllowedModels(row.AllowedModels),
+			ModelLimits:   ParseOrgModelLimits(row.ModelLimits),
 		}
 		// A reseller customer is also capped by its reseller's offerable models:
 		// carry the reseller's allow-list so the distributor enforces both.
@@ -485,6 +513,7 @@ func GetOrgPayerInfo(userId int) (*OrgPayerInfo, error) {
 			info.ResellerOrgId = resellerId
 			if reseller, rErr := GetOrganizationById(resellerId); rErr == nil && reseller != nil {
 				info.ResellerAllowedModels = parseAllowedModels(reseller.AllowedModels)
+				info.ResellerModelLimits = ParseOrgModelLimits(reseller.ModelLimits)
 			}
 		}
 	}

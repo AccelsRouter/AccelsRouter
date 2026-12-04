@@ -371,7 +371,7 @@ func tryOrgBillingSession(c *gin.Context, relayInfo *relaycommon.RelayInfo, preC
 	if info.OrgType == model.OrgTypeReseller && info.WholesaleRatios != "" {
 		discountRatio = model.WholesaleRatioFor(
 			relayInfo.OriginModelName,
-			model.ParseRetailDiscounts(info.WholesaleRatios),
+			model.ParseWholesaleRatios(info.WholesaleRatios),
 		)
 	}
 	// Surface the applied discount so the consume log can show the discounted
@@ -384,7 +384,7 @@ func tryOrgBillingSession(c *gin.Context, relayInfo *relaycommon.RelayInfo, preC
 	if info.ResellerOrgId > 0 && info.WholesaleRatios != "" {
 		wholesaleRatio = model.WholesaleRatioFor(
 			relayInfo.OriginModelName,
-			model.ParseRetailDiscounts(info.WholesaleRatios),
+			model.ParseWholesaleRatios(info.WholesaleRatios),
 		)
 	}
 	// Carry the org-billing context so the settle path can record the immutable

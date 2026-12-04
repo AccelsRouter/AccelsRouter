@@ -326,7 +326,7 @@ const HAPPYHORSE_USAGE_SCHEMA = { seconds: SECONDS_FIELD, resolution: resolution
 // usage facts of the hailuo plugin; Baidu bills H3-MAX for its output alone.
 // ---------------------------------------------------------------------------
 const H3_MODEL = "MiniMax-H3";
-const H3_MAX_MODEL = "MiniMax-H3-MAX";
+const H3_MAX_MODEL = "MiniMax-H3-Max";
 const H3_MIN_DURATION = 4;
 const H3_MAX_DURATION = 15;
 const H3_MAX_REFERENCE_IMAGES = 9;
@@ -343,7 +343,12 @@ const H3_USAGE_SCHEMA = {
   input_images: { type: "number", unit: "count", description: { en: "Input image unit price", zh: "输入图片单价" } },
   input_video_seconds: { type: "number", unit: "second", description: { en: "Input video unit price", zh: "输入视频单价" } },
 };
-const H3_MAX_USAGE_SCHEMA = { seconds: SECONDS_FIELD, resolution: resolutionField(["480P", "768P"]) };
+const H3_MAX_USAGE_SCHEMA = {
+  seconds: SECONDS_FIELD,
+  resolution: resolutionField(["480P", "768P"]),
+  input_images: H3_USAGE_SCHEMA.input_images,
+  input_video_seconds: H3_USAGE_SCHEMA.input_video_seconds,
+};
 
 // ---------------------------------------------------------------------------
 // MiniMax's /v1 video API, which Baidu serves for three Hailuo models. They
@@ -411,7 +416,7 @@ const VIDEO_MODELS = Object.keys(KLING_PATH_MODELS).concat(KLING_BODY_MODELS, VI
 // Vertex AI's, whose duration and resolution checks are mirrored here.
 const SHARED_VIDEO_MODELS = ["kling-4.0", "kling-v2-5-turbo", "kling-v2-6", "kling-v3"].concat(
   VIDU_MODELS.filter((model) => model !== "viduq4"),
-  [H3_MODEL],
+  [H3_MODEL, H3_MAX_MODEL],
   HAILUO_MODELS,
   [OMNI_MODEL]
 );

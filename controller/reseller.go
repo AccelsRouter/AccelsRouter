@@ -607,7 +607,9 @@ func GetMyCustomerModels(c *gin.Context) {
 		// The platform's offerable tokens for this reseller (exact names or
 		// prefixes); empty = the whole group catalog. Lets the console show
 		// which token admits each catalog model.
-		"offerable": reseller.AllowedModelList(),
+		"offerable":             reseller.AllowedModelList(),
+		"model_limits":          model.ParseOrgModelLimits(customer.ModelLimits),
+		"reseller_model_limits": model.ParseOrgModelLimits(reseller.ModelLimits),
 	})
 }
 
@@ -678,10 +680,10 @@ func validateCustomerOffer(reseller *model.Organization, catalog []string, assig
 		}
 		callable = model.OfferableCatalog(catalog, set)
 	}
-	wholesale := model.ParseRetailDiscounts(reseller.WholesaleRatios)
+	wholesale := model.ParseWholesaleRatios(reseller.WholesaleRatios)
 	for token, ratio := range discounts {
-		if ratio <= 0 || ratio > 1 {
-			return nil, "折扣比例必须在 (0,1] 之间: " + token
+		if ratio <= 0 || ratio > 2 {
+			return nil, "折扣比例必须在 (0,2] 之间: " + token
 		}
 		if !ratioAtMost2Decimals(ratio) {
 			return nil, "折扣最多保留两位小数: " + token
@@ -708,8 +710,9 @@ func SetMyCustomerOffer(c *gin.Context) {
 		return
 	}
 	var req struct {
-		Models    []string           `json:"models"`
-		Discounts map[string]float64 `json:"discounts"`
+		Models      []string                        `json:"models"`
+		Discounts   map[string]float64              `json:"discounts"`
+		ModelLimits *map[string]model.OrgModelLimit `json:"model_limits"`
 	}
 	if err := c.ShouldBindJSON(&req); err != nil {
 		common.ApiError(c, err)
@@ -734,10 +737,19 @@ func SetMyCustomerOffer(c *gin.Context) {
 		common.ApiError(c, err)
 		return
 	}
-	if err := model.UpdateOrganizationFields(customerId, map[string]interface{}{
+	fields := map[string]any{
 		"allowed_models":   storedModels,
 		"retail_discounts": storedDiscounts,
-	}); err != nil {
+	}
+	if req.ModelLimits != nil {
+		storedLimits, lErr := model.MarshalOrgModelLimits(*req.ModelLimits)
+		if lErr != nil {
+			common.ApiError(c, lErr)
+			return
+		}
+		fields["model_limits"] = storedLimits
+	}
+	if err := model.UpdateOrganizationFields(customerId, fields); err != nil {
 		common.ApiError(c, err)
 		return
 	}
@@ -875,7 +887,7 @@ func GetMyResellerOrg(c *gin.Context) {
 		"wallet_quota":     reseller.WalletQuota,
 		"price_group":      reseller.PriceGroup,
 		"wholesale_ratio":  reseller.WholesaleRatio,
-		"wholesale_ratios": model.ParseRetailDiscounts(reseller.WholesaleRatios),
+		"wholesale_ratios": model.ParseWholesaleRatios(reseller.WholesaleRatios),
 		// Whether the platform lets this distributor open customers that top
 		// up their own wallet.
 		"direct_pay_enabled": reseller.DirectPayEnabled,

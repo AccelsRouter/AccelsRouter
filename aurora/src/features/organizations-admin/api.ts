@@ -32,6 +32,7 @@ import type {
   OrgApplication,
   OrgLedgerEntry,
   PagedResponse,
+  ResellerModelCatalog,
   ResellerRouting,
   ResellerRoutingChannel,
   ResellerRoutingRule,
@@ -86,6 +87,17 @@ export async function listResellerRoutingChannels(
   if (!res.data?.success)
     throw new Error(res.data?.message || 'Failed to load channels')
   return res.data.data ?? []
+}
+
+export async function getResellerModelUpstreams(
+  orgId: number
+): Promise<ResellerModelCatalog> {
+  const res = await api.get<ApiResp<ResellerModelCatalog>>(
+    `/api/admin/organizations/${orgId}/model-upstreams`
+  )
+  if (!res.data?.success || !res.data.data)
+    throw new Error(res.data?.message || 'Failed to load model upstreams')
+  return res.data.data
 }
 
 export async function listOrganizations(params: {

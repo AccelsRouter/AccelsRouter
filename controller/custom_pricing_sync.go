@@ -12,11 +12,8 @@ import (
 	"github.com/QuantumNous/new-api/relaykit/dto"
 )
 
-// fetchCustomPricingSync serves the price-sync sources that have their own
-// vendor API instead of a new-api style /api/pricing: the stored vendor list
-// prices, BytePlus ModelArk and the international Alibaba Model Studio.
-// handled is false for every other channel, which then follows the stock sync
-// path.
+// fetchCustomPricingSync handles vendor APIs and document-backed prices.
+// Other channels follow the stock /api/pricing sync path.
 func fetchCustomPricingSync(ctx context.Context, client *http.Client, upstream dto.UpstreamDTO) (data map[string]any, handled bool, err error) {
 	if upstream.ID == 0 {
 		return nil, false, nil
@@ -24,6 +21,9 @@ func fetchCustomPricingSync(ctx context.Context, client *http.Client, upstream d
 	switch {
 	case upstream.ID == customVendorPresetID:
 		data, err := customVendorPricingSyncData()
+		return data, true, err
+	case customChannelVendorSource(upstream.BaseURL) == customChannelListPriceSource:
+		data, err := customBaiduPricingSyncData(upstream.ID)
 		return data, true, err
 	case isCustomBytePlusBaseURL(upstream.BaseURL):
 		common.OptionMapRWMutex.RLock()

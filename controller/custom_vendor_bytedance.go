@@ -7,6 +7,7 @@ import (
 	"math"
 	"reflect"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -27,6 +28,7 @@ const (
 	// setting of its own: the gateway's payment exchange rate is 1 where
 	// payments are taken in USD.
 	customVendorCNYPerUSDOption = "VendorPriceCNYPerUSD"
+	customArk3DOutput           = "generated_3d_files"
 )
 
 var (
@@ -279,7 +281,7 @@ func customArkEmbeddingPrice(provider string, text, image, perUSD float64) custo
 
 // parseCustomBytePlusVendorPricing reads the Standard online inference table
 // with the Standard audio input table beside it, the online video token prices
-// with and without input video, the image prices and the embedding price. A
+// with and without input video, the image, 3D and embedding prices. A
 // model ID also answers to its name without the snapshot date while every
 // snapshot of it costs the same.
 func parseCustomBytePlusVendorPricing(page []byte) (map[string]customVendorPrice, error) {
@@ -301,6 +303,11 @@ func parseCustomBytePlusVendorPricing(page []byte) (map[string]customVendorPrice
 		switch {
 		case rows == nil && hasProvider && hasOutput:
 			rows = readCustomArkTable(table, map[string]string{"provider": "provider", "model": "model id", "condition": "prompt length", "input": "input", "cache": "cached input", "output": "output"})
+		case customColumn(table.Header, "model id") >= 0 &&
+			customColumn(table.Header, "generation mode") >= 0 &&
+			customColumn(table.Header, "price") >= 0 &&
+			customColumn(table.Header, "calculation formula") >= 0:
+			maps.Copy(prices, customArk3DPrices(table))
 		case rows != nil && audio == nil && !hasProvider && !hasOutput && customColumn(table.Header, "model id") >= 0:
 			audio = readCustomArkTable(table, map[string]string{"model": "model id", "condition": "prompt length", "audio": "input"})
 		case videoInput != "" && len(table.Rows) > 1 && customColumn(table.Header, "online inference") == 1:
@@ -379,6 +386,63 @@ func parseCustomBytePlusVendorPricing(page []byte) (map[string]customVendorPrice
 		}
 	}
 	return customPageResult(prices)
+}
+
+// The formula describes token equivalents, but the unit billed by ModelArk is
+// a successful 3D output. Prices differ by generation mode for some models.
+func customArk3DPrices(table customMarkdownTable) map[string]customVendorPrice {
+	modelColumn := customColumn(table.Header, "model id")
+	modeColumn := customColumn(table.Header, "generation mode")
+	priceColumn := customColumn(table.Header, "price")
+	byModel := make(map[string]map[string]float64)
+	invalid := make(map[string]bool)
+	var name string
+	for _, row := range table.Rows {
+		if cell := customCell(row, modelColumn); cell != "" {
+			name = customArkModelName(cell)
+		}
+		if name == "" {
+			continue
+		}
+		amount, ok := customFirstDollar(customCell(row, priceColumn))
+		modes := strings.Split(customCell(row, modeColumn), "*")
+		for _, text := range modes {
+			mode := strings.Join(strings.Fields(strings.ToLower(strings.ReplaceAll(text, `\`, ""))), "_")
+			if mode == "" {
+				continue
+			}
+			if byModel[name] == nil {
+				byModel[name] = make(map[string]float64)
+			}
+			previous, duplicate := byModel[name][mode]
+			if !ok || amount <= 0 || (duplicate && previous != amount) {
+				invalid[name] = true
+			}
+			byModel[name][mode] = amount
+		}
+	}
+	prices := make(map[string]customVendorPrice)
+	for name, modes := range byModel {
+		if invalid[name] || len(modes) == 0 {
+			continue
+		}
+		var tiers []customVendorTier
+		minimum, maximum := math.Inf(1), 0.0
+		for _, mode := range slices.Sorted(maps.Keys(modes)) {
+			amount := modes[mode]
+			minimum, maximum = min(minimum, amount), max(maximum, amount)
+			tiers = append(tiers, customVendorTier{
+				When: map[string]string{"generation_mode": mode}, Usage: map[string]float64{customArk3DOutput: amount},
+			})
+		}
+		if minimum == maximum {
+			tiers = []customVendorTier{{Usage: map[string]float64{customArk3DOutput: minimum}}}
+		}
+		if price, ok := customArkUsagePrice(customVendorBytePlusProvider, tiers, 1, customArk3DOutput); ok {
+			prices[name] = price
+		}
+	}
+	return prices
 }
 
 // parseCustomVolcenginePricing reads the standard online inference table (the
