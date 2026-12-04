@@ -47,6 +47,28 @@ func TestParseSupplierMoney(t *testing.T) {
 	assert.Equal(t, `"12.05"`, string(encoded))
 }
 
+// TestNormalizeSupplierModelsQuantityAndKey covers the two columns added after
+// the model nature: the available quantity and the official key flag.
+func TestNormalizeSupplierModelsQuantityAndKey(t *testing.T) {
+	quantity := 12.345
+	models, err := normalizeSupplierModels([]SupplierModel{{
+		ModelName: "claude-opus-5", Source: "official", AvailableQuantity: &quantity, OfficialKey: true,
+	}})
+	require.NoError(t, err)
+	require.Len(t, models, 1)
+	require.NotNil(t, models[0].AvailableQuantity)
+	assert.Equal(t, 12.35, *models[0].AvailableQuantity, "amounts round to hundredths")
+	assert.True(t, models[0].OfficialKey)
+
+	kept, err := normalizeSupplierModels([]SupplierModel{{OfficialKey: true}})
+	require.NoError(t, err)
+	assert.Len(t, kept, 1, "a row that only carries the new fields is not blank")
+
+	negative := -1.0
+	_, err = normalizeSupplierModels([]SupplierModel{{ModelName: "m", AvailableQuantity: &negative}})
+	assert.Error(t, err, "a negative available quantity is rejected")
+}
+
 func TestSupplierMissingFieldsAndLowBalance(t *testing.T) {
 	yes := true
 	discount := 75.0
@@ -127,8 +149,9 @@ func TestSupplierDatabaseMatrix(t *testing.T) {
 func runSupplierContractScenario(t *testing.T) {
 	yes := true
 	discount := 75.0
+	available := 250000.0
 	supplier, err := CreateSupplier(&Supplier{LegalName: "Example Ltd", ShortName: "Example", GstApplicable: &yes}, []SupplierModel{
-		{ModelName: "claude-opus-5", Variant: "@AWS", Source: "cloud_resale", DiscountPct: &discount, Enabled: true},
+		{ModelName: "claude-opus-5", Variant: "@AWS", Source: "cloud_resale", DiscountPct: &discount, AvailableQuantity: &available, OfficialKey: true, Enabled: true},
 		{},
 	}, 7)
 	require.NoError(t, err)
@@ -192,7 +215,21 @@ func runSupplierContractScenario(t *testing.T) {
 	detail, err := GetSupplierDetail(supplier.Id)
 	require.NoError(t, err)
 	assert.Len(t, detail.Models, 1, "blank model rows are dropped")
+	require.NotNil(t, detail.Models[0].AvailableQuantity)
+	assert.EqualValues(t, 250000, *detail.Models[0].AvailableQuantity, "the available quantity survives the database round trip")
+	assert.True(t, detail.Models[0].OfficialKey)
 	assert.Len(t, detail.Contracts, 4)
+
+	// Clearing both new values must reach the database, not keep the old ones.
+	cleared := detail.Models[0]
+	cleared.AvailableQuantity, cleared.OfficialKey = nil, false
+	_, _, err = UpdateSupplier(supplier.Id, &detail.Supplier, []SupplierModel{cleared}, 7)
+	require.NoError(t, err)
+	updatedDetail, err := GetSupplierDetail(supplier.Id)
+	require.NoError(t, err)
+	require.Len(t, updatedDetail.Models, 1)
+	assert.Nil(t, updatedDetail.Models[0].AvailableQuantity)
+	assert.False(t, updatedDetail.Models[0].OfficialKey)
 	require.NotNil(t, detail.Contracts[2].PrepaidAmount)
 	assert.Equal(t, prepaid, *detail.Contracts[2].PrepaidAmount, "amounts survive the database round trip")
 	require.NotNil(t, detail.GstRate)

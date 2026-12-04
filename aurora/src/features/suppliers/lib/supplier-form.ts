@@ -83,6 +83,8 @@ export function getSupplierFormSchema(t: TFunction) {
         concurrency: optionalNumber(t, { integer: true }),
         rpm: optionalNumber(t, { integer: true }),
         tpm: optionalNumber(t, { integer: true }),
+        available_quantity: optionalNumber(t, {}),
+        official_key: z.boolean(),
         enabled: z.boolean(),
         remark: z.string().max(255),
       })
@@ -105,6 +107,8 @@ export const BLANK_MODEL_ROW: SupplierModelFormValues = {
   concurrency: '',
   rpm: '',
   tpm: '',
+  available_quantity: '',
+  official_key: false,
   enabled: true,
   remark: '',
 }
@@ -191,6 +195,8 @@ export function supplierToFormValues(
             concurrency: numberText(model.concurrency),
             rpm: numberText(model.rpm),
             tpm: numberText(model.tpm),
+            available_quantity: numberText(model.available_quantity),
+            official_key: model.official_key ?? false,
             enabled: model.enabled,
             remark: model.remark,
           }))
@@ -211,6 +217,8 @@ export function formModelsToPayload(
     concurrency: textNumber(model.concurrency),
     rpm: textNumber(model.rpm),
     tpm: textNumber(model.tpm),
+    available_quantity: textNumber(model.available_quantity),
+    official_key: model.official_key,
     enabled: model.enabled,
     remark: model.remark.trim(),
   }))

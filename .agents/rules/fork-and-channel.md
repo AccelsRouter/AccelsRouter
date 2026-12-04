@@ -1,6 +1,11 @@
+---
+trigger: model_decision
+description: "Read before planning or implementing changes, syncing upstream, adding or updating channels or plugins, or pushing or releasing branches and tags. Consult FORK_SYNC.md for custom changes."
+---
+
 # Fork Governance, Release Pipeline & Unified Channel Protocol Rules
 
-本项目是基于开源 `QuantumNous/new-api` 长期演进的定制化 AI API 中转网关。所有 AI 开发、渠道接入、上游同步与发布操作必须严格遵守本文件与 `FORK_SYNC.md`。
+本项目是基于开源 `QuantumNous/new-api` 长期演进的定制化 AI API 中转网关。本文件定义开发、同步和发布规则。[FORK_SYNC.md](../../FORK_SYNC.md) 记录实际操作流程、冲突热点和定制改动。
 
 ---
 
@@ -25,7 +30,9 @@
    - 定制前端 UI 优先落在仓库根目录的 `aurora/` 主题目录（与上游 `web/` 解耦）。
 2. **加法不减法（最小触点注入）**：
    - 必须触碰上游既有文件时（如 `router/`、`model/main.go`、`main.go`、`controller/ratio_sync.go`、`plugins/builtin_plugins_test.go`），只在列表/函数末尾做单行注册或最小钩子调用，并标注 `// Fork:` 注释。
-   - **严禁**重命名上游文件、无故重构上游代码、调整上游既有分支顺序、修改上游既有函数签名或 struct 字段类型/标签。
+   - **严禁**重命名上游文件、无故重构上游代码、调整上游既有分支顺序、修改上游既有函数签名或 struct 既有字段名、类型、标签。
+   - 改动台账第 5 节列出的冲突热点时，应说明是追加还是修改既有逻辑。修改既有逻辑须先由人工确认，并遵守上面的改动限制。
+   - 定制标识符、配置键和翻译键沿用已有业务前缀或独立命名空间，避免与上游冲突。
 3. **台账同步更新**：
    - 每次新增、修改或下线定制功能，必须同步更新 `FORK_SYNC.md` 第 6 节「定制改动清单」，记录功能行为、涉及文件与上游文件触点。
 
@@ -34,12 +41,12 @@
 ## 3. 上游同步与防丢失守则（Zero Custom Regression）
 
 在执行 `upstream/main` 同步或修改公共模块前，AI 必须：
-1. **先读台账**：阅读 `FORK_SYNC.md`（特别是第 5 节冲突热点与第 6 节定制改动清单），识别涉及的 `// Fork:` 标记段与共享插件等价约束。
+1. **先核对触点**：用 `FORK_SYNC.md` 第 5、6 节识别涉及的 `// Fork:` 标记段与共享插件等价约束。
 2. **双边保留合并**：遇到冲突时严禁整文件盲目采取 `--theirs` 或 `--ours` 覆盖；必须逐处核对并完整保留所有 `// Fork:` 钩子、路由注册、`AutoMigrate` 表项、访问令牌权限规则、内置插件清单、共享模型等价逻辑及 `aurora` 主题挂载点。
 3. **同步后必做校验**：
    - 检查合并差异确认没有误删 `custom_*` 调用点、插件注册或 `// Fork:` 分支；
-   - 若涉及独立子模块（`pluginkit/`、`relaykit/`、`tokenkit/`），分别执行 `GOWORK=off go build ./...`；
-   - 运行根目录 `go build ./...`、关键定制回归测试（计费、对账、插件路由、分销商/组织）通过后，才可合入并推送 `origin/dev`。
+   - 按 [AGENTS.md](../../AGENTS.md#backend-rules) 验证受影响的独立 Go 模块。
+   - 合入并推送 `origin/dev` 前，通过根目录 `go build ./...`、全量 `go test ./...`（包含计费、对账、插件路由和分销商/组织回归）和前端生产构建。
 
 ---
 

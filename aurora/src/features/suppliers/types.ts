@@ -69,6 +69,10 @@ export interface SupplierModel {
   tpm: number | null
   enabled: boolean
   remark: string
+  /** How much of the model the supplier can still deliver; null when unknown. */
+  available_quantity: number | null
+  /** Whether this row is served by an official key. */
+  official_key: boolean
   /** The bound channel this row was pulled from; 0 when typed in. */
   channel_id: number
 }

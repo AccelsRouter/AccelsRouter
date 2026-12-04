@@ -40,7 +40,9 @@ const customVendorDeepSeekPeak = `weekday("Asia/Shanghai") >= 1 && weekday("Asia
 // input price is ai, a separate image output price img_o, a separate price of
 // image input img and of cached image input img_cr.
 func customVendorTierBody(name string, tier customVendorTier) (string, bool) {
-	if tier.Output == nil || tier.Input <= 0 || !validCustomVendorNumber(tier.Input) || !validCustomVendorNumber(*tier.Output) {
+	hasAltInput := (tier.AudioInput != nil && validCustomVendorNumber(*tier.AudioInput) && *tier.AudioInput > 0) ||
+		(tier.ImageInput != nil && validCustomVendorNumber(*tier.ImageInput) && *tier.ImageInput > 0)
+	if tier.Output == nil || !validCustomVendorNumber(*tier.Output) || !validCustomVendorNumber(tier.Input) || (tier.Input <= 0 && !hasAltInput) {
 		return "", false
 	}
 	body := fmt.Sprintf("p * %s + c * %s", customVendorPriceText(tier.Input), customVendorPriceText(*tier.Output))
@@ -55,6 +57,9 @@ func customVendorTierBody(name string, tier customVendorTier) (string, bool) {
 	}
 	if tier.AudioInput != nil && validCustomVendorNumber(*tier.AudioInput) {
 		body += " + ai * " + customVendorPriceText(*tier.AudioInput)
+	}
+	if tier.AudioOutput != nil && validCustomVendorNumber(*tier.AudioOutput) {
+		body += " + ao * " + customVendorPriceText(*tier.AudioOutput)
 	}
 	if tier.ImageInput != nil && validCustomVendorNumber(*tier.ImageInput) {
 		body += " + img * " + customVendorPriceText(*tier.ImageInput)

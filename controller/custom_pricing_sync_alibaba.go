@@ -274,7 +274,11 @@ type customAlibabaTierPrice struct {
 // image, or video_ratio prices per second. Batch prices are ignored; any other
 // item makes the whole model unsupported, with the reason.
 func customAlibabaTierPrices(items []customAlibabaPriceItem) (customAlibabaTierPrice, string) {
-	type bandPrices struct{ input, output, cacheImplicit, cacheRead, cacheCreate string }
+	type bandPrices struct {
+		input, output, cacheImplicit, cacheRead, cacheCreate string
+		audioInput, audioOutput, imageInput, imageOutput     string
+		charInput                                            string
+	}
 	bands := map[string]*bandPrices{"standard": {}, "peak": {}, "off_peak": {}}
 	var image string
 	video := make(map[string]string)
@@ -295,23 +299,38 @@ func customAlibabaTierPrices(items []customAlibabaPriceItem) (customAlibabaTierP
 			return customAlibabaTierPrice{}, fmt.Sprintf("unreadable price of %s", item.Type)
 		}
 		unit := strings.ToLower(strings.TrimSpace(item.PriceUnit))
-		perM := unit == customAlibabaPerMillionUnit || unit == "per million tokens"
+		tokenScale, perM := customAlibabaTokenScale(unit)
+		charScale, perChars := customAlibabaCharScale(unit)
 		prices := bands[band]
 		videoItem := customAlibabaVideoItem.FindStringSubmatch(item.Type)
+		scaledToken := ""
+		if perM {
+			scaledToken = customAlibabaScalePrice(price, tokenScale)
+		}
 		switch {
 		case videoItem != nil && unit == customAlibabaPerSecondUnit && band == "standard" && video[strings.ToUpper(videoItem[1])] == "":
 			video[strings.ToUpper(videoItem[1])] = price
-		case item.Type == "input_token" && perM && prices.input == "":
-			prices.input = price
-		case item.Type == "output_token" && perM && prices.output == "":
-			prices.output = price
+		case (item.Type == "input_token" || item.Type == "input_text_token" || item.Type == "text_input_token") && perM && prices.input == "":
+			prices.input = scaledToken
+		case (item.Type == "output_token" || item.Type == "output_text_token" || item.Type == "text_output_token") && perM && prices.output == "":
+			prices.output = scaledToken
 		case item.Type == "input_token_cache" && perM && prices.cacheImplicit == "":
-			prices.cacheImplicit = price
+			prices.cacheImplicit = scaledToken
 		case item.Type == "input_token_cache_read" && perM && prices.cacheRead == "":
-			prices.cacheRead = price
+			prices.cacheRead = scaledToken
 		case item.Type == "input_token_cache_creation_5m" && perM && prices.cacheCreate == "":
-			prices.cacheCreate = price
+			prices.cacheCreate = scaledToken
+		case (item.Type == "input_audio_token" || item.Type == "audio_input_token") && perM && prices.audioInput == "":
+			prices.audioInput = scaledToken
+		case (item.Type == "output_audio_token" || item.Type == "audio_output_token") && perM && prices.audioOutput == "":
+			prices.audioOutput = scaledToken
+		case (item.Type == "input_image_token" || item.Type == "image_input_token" || item.Type == "input_vision_token" || item.Type == "input_video_token" || item.Type == "video_input_token") && perM && prices.imageInput == "":
+			prices.imageInput = scaledToken
+		case (item.Type == "output_image_token" || item.Type == "image_output_token") && perM && prices.imageOutput == "":
+			prices.imageOutput = scaledToken
 		case (item.Type == "input_token_batch" || item.Type == "output_token_batch") && perM:
+		case perChars && band == "standard" && prices.charInput == "" && (item.Type == "tts_character" || item.Type == "character" || item.Type == "input_character" || item.Type == "output_character" || item.Type == "input_text_character"):
+			prices.charInput = customAlibabaScalePrice(price, charScale)
 		case item.Type == "image_number" && unit == customAlibabaPerImageUnit && band == "standard" && image == "":
 			image = price
 		default:
@@ -319,10 +338,27 @@ func customAlibabaTierPrices(items []customAlibabaPriceItem) (customAlibabaTierP
 		}
 	}
 	body := func(prices *bandPrices) string {
-		if prices.input == "" || prices.output == "" {
+		if prices.charInput != "" {
+			if prices.input != "" || prices.output != "" || prices.cacheImplicit != "" || prices.cacheRead != "" || prices.cacheCreate != "" ||
+				prices.audioInput != "" || prices.audioOutput != "" || prices.imageInput != "" || prices.imageOutput != "" {
+				return ""
+			}
+			return fmt.Sprintf("p * %s", prices.charInput)
+		}
+		hasIn := prices.input != "" || prices.audioInput != "" || prices.imageInput != ""
+		hasOut := prices.output != "" || prices.audioOutput != "" || prices.imageOutput != ""
+		if !hasIn || !hasOut {
 			return ""
 		}
-		text := fmt.Sprintf("p * %s + c * %s", prices.input, prices.output)
+		inPrice := prices.input
+		if inPrice == "" {
+			inPrice = "0"
+		}
+		outPrice := prices.output
+		if outPrice == "" {
+			outPrice = "0"
+		}
+		text := fmt.Sprintf("p * %s + c * %s", inPrice, outPrice)
 		cacheHit := prices.cacheImplicit
 		if cacheHit == "" {
 			cacheHit = prices.cacheRead
@@ -332,6 +368,18 @@ func customAlibabaTierPrices(items []customAlibabaPriceItem) (customAlibabaTierP
 		}
 		if prices.cacheCreate != "" {
 			text += " + cc * " + prices.cacheCreate
+		}
+		if prices.audioInput != "" {
+			text += " + ai * " + prices.audioInput
+		}
+		if prices.audioOutput != "" {
+			text += " + ao * " + prices.audioOutput
+		}
+		if prices.imageInput != "" {
+			text += " + img * " + prices.imageInput
+		}
+		if prices.imageOutput != "" {
+			text += " + img_o * " + prices.imageOutput
 		}
 		return text
 	}
@@ -354,6 +402,41 @@ func customAlibabaTierPrices(items []customAlibabaPriceItem) (customAlibabaTierP
 		return customAlibabaTierPrice{}, "no input and output token price"
 	}
 	return customAlibabaTierPrice{tokens: standard}, ""
+}
+
+func customAlibabaTokenScale(unit string) (float64, bool) {
+	switch unit {
+	case customAlibabaPerMillionUnit, "per million tokens":
+		return 1, true
+	case "per 1k tokens", "per 1,000 tokens", "per thousand tokens":
+		return 1000, true
+	default:
+		return 0, false
+	}
+}
+
+func customAlibabaCharScale(unit string) (float64, bool) {
+	switch unit {
+	case "per 10k characters", "per 10,000 characters":
+		return 100, true
+	case "per 1k characters", "per 1,000 characters", "per thousand characters":
+		return 1000, true
+	case "per character":
+		return 1000000, true
+	default:
+		return 0, false
+	}
+}
+
+func customAlibabaScalePrice(price string, scale float64) string {
+	if scale == 1 {
+		return price
+	}
+	v, err := strconv.ParseFloat(price, 64)
+	if err != nil {
+		return price
+	}
+	return customVendorPriceText(v * scale)
 }
 
 func customAlibabaPriceString(value any) (string, bool) {
