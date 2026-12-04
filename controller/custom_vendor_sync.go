@@ -166,10 +166,11 @@ func customVendorUsageExpr(schema map[string]jsplugin.UsageFieldSchema, tiers []
 	return expr.String(), true
 }
 
-// customVendorTimeBandExpr renders DeepSeek's peak and off-peak prices in the
-// shape of the built-in DeepSeek expressions.
+// customVendorTimeBandExpr renders DeepSeek-style peak and off-peak prices in
+// the shape of the built-in DeepSeek expressions.
 func customVendorTimeBandExpr(price customVendorPrice) (string, bool) {
-	isDeepSeek := strings.HasPrefix(price.Provider, customVendorDeepSeekProvider)
+	isDeepSeek := strings.HasPrefix(price.Provider, customVendorDeepSeekProvider) ||
+		strings.HasPrefix(price.Provider, customVendorBytePlusProvider)
 	isMioRouter := strings.HasPrefix(price.Provider, customMioRouterProvider)
 	if (!isDeepSeek && !isMioRouter) || len(price.Tiers) != 2 ||
 		price.Tiers[0].Band != "peak" || price.Tiers[1].Band != "off_peak" {

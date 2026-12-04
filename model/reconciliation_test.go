@@ -415,3 +415,38 @@ func TestMioRouterBillParseNormalizesMtreePathsAndModels(t *testing.T) {
 		},
 	}, entries)
 }
+
+func TestVODBillParseDailyHourlyMonthly(t *testing.T) {
+	dailyCSV := "billingDay,accountId,tokenId,currency,modelName,tokenType,totalTokens,unitPrice,unitSize,originalPrice\n" +
+		"20261203,e8833cccd79e44d09f32c033130fdcc3,tkd9qfk0w2l1d5u3,USD,claude-opus-4-6,INPUT_TEXT,36,5,1000000,0.00018\n" +
+		"20261203,e8833cccd79e44d09f32c033130fdcc3,tkd9qfk0w2l1d5u3,USD,claude-opus-4-6,OUTPUT_TEXT,15,25,1000000,0.000375\n" +
+		"20261203,e8833cccd79e44d09f32c033130fdcc3,tkd9qfk0w2l1d5u3,USD,gemini-3.8-flash,OUTPUT_REASONING,84,3.75,1000000,0.000315\n" +
+		"20261203,e8833cccd79e44d09f32c033130fdcc3,tkd9qfk0w2l1d5u3,USD,gpt-image-2,OUTPUT_IMAGE,654,30,1000000,0.01962\n" +
+		"20261203,e8833cccd79e44d09f32c033130fdcc3,tkd9qfk0w2l1d5u3,USD,claude-opus-4-6,INPUT_CACHE_READ,100,0.5,1000000,0.00005\n"
+	daily, err := ParseUpstreamBill("vod_daily.csv", strings.NewReader(dailyCSV))
+	require.NoError(t, err)
+	dayWall := time.Date(2026, 12, 3, 0, 0, 0, 0, time.UTC).Unix()
+	assert.Equal(t, []UpstreamBillEntry{
+		{Wall: dayWall, Span: 86400, Model: "claude-opus-4-6", PromptTokens: 36, Cost: 0.00018},
+		{Wall: dayWall, Span: 86400, Model: "claude-opus-4-6", CompletionTokens: 15, Cost: 0.000375},
+		{Wall: dayWall, Span: 86400, Model: "gemini-3.8-flash", CompletionTokens: 84, Cost: 0.000315},
+		{Wall: dayWall, Span: 86400, Model: "gpt-image-2", CompletionTokens: 654, Cost: 0.01962},
+		{Wall: dayWall, Span: 86400, Model: "claude-opus-4-6", CacheReadTokens: 100, Cost: 0.00005},
+	}, daily)
+
+	hourlyCSV := "billingHour,accountId,tokenId,currency,modelName,tokenType,totalTokens,unitPrice,unitSize,originalPrice\n" +
+		"2026120314,e8833cccd79e44d09f32c033130fdcc3,tkd9qfk0w2l1d5u3,USD,claude-opus-4-6,INPUT_TEXT,36,5,1000000,0.00018\n"
+	hourly, err := ParseUpstreamBill("vod_hourly.csv", strings.NewReader(hourlyCSV))
+	require.NoError(t, err)
+	assert.Equal(t, []UpstreamBillEntry{
+		{Wall: time.Date(2026, 12, 3, 14, 0, 0, 0, time.UTC).Unix(), Span: 3600, Model: "claude-opus-4-6", PromptTokens: 36, Cost: 0.00018},
+	}, hourly)
+
+	monthlyCSV := "billingMonth,accountId,tokenId,currency,modelName,tokenType,totalTokens,unitPrice,unitSize,originalPrice\n" +
+		"202612,e8833cccd79e44d09f32c033130fdcc3,tkd9qfk0w2l1d5u3,USD,claude-opus-4-6,OUTPUT_TEXT,15,25,1000000,0.000375\n"
+	monthly, err := ParseUpstreamBill("vod_monthly.csv", strings.NewReader(monthlyCSV))
+	require.NoError(t, err)
+	assert.Equal(t, []UpstreamBillEntry{
+		{Wall: time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC).Unix(), Span: 31 * 86400, Model: "claude-opus-4-6", CompletionTokens: 15, Cost: 0.000375},
+	}, monthly)
+}
