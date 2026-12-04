@@ -88,6 +88,9 @@ func TestDoubaoOverseasModelsShareMainlandProfiles(t *testing.T) {
 	overseasSchema, _ := plugin.Meta.UsageForModel("dola-seedream-5-0-pro-260628")
 	mainlandSchema, _ := plugin.Meta.UsageForModel("doubao-seedream-5-0-pro-260628")
 	assert.Equal(t, slices.Sorted(maps.Keys(mainlandSchema)), slices.Sorted(maps.Keys(overseasSchema)))
+	overseas55Schema, _ := plugin.Meta.UsageForModel("dola-seedream-5-5-261028")
+	mainland55Schema, _ := plugin.Meta.UsageForModel("doubao-seedream-5-5-261028")
+	assert.Equal(t, slices.Sorted(maps.Keys(mainland55Schema)), slices.Sorted(maps.Keys(overseas55Schema)))
 	body, _, url := submitDoubaoImage(t, plugin, "text_to_image", map[string]any{
 		"model": "dola-seedream-5-0-pro-260628", "prompt": "a lighthouse", "size": "2K",
 	})
