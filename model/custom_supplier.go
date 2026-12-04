@@ -72,6 +72,12 @@ type SupplierModel struct {
 	Sort        int      `json:"sort"`
 	// ChannelId is the bound channel the row was pulled from, 0 when typed in.
 	ChannelId int `json:"channel_id" gorm:"index"`
+	// AvailableQuantity is how much of the model the supplier can still
+	// deliver, in whatever unit the team records it in. Nil when unknown.
+	AvailableQuantity *float64 `json:"available_quantity" gorm:"type:decimal(18,2)"`
+	// OfficialKey marks whether the row is served by an official key rather
+	// than a relay or resold key.
+	OfficialKey bool `json:"official_key"`
 }
 
 const (
@@ -166,7 +172,7 @@ func normalizeSupplierModels(models []SupplierModel) ([]SupplierModel, error) {
 		m.ModelName = strings.TrimSpace(m.ModelName)
 		m.Variant = strings.TrimSpace(m.Variant)
 		m.Remark = strings.TrimSpace(m.Remark)
-		blank := m.ModelName == "" && m.Variant == "" && m.Source == "" && m.DiscountPct == nil && m.Concurrency == nil && m.Rpm == nil && m.Tpm == nil && m.Remark == ""
+		blank := m.ModelName == "" && m.Variant == "" && m.Source == "" && m.DiscountPct == nil && m.Concurrency == nil && m.Rpm == nil && m.Tpm == nil && m.Remark == "" && m.AvailableQuantity == nil && !m.OfficialKey
 		if blank {
 			continue
 		}
@@ -176,6 +182,12 @@ func normalizeSupplierModels(models []SupplierModel) ([]SupplierModel, error) {
 		m.DiscountPct = roundHundredths(m.DiscountPct)
 		if m.DiscountPct != nil && (*m.DiscountPct <= 0 || *m.DiscountPct > 1000) {
 			return nil, supplierInvalid("Invalid value for {{field}}", map[string]any{"field": "discount_pct"})
+		}
+		if m.AvailableQuantity != nil {
+			if math.IsNaN(*m.AvailableQuantity) || math.IsInf(*m.AvailableQuantity, 0) || *m.AvailableQuantity < 0 {
+				return nil, supplierInvalid("Invalid value for {{field}}", map[string]any{"field": "available_quantity"})
+			}
+			m.AvailableQuantity = roundHundredths(m.AvailableQuantity)
 		}
 		if (m.Concurrency != nil && *m.Concurrency < 0) || (m.Rpm != nil && *m.Rpm < 0) || (m.Tpm != nil && *m.Tpm < 0) {
 			return nil, supplierInvalid("Invalid value for {{field}}", map[string]any{"field": "limits"})
@@ -440,7 +452,7 @@ func syncSupplierModels(tx *gorm.DB, supplierID int, models []SupplierModel) err
 		return err
 	}
 	kept := map[int]bool{}
-	editable := []string{"model_name", "variant", "source", "discount_pct", "concurrency", "rpm", "tpm", "enabled", "remark", "sort", "channel_id"}
+	editable := []string{"model_name", "variant", "source", "discount_pct", "concurrency", "rpm", "tpm", "enabled", "remark", "sort", "channel_id", "available_quantity", "official_key"}
 	for i := range models {
 		m := &models[i]
 		m.SupplierId = supplierID

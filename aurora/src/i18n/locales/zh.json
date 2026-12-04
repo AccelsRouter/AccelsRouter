@@ -9881,6 +9881,9 @@
     "Per-model spend, concurrency & rate limits": "按模型消费限额、并发与速率限制",
     "Markup +{{pct}}%": "溢价 +{{pct}}%",
     "Full upstream sync started": "已启动全量上游同步",
-    "Ratio must be within (0, 2].": "折扣比例必须在 (0, 2] 之间。"
+    "Ratio must be within (0, 2].": "折扣比例必须在 (0, 2] 之间。",
+    "Available quantity": "可用量",
+    "Official key": "官key",
+    "{{count}} model rows": "共 {{count}} 条模型"
   }
 }
