@@ -739,6 +739,23 @@ func TestCustomAlibabaVendorPrices(t *testing.T) {
 	assert.Equal(t, `tier("base", p * 0.29 + c * 0.58 + cr * 0.05)`, k1Expr)
 	assert.NotContains(t, safetyVendor, "qwen3-dup-image")
 	assert.NotContains(t, safetyVendor, "qwen3-unknown-item")
+
+	ttsVendor := customAlibabaVendorPrices([]customAlibabaModel{
+		{Model: "qwen3-tts-precision", Provider: "qwen", Prices: []customAlibabaPriceTier{{RangeName: "Default", Prices: []customAlibabaPriceItem{
+			{Type: "tts_character", Price: "0.07", PriceUnit: "per 10k characters"},
+		}}}},
+		{Model: "fun-asr", Provider: "qwen", Prices: []customAlibabaPriceTier{{RangeName: "Default", Prices: []customAlibabaPriceItem{
+			{Type: "audio_second", Price: "0.0005", PriceUnit: "per second"},
+		}}}},
+	})
+	ttsExpr, ok := customVendorSyncExpr("qwen3-tts-precision", ttsVendor["qwen3-tts-precision"])
+	require.True(t, ok)
+	assert.Equal(t, `tier("base", p * 7 + c * 0)`, ttsExpr)
+	assert.Equal(t, 0.0005, ttsVendor["fun-asr"].Input)
+	assert.Equal(t, []customVendorTier{{Usage: map[string]float64{"seconds": 0.0005}}}, ttsVendor["fun-asr"].Tiers)
+
+	note := customAlibabaVendorNote(precisionAndSafety, safetyVendor)
+	assert.Contains(t, note, "qwen3-unknown-item (unsupported item mystery_item (per million tokens))")
 }
 
 func TestCustomAlibabaVendorNoteExplainsSkippedModels(t *testing.T) {
@@ -750,7 +767,7 @@ func TestCustomAlibabaVendorNoteExplainsSkippedModels(t *testing.T) {
 	prices := map[string]customVendorPrice{"qwen-max": {}}
 	note := customAlibabaVendorNote(models, prices)
 	assert.Contains(t, note, "lists 3 models; 1 are third-party")
-	assert.Contains(t, note, "1 Qwen models skipped for unreadable prices (e.g. qwen-peaky)")
+	assert.Contains(t, note, "1 Qwen models skipped for unreadable prices (e.g. qwen-peaky (no prices))")
 }
 
 // An upstream's usage expression for a model no local task plugin serves is
