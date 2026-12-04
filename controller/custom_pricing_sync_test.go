@@ -667,6 +667,78 @@ func TestCustomAlibabaVendorPrices(t *testing.T) {
 	assert.Equal(t, 1.6, prices["qwen-max"].Input)
 	assert.NotContains(t, prices, "deepseek-v4-pro", "third-party models are not Alibaba's own price")
 	assert.NotContains(t, prices, "qwen-peaky", "time-band pricing is not guessed")
+
+	multimodal := []customAlibabaModel{
+		{Model: "qwen3.5-omni-flash", Provider: "qwen", Prices: []customAlibabaPriceTier{{RangeName: "Default", Prices: []customAlibabaPriceItem{
+			{Type: "input_token", Price: "0.15", PriceUnit: "per million tokens"},
+			{Type: "output_token", Price: "0.47", PriceUnit: "per million tokens"},
+			{Type: "input_audio_token", Price: "0.5", PriceUnit: "per million tokens"},
+			{Type: "output_audio_token", Price: "1.5", PriceUnit: "per million tokens"},
+			{Type: "input_image_token", Price: "0.2", PriceUnit: "per million tokens"},
+		}}}},
+		{Model: "qwen3-asr-flash-realtime", Provider: "qwen", Prices: []customAlibabaPriceTier{{RangeName: "Default", Prices: []customAlibabaPriceItem{
+			{Type: "input_audio_token", Price: "0.0003", PriceUnit: "per 1k tokens"},
+			{Type: "output_token", Price: "0.0006", PriceUnit: "per 1k tokens"},
+		}}}},
+		{Model: "qwen3-tts-flash", Provider: "qwen", Prices: []customAlibabaPriceTier{{RangeName: "Default", Prices: []customAlibabaPriceItem{
+			{Type: "tts_character", Price: "0.1", PriceUnit: "per 10k characters"},
+		}}}},
+	}
+	synced := convertCustomAlibabaModelsToBillingExpr(multimodal)
+	exprs := synced[billing_setting.BillingExprField].(map[string]string)
+	assert.Equal(t, `tier("base", p * 0.15 + c * 0.47 + ai * 0.5 + ao * 1.5 + img * 0.2)`, exprs["qwen3.5-omni-flash"])
+	assert.Equal(t, `tier("base", p * 0 + c * 0.6 + ai * 0.3)`, exprs["qwen3-asr-flash-realtime"])
+	assert.Equal(t, `tier("base", p * 10)`, exprs["qwen3-tts-flash"])
+
+	vendorMulti := customAlibabaVendorPrices(multimodal[:2])
+	omniExpr, ok := customVendorSyncExpr("qwen3.5-omni-flash", vendorMulti["qwen3.5-omni-flash"])
+	require.True(t, ok)
+	assert.Equal(t, `tier("base", p * 0.15 + c * 0.47 + ai * 0.5 + ao * 1.5 + img * 0.2)`, omniExpr)
+	asrExpr, ok := customVendorSyncExpr("qwen3-asr-flash-realtime", vendorMulti["qwen3-asr-flash-realtime"])
+	require.True(t, ok)
+	assert.Equal(t, `tier("base", p * 0 + c * 0.6 + ai * 0.3)`, asrExpr)
+
+	// Scaling avoids IEEE-754 float tails, mixed char+token is rejected, and
+	// vendor tiers reject duplicate modality items or unknown types while
+	// falling back to input_token_cache_read.
+	precisionAndSafety := []customAlibabaModel{
+		{Model: "qwen3-tts-precision", Provider: "qwen", Prices: []customAlibabaPriceTier{{RangeName: "Default", Prices: []customAlibabaPriceItem{
+			{Type: "tts_character", Price: "0.07", PriceUnit: "per 10k characters"},
+		}}}},
+		{Model: "qwen3-1k-precision", Provider: "qwen", Prices: []customAlibabaPriceTier{{RangeName: "Default", Prices: []customAlibabaPriceItem{
+			{Type: "input_token", Price: "0.00029", PriceUnit: "per 1k tokens"},
+			{Type: "output_token", Price: "0.00058", PriceUnit: "per 1k tokens"},
+			{Type: "input_token_cache_read", Price: "0.00005", PriceUnit: "per 1k tokens"},
+		}}}},
+		{Model: "qwen3-mixed-char", Provider: "qwen", Prices: []customAlibabaPriceTier{{RangeName: "Default", Prices: []customAlibabaPriceItem{
+			{Type: "tts_character", Price: "0.07", PriceUnit: "per 10k characters"},
+			{Type: "output_audio_token", Price: "1.5", PriceUnit: "per million tokens"},
+		}}}},
+		{Model: "qwen3-dup-image", Provider: "qwen", Prices: []customAlibabaPriceTier{{RangeName: "Default", Prices: []customAlibabaPriceItem{
+			{Type: "input_token", Price: "0.1", PriceUnit: "per million tokens"},
+			{Type: "output_token", Price: "0.2", PriceUnit: "per million tokens"},
+			{Type: "input_image_token", Price: "0.3", PriceUnit: "per million tokens"},
+			{Type: "input_video_token", Price: "0.4", PriceUnit: "per million tokens"},
+		}}}},
+		{Model: "qwen3-unknown-item", Provider: "qwen", Prices: []customAlibabaPriceTier{{RangeName: "Default", Prices: []customAlibabaPriceItem{
+			{Type: "input_token", Price: "0.1", PriceUnit: "per million tokens"},
+			{Type: "output_token", Price: "0.2", PriceUnit: "per million tokens"},
+			{Type: "mystery_item", Price: "0.5", PriceUnit: "per million tokens"},
+		}}}},
+	}
+	safetySynced := convertCustomAlibabaModelsToBillingExpr(precisionAndSafety)
+	safetyExprs := safetySynced[billing_setting.BillingExprField].(map[string]string)
+	assert.Equal(t, `tier("base", p * 7)`, safetyExprs["qwen3-tts-precision"])
+	assert.Equal(t, `tier("base", p * 0.29 + c * 0.58 + cr * 0.05)`, safetyExprs["qwen3-1k-precision"])
+	assert.NotContains(t, safetyExprs, "qwen3-mixed-char")
+	assert.NotContains(t, safetyExprs, "qwen3-dup-image")
+
+	safetyVendor := customAlibabaVendorPrices(precisionAndSafety)
+	k1Expr, ok := customVendorSyncExpr("qwen3-1k-precision", safetyVendor["qwen3-1k-precision"])
+	require.True(t, ok)
+	assert.Equal(t, `tier("base", p * 0.29 + c * 0.58 + cr * 0.05)`, k1Expr)
+	assert.NotContains(t, safetyVendor, "qwen3-dup-image")
+	assert.NotContains(t, safetyVendor, "qwen3-unknown-item")
 }
 
 func TestCustomAlibabaVendorNoteExplainsSkippedModels(t *testing.T) {

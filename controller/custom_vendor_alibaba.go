@@ -67,7 +67,7 @@ func customAlibabaVendorPrices(models []customAlibabaModel) map[string]customVen
 			Output:    first.Output,
 			CacheRead: first.CacheRead,
 		}
-		if len(tiers) > 1 || first.CacheWrite != nil {
+		if len(tiers) > 1 || first.CacheWrite != nil || first.AudioInput != nil || first.AudioOutput != nil || first.ImageInput != nil || first.ImageOutput != nil {
 			price.Tiers = tiers
 		}
 		prices[name] = price
@@ -117,13 +117,21 @@ func customAlibabaVendorTiers(tiers []customAlibabaPriceTier) ([]customVendorTie
 	}
 	bounded := make([]boundedTier, 0, len(tiers))
 	for _, tier := range tiers {
-		var input, output, cache, cacheWrite *float64
+		var input, output, cacheImplicit, cacheRead, cacheWrite, audioInput, audioOutput, imageInput, imageOutput *float64
+		assign := func(dst **float64, value float64) bool {
+			if *dst != nil {
+				return false
+			}
+			*dst = &value
+			return true
+		}
 		for _, price := range tier.Prices {
 			if band := strings.ToLower(strings.TrimSpace(price.TimeBand)); band != "" && band != "standard" {
 				return nil, false
 			}
-			if strings.ToLower(strings.TrimSpace(price.PriceUnit)) != customAlibabaPerMillionUnit {
-				continue
+			scale, ok := customAlibabaTokenScale(strings.ToLower(strings.TrimSpace(price.PriceUnit)))
+			if !ok {
+				return nil, false
 			}
 			text, valid := customAlibabaPriceString(price.Price)
 			if !valid {
@@ -133,25 +141,70 @@ func customAlibabaVendorTiers(tiers []customAlibabaPriceTier) ([]customVendorTie
 			if err != nil {
 				return nil, false
 			}
+			value *= scale
+			var assigned bool
 			switch price.Type {
-			case "input_token":
-				input = &value
-			case "output_token":
-				output = &value
+			case "input_token", "input_text_token", "text_input_token":
+				assigned = assign(&input, value)
+			case "output_token", "output_text_token", "text_output_token":
+				assigned = assign(&output, value)
 			case "input_token_cache":
-				cache = &value
+				assigned = assign(&cacheImplicit, value)
+			case "input_token_cache_read":
+				assigned = assign(&cacheRead, value)
 			case "input_token_cache_creation_5m":
-				cacheWrite = &value
+				assigned = assign(&cacheWrite, value)
+			case "input_audio_token", "audio_input_token":
+				assigned = assign(&audioInput, value)
+			case "output_audio_token", "audio_output_token":
+				assigned = assign(&audioOutput, value)
+			case "input_image_token", "image_input_token", "input_vision_token", "input_video_token", "video_input_token":
+				assigned = assign(&imageInput, value)
+			case "output_image_token", "image_output_token":
+				assigned = assign(&imageOutput, value)
+			case "input_token_batch", "output_token_batch":
+				assigned = true
+			default:
+				return nil, false
+			}
+			if !assigned {
+				return nil, false
 			}
 		}
-		if input == nil || output == nil || *input <= 0 {
+		cache := cacheImplicit
+		if cache == nil {
+			cache = cacheRead
+		}
+		hasAltInput := (audioInput != nil && *audioInput > 0) || (imageInput != nil && *imageInput > 0)
+		hasAltOutput := (audioOutput != nil && *audioOutput > 0) || (imageOutput != nil && *imageOutput > 0)
+		if (input == nil && !hasAltInput) || (output == nil && !hasAltOutput) {
 			return nil, false
+		}
+		inVal := 0.0
+		if input != nil {
+			inVal = *input
+		}
+		if inVal <= 0 && !hasAltInput {
+			return nil, false
+		}
+		outVal := 0.0
+		if output != nil {
+			outVal = *output
 		}
 		limit, _, ok := customAlibabaRangeLimit(tier.RangeName, len(tiers) == 1)
 		if !ok {
 			return nil, false
 		}
-		bounded = append(bounded, boundedTier{limit, customVendorTier{Input: *input, Output: output, CacheRead: cache, CacheWrite: cacheWrite}})
+		bounded = append(bounded, boundedTier{limit, customVendorTier{
+			Input:       inVal,
+			Output:      &outVal,
+			CacheRead:   cache,
+			CacheWrite:  cacheWrite,
+			AudioInput:  audioInput,
+			AudioOutput: audioOutput,
+			ImageInput:  imageInput,
+			ImageOutput: imageOutput,
+		}})
 	}
 	sort.Slice(bounded, func(i, j int) bool { return bounded[i].limit < bounded[j].limit })
 	result := make([]customVendorTier, len(bounded))

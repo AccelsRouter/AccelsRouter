@@ -1,3 +1,8 @@
+---
+trigger: model_decision
+description: "Read before work on prices, billing expressions, quota, usage, settlement, refunds, or request fields that affect charges. See AGENTS.md for the mandatory read gate."
+---
+
 # Billing Rules
 
 Mandatory conventions for quota, pricing, pre-consume, settlement, refund, and usage-quantity code in the Go backend. `AGENTS.md` defines when a task touches billing (see **Billing rules (mandatory read gate)**); any task that matches MUST read this whole file before planning, coding, or reviewing. Tasks that match none of those triggers may skip it. Rules use the same MUST / Do NOT wording as `AGENTS.md` and carry the same weight.
