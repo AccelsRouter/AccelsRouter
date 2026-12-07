@@ -47,22 +47,26 @@ func TestParseSupplierMoney(t *testing.T) {
 	assert.Equal(t, `"12.05"`, string(encoded))
 }
 
-// TestNormalizeSupplierModelsQuantityAndKey covers the two columns added after
-// the model nature: the available quantity and the official key flag.
-func TestNormalizeSupplierModelsQuantityAndKey(t *testing.T) {
+// TestNormalizeSupplierModelsQuantity covers the column added after the model
+// nature: the available quantity.
+func TestNormalizeSupplierModelsQuantity(t *testing.T) {
 	quantity := 12.345
 	models, err := normalizeSupplierModels([]SupplierModel{{
-		ModelName: "claude-opus-5", Source: "official", AvailableQuantity: &quantity, OfficialKey: true,
+		ModelName: "claude-opus-5", Source: "official", AvailableQuantity: &quantity,
 	}})
 	require.NoError(t, err)
 	require.Len(t, models, 1)
 	require.NotNil(t, models[0].AvailableQuantity)
 	assert.Equal(t, 12.35, *models[0].AvailableQuantity, "amounts round to hundredths")
-	assert.True(t, models[0].OfficialKey)
 
-	kept, err := normalizeSupplierModels([]SupplierModel{{OfficialKey: true}})
+	kept, err := normalizeSupplierModels([]SupplierModel{{AvailableQuantity: &quantity}})
 	require.NoError(t, err)
-	assert.Len(t, kept, 1, "a row that only carries the new fields is not blank")
+	assert.Len(t, kept, 1, "a row that only carries the new field is not blank")
+
+	// The official key is a nature of its own.
+	keyed, err := normalizeSupplierModels([]SupplierModel{{ModelName: "m", Source: "official_key"}})
+	require.NoError(t, err)
+	assert.Equal(t, "official_key", keyed[0].Source)
 
 	negative := -1.0
 	_, err = normalizeSupplierModels([]SupplierModel{{ModelName: "m", AvailableQuantity: &negative}})
@@ -142,6 +146,7 @@ func TestSupplierDatabaseMatrix(t *testing.T) {
 			runSupplierCompareScenario(t)
 			runSupplierChannelScenario(t)
 			runSupplierToBdLeadScenario(t)
+			runSupplierExportScenario(t)
 		})
 	}
 }
@@ -151,7 +156,7 @@ func runSupplierContractScenario(t *testing.T) {
 	discount := 75.0
 	available := 250000.0
 	supplier, err := CreateSupplier(&Supplier{LegalName: "Example Ltd", ShortName: "Example", GstApplicable: &yes}, []SupplierModel{
-		{ModelName: "claude-opus-5", Variant: "@AWS", Source: "cloud_resale", DiscountPct: &discount, AvailableQuantity: &available, OfficialKey: true, Enabled: true},
+		{ModelName: "claude-opus-5", Variant: "@AWS", Source: "official_key", DiscountPct: &discount, AvailableQuantity: &available, Enabled: true},
 		{},
 	}, 7)
 	require.NoError(t, err)
@@ -217,19 +222,18 @@ func runSupplierContractScenario(t *testing.T) {
 	assert.Len(t, detail.Models, 1, "blank model rows are dropped")
 	require.NotNil(t, detail.Models[0].AvailableQuantity)
 	assert.EqualValues(t, 250000, *detail.Models[0].AvailableQuantity, "the available quantity survives the database round trip")
-	assert.True(t, detail.Models[0].OfficialKey)
+	assert.Equal(t, "official_key", detail.Models[0].Source, "the nature survives the database round trip")
 	assert.Len(t, detail.Contracts, 4)
 
-	// Clearing both new values must reach the database, not keep the old ones.
+	// Clearing the quantity must reach the database, not keep the old one.
 	cleared := detail.Models[0]
-	cleared.AvailableQuantity, cleared.OfficialKey = nil, false
+	cleared.AvailableQuantity = nil
 	_, _, err = UpdateSupplier(supplier.Id, &detail.Supplier, []SupplierModel{cleared}, 7)
 	require.NoError(t, err)
 	updatedDetail, err := GetSupplierDetail(supplier.Id)
 	require.NoError(t, err)
 	require.Len(t, updatedDetail.Models, 1)
-	assert.Nil(t, updatedDetail.Models[0].AvailableQuantity)
-	assert.False(t, updatedDetail.Models[0].OfficialKey)
+	assert.Nil(t, updatedDetail.Models[0].AvailableQuantity, "a cleared quantity is stored as empty")
 	require.NotNil(t, detail.Contracts[2].PrepaidAmount)
 	assert.Equal(t, prepaid, *detail.Contracts[2].PrepaidAmount, "amounts survive the database round trip")
 	require.NotNil(t, detail.GstRate)
@@ -456,4 +460,38 @@ func TestSupplierModelDiff(t *testing.T) {
 	require.Len(t, readded, 2)
 	assert.Equal(t, SupplierModelAdded, readded[0].Kind)
 	assert.Equal(t, SupplierModelRemoved, readded[1].Kind)
+}
+
+// runSupplierExportScenario checks that the archive-wide export takes the
+// filters of the list and names the supplier and channel of every row.
+func runSupplierExportScenario(t *testing.T) {
+	discount := 75.0
+	require.NoError(t, DB.Create(&Channel{Id: 91001, Name: "Acme Channel", Key: "k"}).Error)
+	created, err := CreateSupplier(&Supplier{LegalName: "Zeta Alpha Ltd", ShortName: "Zeta Alpha", Status: SupplierStatusWatch}, []SupplierModel{
+		{ModelName: "gpt-4o", Variant: "@Azure", Source: "official_key", DiscountPct: &discount, ChannelId: 91001, Enabled: true},
+		{ModelName: "claude-sonnet-4.6", Source: "cloud_resale", Enabled: true},
+	}, 7)
+	require.NoError(t, err)
+
+	rows, err := ExportSupplierModels("zeta alpha", "")
+	require.NoError(t, err)
+	require.Len(t, rows, 2)
+	assert.Equal(t, created.Code, rows[0].SupplierCode)
+	assert.Equal(t, "Zeta Alpha", rows[0].SupplierName)
+	assert.Equal(t, "gpt-4o", rows[0].ModelName)
+	assert.Equal(t, "@Azure", rows[0].Variant)
+	assert.Equal(t, "official_key", rows[0].Source, "the official key is a nature for the export too")
+	assert.Equal(t, "Acme Channel", rows[0].ChannelName)
+	require.NotNil(t, rows[0].DiscountPct)
+	assert.Equal(t, 75.0, *rows[0].DiscountPct)
+	assert.True(t, rows[0].Enabled)
+	assert.Equal(t, "claude-sonnet-4.6", rows[1].ModelName)
+
+	// The status filter narrows the same rows away.
+	none, err := ExportSupplierModels("zeta alpha", SupplierStatusActive)
+	require.NoError(t, err)
+	assert.Empty(t, none)
+	kept, err := ExportSupplierModels("zeta alpha", SupplierStatusWatch)
+	require.NoError(t, err)
+	assert.Len(t, kept, 2)
 }

@@ -82,6 +82,7 @@ export const SUPPLIER_GST_OPTIONS: SupplierOption[] = [
 
 export const SUPPLIER_MODEL_SOURCE_OPTIONS: SupplierOption[] = [
   { value: 'official', label: 'Official direct' },
+  { value: 'official_key', label: 'Official key' },
   { value: 'cloud_resale', label: 'Cloud resale' },
   { value: 'third_party_relay', label: 'Third-party relay' },
   { value: 'self_hosted', label: 'Self-hosted open source' },
@@ -90,6 +91,7 @@ export const SUPPLIER_MODEL_SOURCE_OPTIONS: SupplierOption[] = [
 
 export const SUPPLIER_MODEL_SOURCE_VARIANTS: Record<string, StatusVariant> = {
   official: 'success',
+  official_key: 'info',
   cloud_resale: 'info',
   third_party_relay: 'warning',
   self_hosted: 'neutral',

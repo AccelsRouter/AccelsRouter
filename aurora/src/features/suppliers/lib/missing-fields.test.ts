@@ -59,7 +59,6 @@ const model: SupplierModel = {
   enabled: true,
   remark: '',
   available_quantity: null,
-  official_key: false,
   channel_id: 0,
 }
 

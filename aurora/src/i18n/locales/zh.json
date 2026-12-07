@@ -3394,6 +3394,8 @@
     "By Model": "按模型",
     "By Member": "按成员",
     "Export CSV": "导出 CSV",
+    "Export all models": "导出全部模型",
+    "Failed to export supplier models": "导出供应商模型失败",
     "New users signing in with an email at one of these domains are automatically added to your organization. Only logins through the matching provider auto-join, and only the platform admin can change these mappings.": "使用这些域名邮箱登录的新用户将自动加入你的组织。仅通过对应提供方登录才会自动加入，且只有平台管理员可以修改这些映射。",
     "New users signing in with an email at one of these domains through the matching provider are automatically added to this organization.": "通过对应提供方、使用这些域名邮箱登录的新用户将自动加入该组织。",
     "Create Key": "创建密钥",

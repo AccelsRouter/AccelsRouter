@@ -36,6 +36,7 @@ export function SupplierModelsTable(props: {
   models: SupplierModel[]
   channels?: SupplierChannelView[]
   supplierCode?: string
+  supplierName?: string
 }) {
   const { t, i18n } = useTranslation()
   const locale = toIntlLocale(i18n.resolvedLanguage || i18n.language)
@@ -54,6 +55,7 @@ export function SupplierModelsTable(props: {
               models: props.models,
               channels: props.channels ?? [],
               supplierCode: props.supplierCode ?? '',
+              supplierName: props.supplierName ?? '',
               t,
             })
           }
@@ -103,12 +105,6 @@ export function SupplierModelsTable(props: {
               row.available_quantity === undefined
                 ? '—'
                 : formatNumber(row.available_quantity, locale),
-          },
-          {
-            id: 'official_key',
-            header: t('Official key'),
-            cell: (row: SupplierModel) =>
-              row.official_key ? t('Yes') : t('No'),
           },
           {
             id: 'channel',

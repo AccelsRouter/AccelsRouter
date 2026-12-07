@@ -26,6 +26,7 @@ var supplierPermissionRoutes = []permissionRoute{
 	{method: http.MethodGet, path: "/meta", permission: authz.SupplierRead, handler: controller.GetSupplierMeta},
 	{method: http.MethodGet, path: "/match", permission: authz.SupplierRead, handler: controller.MatchSuppliers},
 	{method: http.MethodGet, path: "/channel-offers", permission: authz.SupplierRead, handler: controller.GetSupplierChannelOffers},
+	{method: http.MethodGet, path: "/models/export", permission: authz.SupplierRead, handler: controller.GetSupplierModelsExport},
 	{method: http.MethodGet, path: "/models/catalog", permission: authz.SupplierRead, handler: controller.GetSupplierModelCatalog},
 	{method: http.MethodGet, path: "/models/compare", permission: authz.SupplierRead, handler: controller.CompareSupplierModel},
 	{method: http.MethodPost, path: "/models/search-log", permission: authz.SupplierRead, handler: controller.RecordSupplierModelSearch},

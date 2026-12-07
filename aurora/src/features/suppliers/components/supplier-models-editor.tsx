@@ -213,26 +213,6 @@ export function SupplierModelsEditor(props: {
             />
             <FormField
               control={props.control}
-              name={`models.${index}.official_key`}
-              render={({ field }) => (
-                <FormItem className='col-span-2 xl:col-span-1'>
-                  <FormLabel className='text-xs'>{t('Official key')}</FormLabel>
-                  <FormControl>
-                    <div className='flex h-9 items-center gap-2'>
-                      <Switch
-                        checked={field.value}
-                        onCheckedChange={field.onChange}
-                      />
-                      <span className='text-muted-foreground text-xs'>
-                        {field.value ? t('Yes') : t('No')}
-                      </span>
-                    </div>
-                  </FormControl>
-                </FormItem>
-              )}
-            />
-            <FormField
-              control={props.control}
               name={`models.${index}.remark`}
               render={({ field }) => (
                 <FormItem className='col-span-2 md:col-span-4 xl:col-span-10'>

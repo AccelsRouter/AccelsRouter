@@ -27,6 +27,7 @@ import type {
   SupplierDetail,
   SupplierMeta,
   SupplierModelCatalogItem,
+  SupplierModelExportItem,
   SupplierModelOffer,
   SupplierPage,
   SupplierPayload,
@@ -49,6 +50,21 @@ export async function getSuppliers(
   query.set('p', String(params.page))
   query.set('page_size', String(params.pageSize))
   const res = await api.get(`/api/admin/suppliers/?${query.toString()}`)
+  return res.data
+}
+
+/** Every model row of the suppliers the list filter selects, for the export on
+ * the list page. */
+export async function getSupplierModelsExport(params: {
+  keyword?: string
+  status?: string
+}): Promise<ApiResponse<SupplierModelExportItem[]>> {
+  const query = new URLSearchParams()
+  if (params.keyword) query.set('keyword', params.keyword)
+  if (params.status) query.set('status', params.status)
+  const res = await api.get(
+    `/api/admin/suppliers/models/export?${query.toString()}`
+  )
   return res.data
 }
 

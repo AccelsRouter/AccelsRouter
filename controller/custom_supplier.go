@@ -78,6 +78,18 @@ func GetSuppliers(c *gin.Context) {
 	common.ApiSuccess(c, pageInfo)
 }
 
+// GetSupplierModelsExport returns every model row of the suppliers the keyword
+// and status select, for the export on the supplier list page. The web console
+// writes the file, so the column titles stay in one place.
+func GetSupplierModelsExport(c *gin.Context) {
+	rows, err := model.ExportSupplierModels(c.Query("keyword"), c.Query("status"))
+	if err != nil {
+		common.ApiError(c, err)
+		return
+	}
+	common.ApiSuccess(c, rows)
+}
+
 func GetSupplierStats(c *gin.Context) {
 	stats, err := model.GetSupplierStats()
 	if err != nil {
