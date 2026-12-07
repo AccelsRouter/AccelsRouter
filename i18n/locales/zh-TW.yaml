@@ -163,4 +163,15 @@ lark.vendor_price_unit_cache_write: "快取寫入"
 lark.vendor_price_unit_audio_input: "音訊輸入"
 lark.vendor_price_unit_image_input: "圖片輸入"
 
+# Lark supplier archive model card
+lark.supplier_models_title: "🧾 供應商模型變更 · {{.Supplier}}"
+lark.supplier_models_field_added: "新增模型"
+lark.supplier_models_field_removed: "下線模型"
+lark.supplier_models_field_price: "價格變動"
+lark.supplier_models_row: "{{.Model}} · 折扣 {{.Discount}}"
+lark.supplier_models_price_row: "{{.Model}}：折扣 {{.From}} → {{.To}}"
+lark.supplier_models_no_discount: "未填"
+lark.supplier_models_more: "另有 {{.Count}} 條未列出"
+lark.supplier_models_note: "{{.Operator}} 於 {{.Time}} 提交 · 折扣是標價的百分比：75% 表示支付標價的 75%"
+
 channel.notify_scheduled_subject: "渠道「{{.Name}}」(#{{.Id}}) 外掛通知"

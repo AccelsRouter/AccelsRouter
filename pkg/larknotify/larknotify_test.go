@@ -624,3 +624,62 @@ func TestVendorPriceCard(t *testing.T) {
 		t.Errorf("fields = %d, last = %+v", len(big.Fields), big.Fields[len(big.Fields)-1])
 	}
 }
+
+func TestSupplierModelsCard(t *testing.T) {
+	f := func(v float64) *float64 { return &v }
+	at := time.Date(2026, 12, 7, 15, 4, 0, 0, time.UTC)
+	report := SupplierModelsReport{
+		SupplierCode: "V012", SupplierName: "Acme", Operator: "alice", At: at,
+		Changes: []SupplierModelChange{
+			{Kind: SupplierModelRepriced, Model: "qwen-max", OldDiscount: f(75), NewDiscount: f(70)},
+			{Kind: SupplierModelAdded, Model: "gpt-5-mini", NewDiscount: nil},
+			{Kind: SupplierModelRemoved, Model: "claude-3", OldDiscount: f(88)},
+			{Kind: SupplierModelAdded, Model: "gpt-5", Variant: "azure", NewDiscount: f(80)},
+		},
+	}
+	card := SupplierModelsCard(report, fakeTr)
+	if card.Title != MsgSupplierModelsTitle+"[Supplier=V012 Acme]" || card.Color != "orange" {
+		t.Fatalf("title/color = %q %q", card.Title, card.Color)
+	}
+	wantFields := []Field{
+		// Added rows are sorted by the name the archive shows, variant included.
+		{Name: MsgSupplierModelsFieldAdded, Value: MsgSupplierModelsRow + "[Discount=80%,Model=gpt-5 · azure]\n" + MsgSupplierModelsRow + "[Discount=" + MsgSupplierModelsNoDiscount + ",Model=gpt-5-mini]"},
+		{Name: MsgSupplierModelsFieldRemoved, Value: MsgSupplierModelsRow + "[Discount=88%,Model=claude-3]"},
+		{Name: MsgSupplierModelsFieldPrice, Value: MsgSupplierModelsPriceRow + "[From=75%,Model=qwen-max,To=70%]"},
+	}
+	if len(card.Fields) != len(wantFields) {
+		t.Fatalf("fields = %+v", card.Fields)
+	}
+	for i, want := range wantFields {
+		if card.Fields[i] != want {
+			t.Errorf("field %d = %+v, want %+v", i, card.Fields[i], want)
+		}
+	}
+	if card.Note != MsgSupplierModelsNote+"[Operator=alice,Time=2026-12-07 15:04]" {
+		t.Errorf("note = %q", card.Note)
+	}
+
+	// Additions alone do not need attention; a save with no operator still reads.
+	addOnly := SupplierModelsCard(SupplierModelsReport{Changes: []SupplierModelChange{
+		{Kind: SupplierModelAdded, Model: "seedance", NewDiscount: f(90)},
+	}}, fakeTr)
+	if addOnly.Color != "blue" || len(addOnly.Fields) != 1 || addOnly.Note != MsgSupplierModelsNote+"[Operator=-,Time=0001-01-01 00:00]" {
+		t.Errorf("add-only = %+v", addOnly)
+	}
+
+	// A long list is cut and counted.
+	many := make([]SupplierModelChange, 0, MaxSupplierModelChanges+3)
+	for i := range MaxSupplierModelChanges + 3 {
+		many = append(many, SupplierModelChange{Kind: SupplierModelAdded, Model: fmt.Sprintf("m%02d", i), NewDiscount: f(70)})
+	}
+	big := SupplierModelsCard(SupplierModelsReport{Changes: many}, fakeTr)
+	if len(big.Fields) != 1 || big.Fields[0].Value != strings.Join(func() []string {
+		lines := make([]string, 0, MaxSupplierModelChanges+1)
+		for _, c := range many[:MaxSupplierModelChanges] {
+			lines = append(lines, MsgSupplierModelsRow+"[Discount=70%,Model="+c.Model+"]")
+		}
+		return append(lines, MsgSupplierModelsMore+"[Count=3]")
+	}(), "\n") {
+		t.Errorf("big = %+v", big)
+	}
+}
