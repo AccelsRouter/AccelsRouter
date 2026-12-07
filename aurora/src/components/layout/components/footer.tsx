@@ -165,6 +165,31 @@ const SOCIAL_LINKS = [
   { label: 'Medium', href: 'https://medium.com/@Accels_Official', Icon: FaMedium },
 ]
 
+function VisaIcon() {
+  return (
+    <svg
+      viewBox='0 0 48 16'
+      className='h-3.5 w-auto fill-current'
+      aria-hidden='true'
+    >
+      <path d='M18.9 1.2L14.5 14.8h-3.4L7.7 4.4c-.2-.8-.4-1.1-1-1.4C5.7 2.5 4.2 2 2.9 1.7l.1-.5h5.5c.7 0 1.4.5 1.5 1.3l1.4 7.3 3.4-8.6h3.1zm12.8 9.2c0-3.6-5-3.8-4.9-5.4 0-.5.5-1 1.5-1.1.5-.1 1.9-.1 3.5.6l.6-2.9C31.5 1.2 30.3.9 28.8.9c-3.2 0-5.4 1.7-5.5 4.1 0 1.8 1.6 2.8 2.8 3.4 1.2.6 1.7 1 1.7 1.5 0 .8-1 1.2-1.9 1.2-1.6 0-2.5-.4-3.3-.8l-.6 3c.7.3 2.1.6 3.5.6 3.4.1 5.7-1.6 5.7-4.5zm8.4 4.4H43L40.5 1.2h-2.7c-.6 0-1.1.3-1.3.9l-4.7 12.7h3.3l.7-1.8h4l.4 1.8zm-3.5-4.3l1.7-4.6.9 4.6h-2.6zM23 1.2l-2.6 13.6h-3.2L19.8 1.2H23z' />
+    </svg>
+  )
+}
+
+function MastercardIcon() {
+  return (
+    <svg viewBox='0 0 36 22' className='h-5 w-auto' aria-hidden='true'>
+      <circle cx='13' cy='11' r='8.5' fill='#EB001B' />
+      <circle cx='23' cy='11' r='8.5' fill='#F79E1B' />
+      <path
+        d='M18 4.16a8.49 8.49 0 0 0 0 13.68 8.49 8.49 0 0 0 0-13.68Z'
+        fill='#FF5F00'
+      />
+    </svg>
+  )
+}
+
 function SocialLinks() {
   const { t } = useTranslation()
   return (
@@ -172,7 +197,25 @@ function SocialLinks() {
       <p className='text-muted-foreground/50 text-xs font-medium tracking-wider uppercase'>
         {t('Follow us')}
       </p>
-      <div className='flex items-center gap-2'>
+      <div className='flex flex-wrap items-center gap-2'>
+        <span
+          aria-label='Visa'
+          title='Visa'
+          className='border-border/60 text-foreground bg-background/60 flex h-9 items-center justify-center rounded-lg border px-3'
+        >
+          <VisaIcon />
+        </span>
+        <span
+          aria-label='Mastercard'
+          title='Mastercard'
+          className='border-border/60 bg-background/60 flex h-9 items-center justify-center rounded-lg border px-2.5'
+        >
+          <MastercardIcon />
+        </span>
+        <span
+          className='bg-border/60 mx-1 h-5 w-px'
+          aria-hidden='true'
+        />
         {SOCIAL_LINKS.map(({ label, href, Icon }) => (
           <a
             key={label}
