@@ -399,6 +399,7 @@ function ReviewDialog(props: {
               <ModelRatioRows
                 key={key ?? 'none'}
                 initial={{}}
+                maxRatio={2}
                 onChange={(map, valid) => {
                   setWholesaleRatios(map)
                   setWholesaleValid(valid)

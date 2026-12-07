@@ -60,22 +60,29 @@ type UpstreamBillEntry struct {
 // separately since bills label it with the currency ("折后价(CNY)"). The
 // camel-case names are those of Baidu's model service usage export.
 var upstreamBillColumns = map[string]string{
-	"时间": "time", "time": "time", "created_at": "time", "日期": "time", "date": "time", "starttime": "time",
-	"模型名": "model", "模型": "model", "model": "model", "model_name": "model", "modelname": "model",
-	"输入token": "prompt", "输入tokens": "prompt", "prompt_tokens": "prompt", "input_tokens": "prompt", "totalinputtokens": "prompt",
-	"输出token": "completion", "输出tokens": "completion", "completion_tokens": "completion", "output_tokens": "completion", "totaloutputtokens": "completion",
-	"缓存读取": "cache", "cache_read_tokens": "cache", "cached_tokens": "cache",
+	"时间": "time", "time": "time", "created_at": "time", "createdat": "time", "created_time": "time", "request_time": "time", "start_time": "time", "日期": "time", "date": "time", "starttime": "time", "timestamp": "time",
+	"billingday": "time", "billing_day": "time", "billinghour": "time", "billing_hour": "time", "billingmonth": "time", "billing_month": "time",
+	"模型名": "model", "模型": "model", "model": "model", "model_name": "model", "modelname": "model", "model_id": "model", "modelid": "model", "endpoint": "model",
+	"输入token": "prompt", "输入tokens": "prompt", "prompt_tokens": "prompt", "prompttokens": "prompt", "input_tokens": "prompt", "inputtokens": "prompt", "totalinputtokens": "prompt",
+	"输出token": "completion", "输出tokens": "completion", "completion_tokens": "completion", "completiontokens": "completion", "output_tokens": "completion", "outputtokens": "completion", "totaloutputtokens": "completion",
+	"缓存读取": "cache", "cache_read_tokens": "cache", "cached_tokens": "cache", "cachedtokens": "cache",
+	"tokentype": "tokentype", "token_type": "tokentype", "totaltokens": "totaltokens", "total_tokens": "totaltokens",
 	// Baidu counts cached input per kind of content; together they are the
 	// cached input.
 	"inputtextcachedtokens": "cache", "inputaudiocachedtokens": "cache", "inputimagecachedtokens": "cache",
 	"inputvideocachedtokens": "cache", "inputdocumentcachedtokens": "cache",
 	// What a call that is not billed by token produced.
-	"durationseconds": "seconds", "outputcount": "outputs",
+	"durationseconds": "seconds", "duration": "seconds", "seconds": "seconds", "video_seconds": "seconds",
+	"outputcount": "outputs", "images": "outputs", "image_count": "outputs",
 }
 
 // upstreamBillCostPrefixes, in order of preference: what the upstream charged
 // after discount, else the undiscounted price.
-var upstreamBillCostPrefixes = []string{"折后价", "discountedamount", "费用", "cost", "amount", "原价", "originalamount", "price"}
+var upstreamBillCostPrefixes = []string{"折后价", "discountedamount", "discountedprice", "actualprice", "payable", "费用", "total_cost", "cost_usd", "cost", "amount", "usd", "credits", "credit", "billed", "原价", "originalamount", "originalprice", "price"}
+
+var upstreamBillZonedTimeLayouts = []string{
+	time.RFC3339Nano, time.RFC3339, "2006-01-02 15:04:05Z", "2006-01-02 15:04:05-07:00",
+}
 
 var upstreamBillTimeLayouts = []string{
 	"2006-01-02 15:04:05", "2006-01-02T15:04:05", "2006/01/02 15:04:05", "2006/1/2 15:04:05",
@@ -196,6 +203,7 @@ func parseUpstreamBillRows(next func() ([]string, error)) ([]UpstreamBillEntry, 
 	// The header is the first row naming both a time and a model column.
 	// Several columns may fill one field (Baidu's cached input per kind).
 	var cols map[string][]int
+	var timeCol string
 	line := 0
 	aggregated := false
 	for cols == nil {
@@ -211,7 +219,8 @@ func parseUpstreamBillRows(next func() ([]string, error)) ([]UpstreamBillEntry, 
 		}
 		line++
 		found := map[string][]int{}
-		costRank := len(upstreamBillCostPrefixes)
+		costColumns := make([][]int, len(upstreamBillCostPrefixes))
+		var firstTimeCol string
 		for j, cell := range row {
 			name := strings.ToLower(strings.TrimSpace(cell))
 			aggregated = aggregated || name == "time_bucket"
@@ -219,15 +228,21 @@ func parseUpstreamBillRows(next func() ([]string, error)) ([]UpstreamBillEntry, 
 				if field == "cache" || len(found[field]) == 0 {
 					found[field] = append(found[field], j)
 				}
+				if field == "time" && firstTimeCol == "" {
+					firstTimeCol = name
+				}
 				continue
 			}
-			// An earlier column only loses to a preferred prefix.
-			if rank := upstreamBillCostRank(name); rank < costRank {
-				found["cost"], costRank = []int{j}, rank
+			if rank := upstreamBillCostRank(name); rank < len(costColumns) {
+				costColumns[rank] = append(costColumns[rank], j)
 			}
 		}
 		if len(found["time"]) > 0 && len(found["model"]) > 0 {
+			for _, columns := range costColumns {
+				found["cost"] = append(found["cost"], columns...)
+			}
 			cols = found
+			timeCol = firstTimeCol
 		}
 	}
 	cell := func(row []string, at int) string {
@@ -240,12 +255,22 @@ func parseUpstreamBillRows(next func() ([]string, error)) ([]UpstreamBillEntry, 
 		var sum float64
 		for _, at := range cols[field] {
 			s := strings.ReplaceAll(cell(row, at), ",", "")
+			if field == "cost" {
+				s = strings.TrimSpace(strings.TrimPrefix(s, "$"))
+			}
 			if s == "" || s == "-" {
 				continue
 			}
 			v, err := strconv.ParseFloat(s, 64)
 			if err != nil {
 				return 0, err
+			}
+			if math.IsNaN(v) || math.IsInf(v, 0) {
+				return 0, fmt.Errorf("non-finite value %q", s)
+			}
+			// Cost columns are alternatives, including an explicit zero charge.
+			if field == "cost" {
+				return v, nil
 			}
 			sum += v
 		}
@@ -265,13 +290,8 @@ func parseUpstreamBillRows(next func() ([]string, error)) ([]UpstreamBillEntry, 
 		if when == "" {
 			continue
 		}
-		var wall time.Time
-		for _, layout := range upstreamBillTimeLayouts {
-			if wall, err = time.ParseInLocation(layout, when, time.UTC); err == nil {
-				break
-			}
-		}
-		model := cell(row, cols["model"][0])
+		wall, span, err := parseUpstreamBillTime(when, timeCol)
+		model := normalizeUpstreamBillModel(cell(row, cols["model"][0]))
 		if err != nil {
 			// A totals row ("合计") names no model.
 			if model == "" {
@@ -279,17 +299,35 @@ func parseUpstreamBillRows(next func() ([]string, error)) ([]UpstreamBillEntry, 
 			}
 			return nil, fmt.Errorf("row %d: unrecognized time %q", line, when)
 		}
-		entry := UpstreamBillEntry{Wall: wall.Unix(), Model: model, Requests: 1}
-		fields := []struct {
-			name string
-			dst  *int64
-		}{{"prompt", &entry.PromptTokens}, {"completion", &entry.CompletionTokens}, {"cache", &entry.CacheReadTokens}}
-		for _, f := range fields {
-			v, err := number(row, f.name)
+		entry := UpstreamBillEntry{Wall: wall.Unix(), Span: span, Model: model, Requests: 1}
+		if len(cols["tokentype"]) > 0 && len(cols["totaltokens"]) > 0 {
+			entry.Requests = 0
+			tokens, err := number(row, "totaltokens")
 			if err != nil {
-				return nil, fmt.Errorf("row %d: %s: %w", line, f.name, err)
+				return nil, fmt.Errorf("row %d: totaltokens: %w", line, err)
 			}
-			*f.dst = int64(v)
+			tok := int64(math.Round(tokens))
+			tt := strings.ToUpper(cell(row, cols["tokentype"][0]))
+			switch {
+			case strings.Contains(tt, "CACHE") && (strings.Contains(tt, "READ") || strings.Contains(tt, "HIT") || strings.Contains(tt, "CACHED")):
+				entry.CacheReadTokens = tok
+			case strings.HasPrefix(tt, "INPUT"):
+				entry.PromptTokens = tok
+			case strings.HasPrefix(tt, "OUTPUT"):
+				entry.CompletionTokens = tok
+			}
+		} else {
+			fields := []struct {
+				name string
+				dst  *int64
+			}{{"prompt", &entry.PromptTokens}, {"completion", &entry.CompletionTokens}, {"cache", &entry.CacheReadTokens}}
+			for _, f := range fields {
+				v, err := number(row, f.name)
+				if err != nil {
+					return nil, fmt.Errorf("row %d: %s: %w", line, f.name, err)
+				}
+				*f.dst = int64(v)
+			}
 		}
 		if entry.Cost, err = number(row, "cost"); err != nil {
 			return nil, fmt.Errorf("row %d: cost: %w", line, err)
@@ -316,6 +354,48 @@ func upstreamBillCostRank(name string) int {
 		}
 	}
 	return len(upstreamBillCostPrefixes)
+}
+
+func parseUpstreamBillTime(when, timeCol string) (time.Time, int64, error) {
+	for _, layout := range upstreamBillZonedTimeLayouts {
+		if parsed, err := time.Parse(layout, when); err == nil {
+			return parsed.UTC(), 0, nil
+		}
+	}
+	// Compact VOD-style periods: hourly (YYYYMMDDHH), daily (YYYYMMDD), monthly (YYYYMM).
+	for _, period := range []struct {
+		layout string
+		span   func(time.Time) int64
+	}{
+		{"2006010215", func(time.Time) int64 { return 3600 }},
+		{"20060102", func(time.Time) int64 { return 86400 }},
+		{"200601", func(t time.Time) int64 { return int64(t.AddDate(0, 1, 0).Sub(t).Seconds()) }},
+	} {
+		if parsed, err := time.ParseInLocation(period.layout, when, time.UTC); err == nil {
+			return parsed, period.span(parsed), nil
+		}
+	}
+	if timeCol == "billingmonth" || timeCol == "billing_month" {
+		if parsed, err := time.ParseInLocation("2006-01", when, time.UTC); err == nil {
+			return parsed, int64(parsed.AddDate(0, 1, 0).Sub(parsed).Seconds()), nil
+		}
+	}
+	if timeCol == "billinghour" || timeCol == "billing_hour" {
+		for _, layout := range []string{"2006-01-02 15", "2006-01-02T15", "20060102 15"} {
+			if parsed, err := time.ParseInLocation(layout, when, time.UTC); err == nil {
+				return parsed, 3600, nil
+			}
+		}
+	}
+	for _, layout := range upstreamBillTimeLayouts {
+		if parsed, err := time.ParseInLocation(layout, when, time.UTC); err == nil {
+			if layout == "2006-01-02" && (timeCol == "billingday" || timeCol == "billing_day") {
+				return parsed, 86400, nil
+			}
+			return parsed, 0, nil
+		}
+	}
+	return time.Time{}, 0, fmt.Errorf("unrecognized time %q", when)
 }
 
 // UpstreamBillSide is one side of a comparison: ours (quota_data: standard
@@ -726,4 +806,29 @@ func abs(n int) int {
 		return -n
 	}
 	return n
+}
+
+func normalizeUpstreamBillModel(name string) string {
+	trimmed := strings.TrimSpace(name)
+	if trimmed == "" {
+		return ""
+	}
+	if strings.HasPrefix(trimmed, "/vendors/") {
+		parts := strings.Split(strings.TrimPrefix(trimmed, "/"), "/")
+		if len(parts) >= 4 && parts[0] == "vendors" && parts[1] == "mtree" && parts[3] == "v1" && parts[2] != "" {
+			trimmed = parts[2]
+		} else if len(parts) >= 4 && parts[0] == "vendors" && parts[2] == "v1" && parts[3] != "" {
+			trimmed = parts[3]
+		}
+	}
+	for _, prefix := range []string{"carrothub/", "mulerouter/", "mtree/"} {
+		if rest, ok := strings.CutPrefix(trimmed, prefix); ok && rest != "" {
+			trimmed = rest
+			break
+		}
+	}
+	if strings.EqualFold(trimmed, "flashvsr") {
+		return "flashvsr"
+	}
+	return trimmed
 }

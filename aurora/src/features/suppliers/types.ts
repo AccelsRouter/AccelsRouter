@@ -69,6 +69,8 @@ export interface SupplierModel {
   tpm: number | null
   enabled: boolean
   remark: string
+  /** How much of the model the supplier can still deliver; null when unknown. */
+  available_quantity: number | null
   /** The bound channel this row was pulled from; 0 when typed in. */
   channel_id: number
 }
@@ -116,6 +118,27 @@ export interface SupplierAttachment {
   size: number
   created_by: number
   created_time: number
+}
+
+/**
+ * One model row of the whole archive, as the list page export receives it: the
+ * row with the supplier and channel it belongs to already resolved.
+ */
+export interface SupplierModelExportItem {
+  supplier_code: string
+  supplier_name: string
+  model_name: string
+  variant: string
+  source: string
+  available_quantity: number | null
+  channel_id: number
+  channel_name: string
+  discount_pct: number | null
+  concurrency: number | null
+  rpm: number | null
+  tpm: number | null
+  enabled: boolean
+  remark: string
 }
 
 export interface SupplierListItem extends Supplier {

@@ -1,0 +1,141 @@
+package controller
+
+import (
+	"net/http"
+	"net/http/httptest"
+	"strconv"
+	"testing"
+
+	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/model"
+	"github.com/gin-gonic/gin"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	"gorm.io/gorm/schema"
+)
+
+func TestAdminGetResellerModelUpstreams(t *testing.T) {
+	previousDB, previousMain, previousLog := model.DB, common.MainDatabaseType(), common.LogDatabaseType()
+	previousPath, previousMaster := common.SQLitePath, common.IsMasterNode
+	common.SQLitePath, common.IsMasterNode = t.TempDir()+"/reseller_catalog.db", false
+	t.Setenv("SQL_DSN", "")
+	require.NoError(t, model.InitDB())
+	db := model.DB
+	db.Config.NamingStrategy = schema.NamingStrategy{TablePrefix: "rcat_" + common.GetUUID() + "_"}
+	require.NoError(t, db.AutoMigrate(
+		&model.Organization{},
+		&model.Channel{},
+		&model.Ability{},
+		&model.Supplier{},
+		&model.SupplierChannel{},
+		&model.SupplierModel{},
+		&model.ResellerRouting{},
+	))
+	t.Cleanup(func() {
+		sqlDB, err := db.DB()
+		require.NoError(t, err)
+		require.NoError(t, sqlDB.Close())
+		model.DB = previousDB
+		common.SetDatabaseTypes(previousMain, previousLog)
+		common.SQLitePath, common.IsMasterNode = previousPath, previousMaster
+	})
+
+	org := model.Organization{
+		Name:            "Reseller Alpha",
+		Type:            model.OrgTypeReseller,
+		Status:          model.OrgStatusActive,
+		AllowedModels:   `["seedance-2.0","gpt-5.2"]`,
+		WholesaleRatios: `{"seedance-2.0":0.85}`,
+		ModelLimits:     `{"seedance-2.0":{"daily_quota_limit":500000,"max_concurrency":10,"rpm_limit":60,"tpm_limit":100000}}`,
+	}
+	require.NoError(t, db.Create(&org).Error)
+
+	chCheap := model.Channel{Name: "Ark Direct", Type: 1, Status: common.ChannelStatusEnabled, Models: "seedance-2.0,gpt-5.2"}
+	chPricier := model.Channel{Name: "Relay B", Type: 1, Status: common.ChannelStatusEnabled, Models: "seedance-2.0"}
+	chDisabled := model.Channel{Name: "Disabled C", Type: 1, Status: common.ChannelStatusManuallyDisabled, Models: "seedance-2.0"}
+	require.NoError(t, db.Create(&chCheap).Error)
+	require.NoError(t, db.Create(&chPricier).Error)
+	require.NoError(t, db.Create(&chDisabled).Error)
+
+	supA := model.Supplier{Code: "SUP-A", LegalName: "Supplier A LLC", ShortName: "SupA", Status: model.SupplierStatusActive, Grade: "A", PromptRetention: "zero", DataRegion: "SG"}
+	supB := model.Supplier{Code: "SUP-B", LegalName: "Supplier B LLC", ShortName: "SupB", Status: model.SupplierStatusActive, Grade: "B"}
+	require.NoError(t, db.Create(&supA).Error)
+	require.NoError(t, db.Create(&supB).Error)
+
+	require.NoError(t, db.Create(&model.SupplierChannel{SupplierId: supA.Id, ChannelId: chCheap.Id}).Error)
+	require.NoError(t, db.Create(&model.SupplierChannel{SupplierId: supB.Id, ChannelId: chPricier.Id}).Error)
+
+	d72 := 72.0
+	d88 := 88.0
+	conc := 100
+	// Exact channel row beats ChannelId=0 fallback.
+	require.NoError(t, db.Create(&model.SupplierModel{
+		SupplierId: supA.Id, ChannelId: 0, ModelName: "seedance-2.0", DiscountPct: &d88, Source: "fallback", Enabled: true,
+	}).Error)
+	require.NoError(t, db.Create(&model.SupplierModel{
+		SupplierId: supA.Id, ChannelId: chCheap.Id, ModelName: "seedance-2.0", DiscountPct: &d72, Source: "official", Variant: "std", Concurrency: &conc, Enabled: true,
+	}).Error)
+	require.NoError(t, db.Create(&model.SupplierModel{
+		SupplierId: supB.Id, ChannelId: chPricier.Id, ModelName: "seedance-2.0", DiscountPct: &d88, Source: "relay", Enabled: true,
+	}).Error)
+
+	require.NoError(t, model.SaveResellerRouting(&model.ResellerRouting{
+		ResellerOrgId: org.Id,
+		ChannelIdList: []int{chPricier.Id},
+		RuleList:      []model.ResellerRoutingRule{{Model: "seedance-2.0", ChannelId: chPricier.Id, Priority: 10, Weight: 5}},
+	}))
+
+	gin.SetMode(gin.TestMode)
+	r := gin.New()
+	r.GET("/api/admin/organizations/:id/model-upstreams", AdminGetResellerModelUpstreams)
+
+	req := httptest.NewRequest(http.MethodGet, "/api/admin/organizations/"+strconv.Itoa(org.Id)+"/model-upstreams", nil)
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, req)
+	require.Equal(t, http.StatusOK, w.Code)
+
+	var resp struct {
+		Success bool                               `json:"success"`
+		Data    model.ResellerModelCatalogResponse `json:"data"`
+	}
+	require.NoError(t, common.Unmarshal(w.Body.Bytes(), &resp))
+	require.True(t, resp.Success)
+	assert.Equal(t, []int{chPricier.Id}, resp.Data.BoundChannels)
+	require.Len(t, resp.Data.Models, 2)
+
+	var seedance *model.ResellerModelCatalogItem
+	for i := range resp.Data.Models {
+		if resp.Data.Models[i].ModelName == "seedance-2.0" {
+			seedance = &resp.Data.Models[i]
+			break
+		}
+	}
+	require.NotNil(t, seedance)
+	assert.True(t, seedance.Allowed)
+	assert.Equal(t, "字节跳动", seedance.Vendor)
+	require.NotNil(t, seedance.WholesaleRatio)
+	assert.InDelta(t, 0.85, *seedance.WholesaleRatio, 0.0001)
+	require.NotNil(t, seedance.MinDiscountPct)
+	assert.InDelta(t, 72.0, *seedance.MinDiscountPct, 0.0001)
+	require.NotNil(t, seedance.ModelLimit)
+	assert.Equal(t, int64(500000), seedance.ModelLimit.DailyQuotaLimit)
+	assert.Equal(t, 10, seedance.ModelLimit.MaxConcurrency)
+	assert.Equal(t, 60, seedance.ModelLimit.RpmLimit)
+	assert.Equal(t, int64(100000), seedance.ModelLimit.TpmLimit)
+
+	// Disabled channel is excluded; cheapest discount comes first.
+	require.Len(t, seedance.Upstreams, 2)
+	assert.Equal(t, chCheap.Id, seedance.Upstreams[0].ChannelId)
+	assert.Equal(t, "SupA", seedance.Upstreams[0].SupplierName)
+	assert.Equal(t, "official", seedance.Upstreams[0].Source)
+	assert.Equal(t, "zero", seedance.Upstreams[0].PromptRetention)
+	assert.Equal(t, "SG", seedance.Upstreams[0].DataRegion)
+	require.NotNil(t, seedance.Upstreams[0].DiscountPct)
+	assert.InDelta(t, 72.0, *seedance.Upstreams[0].DiscountPct, 0.0001)
+	assert.False(t, seedance.Upstreams[0].Bound)
+
+	assert.Equal(t, chPricier.Id, seedance.Upstreams[1].ChannelId)
+	assert.True(t, seedance.Upstreams[1].Bound)
+	require.NotNil(t, seedance.Upstreams[1].Priority)
+	assert.Equal(t, int64(10), *seedance.Upstreams[1].Priority)
+}

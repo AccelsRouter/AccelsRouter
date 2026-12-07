@@ -58,6 +58,7 @@ const model: SupplierModel = {
   tpm: null,
   enabled: true,
   remark: '',
+  available_quantity: null,
   channel_id: 0,
 }
 

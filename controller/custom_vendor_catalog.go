@@ -36,7 +36,7 @@ const (
 
 // customVendorSourcePriority decides which source wins when several price a model.
 var customVendorSourcePriority = []string{
-	customVendorManualSource, "alibaba", "z.ai", "deepseek", "kimi", "anthropic", "xai", "google", "openai", "byteplus", "volcengine", "tencent",
+	customVendorManualSource, "alibaba", "z.ai", "deepseek", "kimi", "anthropic", "xai", "google", "openai", "minimax", "byteplus", "volcengine", "tencent", "mulerouter", "miorouter",
 }
 
 type customVendorSourceResult struct {
@@ -49,11 +49,15 @@ type customVendorSourceResult struct {
 // fetchCustomVendorSources reads every source; one that fails is reported, not fatal.
 func fetchCustomVendorSources(ctx context.Context) []customVendorSourceResult {
 	client := &http.Client{Timeout: 30 * time.Second}
-	results := make([]customVendorSourceResult, 0, len(customVendorPageSources)+1)
+	results := make([]customVendorSourceResult, 0, len(customVendorPageSources)+3)
 	for _, source := range customVendorPageSources {
 		results = append(results, customVendorSourceResult{Name: source.Name})
 	}
-	results = append(results, customVendorSourceResult{Name: "alibaba"})
+	results = append(results,
+		customVendorSourceResult{Name: "alibaba"},
+		customVendorSourceResult{Name: "mulerouter"},
+		customVendorSourceResult{Name: "miorouter"},
+	)
 
 	var wg sync.WaitGroup
 	for i := range results {
@@ -64,6 +68,10 @@ func fetchCustomVendorSources(ctx context.Context) []customVendorSourceResult {
 			switch result.Name {
 			case "alibaba":
 				result.Prices, result.Note, result.Err = fetchCustomAlibabaVendorPrices(ctx, client)
+			case "mulerouter":
+				result.Prices, result.Err = fetchCustomMuleRouterVendorPrices(ctx, client)
+			case "miorouter":
+				result.Prices = fetchCustomMioRouterVendorPrices()
 			case "openai":
 				result.Prices, result.Err = fetchCustomOpenAIVendorPrices(ctx, client, customOpenRouterModelsURL)
 			default:
@@ -476,30 +484,14 @@ func notifyCustomVendorChanges(ctx context.Context, summary *customVendorChangeS
 	}
 }
 
-// StartCustomVendorPriceRefresh refreshes the catalog and records what the
-// channels charge, daily on the master node.
+// StartCustomVendorPriceRefresh runs the configurable periodic upstream sync
+// loop (vendor pages/APIs, channel pricing, channel models, and supplier
+// archive sync) on the master node.
 func StartCustomVendorPriceRefresh() {
 	if !common.IsMasterNode {
 		return
 	}
-	time.Sleep(time.Minute)
-	for {
-		func() {
-			defer customRecoverJob("vendor price refresh")
-			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
-			defer cancel()
-			if err := RefreshCustomVendorPrices(ctx, false); err != nil {
-				common.SysLog(common.LogText("vendor price refresh failed: %s", err.Error()))
-			}
-			// After the catalog: a channel pointed at a vendor's own API is recorded at its list price.
-			if changed, err := recordCustomChannelPrices(ctx); err != nil {
-				common.SysLog(common.LogText("channel price record failed: %s", err.Error()))
-			} else if changed > 0 {
-				common.SysLog(common.LogText("channel price record: %d prices changed", changed))
-			}
-		}()
-		time.Sleep(customVendorRefreshEvery)
-	}
+	runCustomUpstreamSyncLoop()
 }
 
 // customRecoverJob is deferred in the fork's background goroutines. gin's
@@ -775,4 +767,7 @@ func RegisterCustomVendorPriceRoutes(group *gin.RouterGroup) {
 	group.POST("/vendor_price_changes/:id/accept", AcceptCustomVendorPriceChange)
 	group.POST("/vendor_price_changes/:id/reject", RejectCustomVendorPriceChange)
 	group.GET("/channel_prices", ListCustomChannelPrices)
+	group.GET("/upstream_schedule", GetCustomUpstreamSchedule)
+	group.PUT("/upstream_schedule", PutCustomUpstreamSchedule)
+	group.POST("/upstream_schedule/run", RunCustomUpstreamScheduleNow)
 }

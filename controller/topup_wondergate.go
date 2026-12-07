@@ -250,9 +250,24 @@ func WonderGateWebhook(c *gin.Context) {
 
 	// Only Sale-type success credits a top-up. Refund/chargeback notifications
 	// are acknowledged but handled out-of-band.
-	if transactionId != "" && code == service.WonderGateCodeTransactionSuccess {
+	if transactionId != "" && txnType == "Sale" && code == service.WonderGateCodeTransactionSuccess {
 		LockOrder(transactionId)
 		defer UnlockOrder(transactionId)
+		topUp := model.GetTopUpByTradeNo(transactionId)
+		if topUp == nil || topUp.PaymentProvider != model.PaymentProviderWonderGate {
+			logger.LogWarn(c.Request.Context(), fmt.Sprintf("WonderGate sale does not match a local order trade_no=%s", transactionId))
+			c.AbortWithStatus(http.StatusBadRequest)
+			return
+		}
+		if err := service.VerifyWonderGatePaymentAmount(
+			service.WonderGateNotificationString(fields, "transactionAmount"),
+			service.WonderGateNotificationString(fields, "transactionCurrency"),
+			topUp.Money,
+		); err != nil {
+			logger.LogWarn(c.Request.Context(), fmt.Sprintf("WonderGate sale confirmation rejected trade_no=%s error=%q", transactionId, err.Error()))
+			c.AbortWithStatus(http.StatusBadRequest)
+			return
+		}
 		if err := model.RechargeWonderGate(transactionId, c.ClientIP()); err != nil {
 			logger.LogError(c.Request.Context(), fmt.Sprintf("WonderGate 充值处理失败 trade_no=%s error=%q", transactionId, err.Error()))
 			// Return 200 anyway is wrong here — let the gateway retry.
@@ -316,7 +331,7 @@ func reconcileWonderGateOrders() {
 
 	ctx := context.Background()
 	for _, topUp := range pending {
-		code, qErr := service.QueryWonderGateOrderCode(ctx, topUp.TradeNo, topUp.CreateTime)
+		code, qErr := service.QueryWonderGateOrderCode(ctx, topUp.TradeNo, topUp.CreateTime, topUp.Money)
 		if qErr != nil {
 			// Not yet queryable (user may never have reached the payment
 			// page) or a transient gateway error; try again next tick.

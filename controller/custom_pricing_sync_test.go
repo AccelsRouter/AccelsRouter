@@ -108,16 +108,76 @@ func TestConvertCustomBytePlusPricesToBillingExpr(t *testing.T) {
 			{MaxPromptTokens: 0, ChargeItems: []customBytePlusChargeItem{token("InferencePrompt", 1), token("InferenceCompletion", 2)}},
 			{MaxPromptTokens: 0, ChargeItems: []customBytePlusChargeItem{token("InferencePrompt", 1), token("InferenceCompletion", 2)}},
 		}},
+		{FoundationModelName: "single-tier", MultiChargeItems: []customBytePlusPriceTier{
+			{MaxPromptTokens: 128000, ChargeItems: []customBytePlusChargeItem{token("InferencePrompt", 0.001), token("InferenceCompletion", 0.002)}},
+		}},
+		{FoundationModelName: "bounded-tiers", MultiChargeItems: []customBytePlusPriceTier{
+			{MaxPromptTokens: 256000, ChargeItems: []customBytePlusChargeItem{token("InferencePrompt", 0.001), token("InferenceCompletion", 0.003)}},
+			{MaxPromptTokens: 128000, ChargeItems: []customBytePlusChargeItem{token("InferencePrompt", 0.0005), token("InferenceCompletion", 0.002)}},
+		}},
 	}
 
-	got := convertCustomBytePlusPricesToBillingExpr(models)
+	got := convertCustomBytePlusPricesToBillingExpr(models, nil)
 	require.NotNil(t, got)
 	assert.Equal(t, map[string]string{
-		"flat":   `tier("base", p * 0.5 + c * 2.5 + cr * 0.1)`,
-		"tiered": `len <= 131072 ? tier("le131072", p * 0.25 + c * 2 + ai * 3.75) : tier("top", p * 0.5 + c * 4)`,
-		"image":  `tier("image", fixed(0.04)) * image_count`,
+		"flat":          `tier("base", p * 0.5 + c * 2.5 + cr * 0.1)`,
+		"tiered":        `len <= 131072 ? tier("le131072", p * 0.25 + c * 2 + ai * 3.75) : tier("top", p * 0.5 + c * 4)`,
+		"image":         `tier("image", fixed(0.04)) * image_count`,
+		"single-tier":   `tier("base", p * 1 + c * 2)`,
+		"bounded-tiers": `len <= 128000 ? tier("le128000", p * 0.5 + c * 2) : tier("top", p * 1 + c * 3)`,
 	}, got["billing_expr"])
-	assert.Nil(t, convertCustomBytePlusPricesToBillingExpr(models[4:]))
+	assert.Nil(t, convertCustomBytePlusPricesToBillingExpr(models[3:7], nil))
+
+	listPrices, err := parseCustomBytePlusVendorPricing(customVendorFixture(t, "byteplus.md"))
+	require.NoError(t, err)
+	listPrices["flat"] = customVendorTestPrice(99, 99)
+	seedream := customBytePlusModelPrice{FoundationModelName: "dola-seedream-5-0-pro-260628",
+		ChargeItems: []customBytePlusChargeItem{piece("T2ICompletion", 0.09)}}
+	got = convertCustomBytePlusPricesToBillingExpr(append(models, seedream), listPrices)
+	exprs := got[billing_setting.BillingExprField].(map[string]string)
+	assert.Equal(t, `tier("base", p * 0.5 + c * 2.5 + cr * 0.1)`, exprs["flat"])
+	assert.Contains(t, exprs["dreamina-seedance-2-0-fast-260128"], `u("video_input")`)
+	assert.Contains(t, exprs["dola-seedream-5-0-pro-260628"], `u("layer_decomposition")`)
+	assert.Contains(t, exprs["skylark-embedding-vision"], "img * 0.325")
+}
+
+func TestFetchCustomBytePlusPricesFollowsReportedTotal(t *testing.T) {
+	for _, truncated := range []bool{false, true} {
+		t.Run(map[bool]string{false: "short intermediate page", true: "premature empty page"}[truncated], func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				var body struct{ PageNumber int }
+				if !assert.NoError(t, common.DecodeJson(r.Body, &body)) {
+					w.WriteHeader(http.StatusBadRequest)
+					return
+				}
+				var page customBytePlusPricingPage
+				page.Result.TotalCount = 2
+				switch body.PageNumber {
+				case 1:
+					page.Result.Items = []customBytePlusModelPrice{{FoundationModelName: "first"}}
+				case 2:
+					if !truncated {
+						page.Result.Items = []customBytePlusModelPrice{{FoundationModelName: "second"}}
+					}
+				default:
+					t.Error("unexpected additional page")
+				}
+				data, err := common.Marshal(page)
+				assert.NoError(t, err)
+				_, _ = w.Write(data)
+			}))
+			t.Cleanup(server.Close)
+			prices, err := fetchCustomBytePlusModelPrices(t.Context(), server.Client(), server.URL, "access", "secret")
+			if truncated {
+				require.ErrorContains(t, err, "stopped at 1 of 2 entries")
+				assert.Nil(t, prices)
+				return
+			}
+			require.NoError(t, err)
+			require.Len(t, prices, 2)
+			assert.Equal(t, "second", prices[1].FoundationModelName)
+		})
+	}
 }
 
 func TestCustomBytePlusRequestSigning(t *testing.T) {
@@ -253,8 +313,36 @@ func TestParseCustomByteDancePricing(t *testing.T) {
 	expr, ok := customVendorSyncExpr("seed-2-0-lite-260428", byteplus["seed-2-0-lite-260428"])
 	require.True(t, ok)
 	assert.Equal(t, `len <= 128000 ? tier("base", p * 0.25 + c * 2 + cr * 0.05 + ai * 3.75) : tier("tier_2", p * 0.5 + c * 4 + cr * 0.1 + ai * 7.5)`, expr)
-	assert.NotContains(t, byteplus, "deepseek-v4-pro-ga-260813")
-	assert.NotContains(t, byteplus, "glm-5-2-260617")
+	assert.Equal(t, customVendorPrice{Provider: customVendorBytePlusProvider, Input: 1.32, Output: value(3.96), CacheRead: value(0.044)}, byteplus["deepseek-v4-pro-ga-260813"])
+	assert.Equal(t, customVendorPrice{Provider: customVendorBytePlusProvider, Input: 1.4, Output: value(4.4), CacheRead: value(0.26)}, byteplus["glm-5-2-260617"])
+	assert.Equal(t, customVendorPrice{Provider: customVendorBytePlusProvider, Input: 0.15, Output: value(0.5), CacheRead: value(0.03)}, byteplus["glm-5-3-flash-260828"])
+	economyExpr, ok := customVendorSyncExpr("deepseek-v4-1-flash-economy-261017", byteplus["deepseek-v4-1-flash-economy-261017"])
+	require.True(t, ok)
+	assert.Equal(t, customVendorDeepSeekPeak+` ? tier("peak", p * 0.24 + cr * 0.005 + c * 0.96) : tier("off_peak", p * 0.12 + cr * 0.002 + c * 0.48)`, economyExpr)
+
+	changedWindow := strings.ReplaceAll(string(customVendorFixture(t, "byteplus.md")), "09:00\\-12:00", "10:00\\-12:00")
+	peakOnly, err := parseCustomBytePlusVendorPricing([]byte(changedWindow))
+	require.NoError(t, err)
+	assert.Nil(t, peakOnly["deepseek-v4-1-flash-economy-261017"].Tiers)
+	assert.Equal(t, 0.24, peakOnly["deepseek-v4-1-flash-economy-261017"].Input)
+
+	missingOffPeakOutput := strings.Replace(string(customVendorFixture(t, "byteplus.md")), "|$0.12 |$0.002 |$0.0083 |$0.48 |", "|$0.12 |$0.002 |$0.0083 |- |", 1)
+	droppedMissingOutput, err := parseCustomBytePlusVendorPricing([]byte(missingOffPeakOutput))
+	require.NoError(t, err)
+	assert.NotContains(t, droppedMissingOutput, "deepseek-v4-1-flash-economy-261017")
+	const hitem, hyper = "hitem3d-2-0-251223", "hyper3d-gen2-260112"
+	assert.Equal(t, []customVendorTier{
+		{When: map[string]string{"generation_mode": "high-precision_textured_model"}, Usage: map[string]float64{customArk3DOutput: 1.8}},
+		{When: map[string]string{"generation_mode": "high-precision_white_model"}, Usage: map[string]float64{customArk3DOutput: 1.2}},
+		{When: map[string]string{"generation_mode": "standard_textured_model"}, Usage: map[string]float64{customArk3DOutput: 1.4}},
+		{When: map[string]string{"generation_mode": "standard_white_model"}, Usage: map[string]float64{customArk3DOutput: 0.8}},
+	}, byteplus[hitem].Tiers)
+	assert.Equal(t, []customVendorTier{{Usage: map[string]float64{customArk3DOutput: 0.399}}}, byteplus[hyper].Tiers)
+	synced := convertCustomBytePlusPricesToBillingExpr(nil, byteplus)
+	for _, name := range []string{hitem, hyper} {
+		assert.NotContains(t, synced["billing_expr"], name)
+		assert.Contains(t, synced[customPricingSkippedField], name)
+	}
 	// Video, image and embedding models: the price sync offers each as the
 	// expression the task plugin serving that name can charge.
 	syncExpr := func(prices map[string]customVendorPrice, listed, served string) string {
@@ -579,6 +667,95 @@ func TestCustomAlibabaVendorPrices(t *testing.T) {
 	assert.Equal(t, 1.6, prices["qwen-max"].Input)
 	assert.NotContains(t, prices, "deepseek-v4-pro", "third-party models are not Alibaba's own price")
 	assert.NotContains(t, prices, "qwen-peaky", "time-band pricing is not guessed")
+
+	multimodal := []customAlibabaModel{
+		{Model: "qwen3.5-omni-flash", Provider: "qwen", Prices: []customAlibabaPriceTier{{RangeName: "Default", Prices: []customAlibabaPriceItem{
+			{Type: "input_token", Price: "0.15", PriceUnit: "per million tokens"},
+			{Type: "output_token", Price: "0.47", PriceUnit: "per million tokens"},
+			{Type: "input_audio_token", Price: "0.5", PriceUnit: "per million tokens"},
+			{Type: "output_audio_token", Price: "1.5", PriceUnit: "per million tokens"},
+			{Type: "input_image_token", Price: "0.2", PriceUnit: "per million tokens"},
+		}}}},
+		{Model: "qwen3-asr-flash-realtime", Provider: "qwen", Prices: []customAlibabaPriceTier{{RangeName: "Default", Prices: []customAlibabaPriceItem{
+			{Type: "input_audio_token", Price: "0.0003", PriceUnit: "per 1k tokens"},
+			{Type: "output_token", Price: "0.0006", PriceUnit: "per 1k tokens"},
+		}}}},
+		{Model: "qwen3-tts-flash", Provider: "qwen", Prices: []customAlibabaPriceTier{{RangeName: "Default", Prices: []customAlibabaPriceItem{
+			{Type: "tts_character", Price: "0.1", PriceUnit: "per 10k characters"},
+		}}}},
+	}
+	synced := convertCustomAlibabaModelsToBillingExpr(multimodal)
+	exprs := synced[billing_setting.BillingExprField].(map[string]string)
+	assert.Equal(t, `tier("base", p * 0.15 + c * 0.47 + ai * 0.5 + ao * 1.5 + img * 0.2)`, exprs["qwen3.5-omni-flash"])
+	assert.Equal(t, `tier("base", p * 0 + c * 0.6 + ai * 0.3)`, exprs["qwen3-asr-flash-realtime"])
+	assert.Equal(t, `tier("base", p * 10)`, exprs["qwen3-tts-flash"])
+
+	vendorMulti := customAlibabaVendorPrices(multimodal[:2])
+	omniExpr, ok := customVendorSyncExpr("qwen3.5-omni-flash", vendorMulti["qwen3.5-omni-flash"])
+	require.True(t, ok)
+	assert.Equal(t, `tier("base", p * 0.15 + c * 0.47 + ai * 0.5 + ao * 1.5 + img * 0.2)`, omniExpr)
+	asrExpr, ok := customVendorSyncExpr("qwen3-asr-flash-realtime", vendorMulti["qwen3-asr-flash-realtime"])
+	require.True(t, ok)
+	assert.Equal(t, `tier("base", p * 0 + c * 0.6 + ai * 0.3)`, asrExpr)
+
+	// Scaling avoids IEEE-754 float tails, mixed char+token is rejected, and
+	// vendor tiers reject duplicate modality items or unknown types while
+	// falling back to input_token_cache_read.
+	precisionAndSafety := []customAlibabaModel{
+		{Model: "qwen3-tts-precision", Provider: "qwen", Prices: []customAlibabaPriceTier{{RangeName: "Default", Prices: []customAlibabaPriceItem{
+			{Type: "tts_character", Price: "0.07", PriceUnit: "per 10k characters"},
+		}}}},
+		{Model: "qwen3-1k-precision", Provider: "qwen", Prices: []customAlibabaPriceTier{{RangeName: "Default", Prices: []customAlibabaPriceItem{
+			{Type: "input_token", Price: "0.00029", PriceUnit: "per 1k tokens"},
+			{Type: "output_token", Price: "0.00058", PriceUnit: "per 1k tokens"},
+			{Type: "input_token_cache_read", Price: "0.00005", PriceUnit: "per 1k tokens"},
+		}}}},
+		{Model: "qwen3-mixed-char", Provider: "qwen", Prices: []customAlibabaPriceTier{{RangeName: "Default", Prices: []customAlibabaPriceItem{
+			{Type: "tts_character", Price: "0.07", PriceUnit: "per 10k characters"},
+			{Type: "output_audio_token", Price: "1.5", PriceUnit: "per million tokens"},
+		}}}},
+		{Model: "qwen3-dup-image", Provider: "qwen", Prices: []customAlibabaPriceTier{{RangeName: "Default", Prices: []customAlibabaPriceItem{
+			{Type: "input_token", Price: "0.1", PriceUnit: "per million tokens"},
+			{Type: "output_token", Price: "0.2", PriceUnit: "per million tokens"},
+			{Type: "input_image_token", Price: "0.3", PriceUnit: "per million tokens"},
+			{Type: "input_video_token", Price: "0.4", PriceUnit: "per million tokens"},
+		}}}},
+		{Model: "qwen3-unknown-item", Provider: "qwen", Prices: []customAlibabaPriceTier{{RangeName: "Default", Prices: []customAlibabaPriceItem{
+			{Type: "input_token", Price: "0.1", PriceUnit: "per million tokens"},
+			{Type: "output_token", Price: "0.2", PriceUnit: "per million tokens"},
+			{Type: "mystery_item", Price: "0.5", PriceUnit: "per million tokens"},
+		}}}},
+	}
+	safetySynced := convertCustomAlibabaModelsToBillingExpr(precisionAndSafety)
+	safetyExprs := safetySynced[billing_setting.BillingExprField].(map[string]string)
+	assert.Equal(t, `tier("base", p * 7)`, safetyExprs["qwen3-tts-precision"])
+	assert.Equal(t, `tier("base", p * 0.29 + c * 0.58 + cr * 0.05)`, safetyExprs["qwen3-1k-precision"])
+	assert.NotContains(t, safetyExprs, "qwen3-mixed-char")
+	assert.NotContains(t, safetyExprs, "qwen3-dup-image")
+
+	safetyVendor := customAlibabaVendorPrices(precisionAndSafety)
+	k1Expr, ok := customVendorSyncExpr("qwen3-1k-precision", safetyVendor["qwen3-1k-precision"])
+	require.True(t, ok)
+	assert.Equal(t, `tier("base", p * 0.29 + c * 0.58 + cr * 0.05)`, k1Expr)
+	assert.NotContains(t, safetyVendor, "qwen3-dup-image")
+	assert.NotContains(t, safetyVendor, "qwen3-unknown-item")
+
+	ttsVendor := customAlibabaVendorPrices([]customAlibabaModel{
+		{Model: "qwen3-tts-precision", Provider: "qwen", Prices: []customAlibabaPriceTier{{RangeName: "Default", Prices: []customAlibabaPriceItem{
+			{Type: "tts_character", Price: "0.07", PriceUnit: "per 10k characters"},
+		}}}},
+		{Model: "fun-asr", Provider: "qwen", Prices: []customAlibabaPriceTier{{RangeName: "Default", Prices: []customAlibabaPriceItem{
+			{Type: "audio_second", Price: "0.0005", PriceUnit: "per second"},
+		}}}},
+	})
+	ttsExpr, ok := customVendorSyncExpr("qwen3-tts-precision", ttsVendor["qwen3-tts-precision"])
+	require.True(t, ok)
+	assert.Equal(t, `tier("base", p * 7 + c * 0)`, ttsExpr)
+	assert.Equal(t, 0.0005, ttsVendor["fun-asr"].Input)
+	assert.Equal(t, []customVendorTier{{Usage: map[string]float64{"seconds": 0.0005}}}, ttsVendor["fun-asr"].Tiers)
+
+	note := customAlibabaVendorNote(precisionAndSafety, safetyVendor)
+	assert.Contains(t, note, "qwen3-unknown-item (unsupported item mystery_item (per million tokens))")
 }
 
 func TestCustomAlibabaVendorNoteExplainsSkippedModels(t *testing.T) {
@@ -590,7 +767,103 @@ func TestCustomAlibabaVendorNoteExplainsSkippedModels(t *testing.T) {
 	prices := map[string]customVendorPrice{"qwen-max": {}}
 	note := customAlibabaVendorNote(models, prices)
 	assert.Contains(t, note, "lists 3 models; 1 are third-party")
-	assert.Contains(t, note, "1 Qwen models skipped for unreadable prices (e.g. qwen-peaky)")
+	assert.Contains(t, note, "1 Qwen models skipped for unreadable prices (e.g. qwen-peaky (no prices))")
+}
+
+func TestParseCustomVolcengineMultiRowVideoTable(t *testing.T) {
+	common.OptionMapRWMutex.Lock()
+	if common.OptionMap == nil {
+		common.OptionMap = make(map[string]string)
+	}
+	prevRate, hadRate := common.OptionMap[customVendorCNYPerUSDOption]
+	common.OptionMap[customVendorCNYPerUSDOption] = "6.67"
+	common.OptionMapRWMutex.Unlock()
+	t.Cleanup(func() {
+		common.OptionMapRWMutex.Lock()
+		defer common.OptionMapRWMutex.Unlock()
+		if hadRate {
+			common.OptionMap[customVendorCNYPerUSDOption] = prevRate
+		} else {
+			delete(common.OptionMap, customVendorCNYPerUSDOption)
+		}
+	})
+
+	page := `
+|模型 |输出视频分辨率 |<br>在线推理单价（元/M token）<br> ||
+|---|---|---|---|
+|||<br>输入不含视频<br> |<br>输入包含视频<br> |
+|Doubao\-Seedance\-2.5 |480p、720p |<br>70.00<br> |<br>42.00<br> |
+||1080p |<br>77.00<br> |<br>46.00<br> |
+|Doubao\-Seedance\-2.0 |480p、720p |<br>46.00<br> |<br>28.00<br> |
+||1080p |<br>51.00<br> |<br>31.00<br> |
+||4K |<br>26.00<br> |<br>16.00<br> |
+|Doubao\-Seedance\-2.0\-fast |480p、720p |<br>37.00<br> |<br>22.00<br> |
+|Doubao\-Seedance\-2.0\-mini |480p、720p |<br>23.00<br> |<br>14.00<br> |
+`
+	prices, err := parseCustomVolcenginePricing([]byte(page))
+	require.NoError(t, err)
+	require.Contains(t, prices, "doubao-seedance-2-0")
+	assert.Len(t, prices["doubao-seedance-2-0"].Tiers, 8)
+	assert.Len(t, prices["doubao-seedance-2-5"].Tiers, 6)
+	assert.Len(t, prices["doubao-seedance-2-0-fast"].Tiers, 4)
+	assert.Len(t, prices["doubao-seedance-2-0-mini"].Tiers, 4)
+
+	expr, ok := customVendorSyncExpr("doubao-seedance-2-0-260128", prices["doubao-seedance-2-0"])
+	require.True(t, ok)
+	assert.Contains(t, expr, `tier("4k·video", u("tokens") * 2.398801 / 1000000)`)
+	assert.Contains(t, expr, `7.646177`)
+}
+
+func TestParseCustomMiniMaxPricing(t *testing.T) {
+	prices, err := parseCustomMiniMaxPricing(customVendorFixture(t, "minimax.md"))
+	require.NoError(t, err)
+
+	m4, ok := prices["minimax-m4"]
+	require.True(t, ok)
+	assert.Equal(t, customMiniMaxProvider, m4.Provider)
+	assert.Equal(t, 0.80, m4.Input)
+	require.NotNil(t, m4.Output)
+	assert.Equal(t, 3.10, *m4.Output)
+	require.NotNil(t, m4.CacheRead)
+	assert.Equal(t, 0.05, *m4.CacheRead)
+
+	flash, ok := prices["minimax-m3.1-flash"]
+	require.True(t, ok)
+	assert.Equal(t, 0.15, flash.Input)
+	require.NotNil(t, flash.Output)
+	assert.Equal(t, 0.60, *flash.Output)
+
+	// MiniMax-M3 uses Standard 50%-off tiers (0.30/1.20 <= 512k, 0.60/2.40 > 512k),
+	// ignoring the Priority* 1.5x tab.
+	m3, ok := prices["minimax-m3"]
+	require.True(t, ok)
+	require.Len(t, m3.Tiers, 2)
+	assert.Equal(t, 512000.0, m3.Tiers[0].Upper)
+	assert.Equal(t, 0.30, m3.Tiers[0].Input)
+	assert.Equal(t, 0.0, m3.Tiers[1].Upper)
+	assert.Equal(t, 0.60, m3.Tiers[1].Input)
+
+	h3Img, ok := prices["minimax-h3-image"]
+	require.True(t, ok)
+	assert.Equal(t, 2.30, h3Img.Input)
+	require.NotNil(t, h3Img.Output)
+	assert.Equal(t, 3.80, *h3Img.Output)
+	require.Len(t, h3Img.Tiers, 1)
+	require.NotNil(t, h3Img.Tiers[0].ImageInput)
+	assert.Equal(t, 1.50, *h3Img.Tiers[0].ImageInput)
+
+	assert.Equal(t, 0.0035, prices["image-01"].Input)
+	assert.Equal(t, 0.0035, prices["image-01-live"].Input)
+	assert.Equal(t, 100.0, prices["speech-2.8-hd"].Input)
+	assert.Equal(t, 60.0, prices["speech-2.8-turbo"].Input)
+
+	expr, ok := customVendorSyncExpr("minimax-m4", m4)
+	require.True(t, ok)
+	assert.Equal(t, `tier("base", p * 0.8 + c * 3.1 + cr * 0.05)`, expr)
+
+	m3Expr, ok := customVendorSyncExpr("minimax-m3", m3)
+	require.True(t, ok)
+	assert.Equal(t, `len <= 512000 ? tier("base", p * 0.3 + c * 1.2 + cr * 0.06) : tier("tier_2", p * 0.6 + c * 2.4 + cr * 0.12)`, m3Expr)
 }
 
 // An upstream's usage expression for a model no local task plugin serves is

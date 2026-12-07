@@ -27,6 +27,7 @@ const (
 	customBytePlusPricingRegion   = "ap-southeast-1"
 	customBytePlusPricingService  = "ark"
 	customBytePlusPricingQuery    = "Action=ListModelChargeItems&Version=2024-01-01"
+	customBytePlusPricingPageURL  = "https://docs.byteplus.com/docs/en/modelark/model-pricing.md"
 	customBytePlusPricingPageSize = 50
 	customBytePlusPricingMaxPages = 20
 	customBytePlusAccessKeyOption = "BytePlusPricingAccessKeyID"
@@ -108,6 +109,7 @@ func signBytePlusOpenAPIRequest(req *http.Request, body []byte, accessKey, secre
 
 func fetchCustomBytePlusModelPrices(ctx context.Context, client *http.Client, endpoint, accessKey, secretKey string) ([]customBytePlusModelPrice, error) {
 	var models []customBytePlusModelPrice
+	total := 0
 	for page := 1; page <= customBytePlusPricingMaxPages; page++ {
 		body, err := common.Marshal(map[string]any{
 			"Fields":     []string{"Base", "Price"},
@@ -143,19 +145,27 @@ func fetchCustomBytePlusModelPrices(ctx context.Context, client *http.Client, en
 			return nil, fmt.Errorf("%s", resp.Status)
 		}
 		models = append(models, decoded.Result.Items...)
-		if len(decoded.Result.Items) < customBytePlusPricingPageSize || (decoded.Result.TotalCount > 0 && len(models) >= decoded.Result.TotalCount) {
-			break
+		total = max(total, decoded.Result.TotalCount)
+		if total > 0 {
+			if len(models) >= total {
+				return models, nil
+			}
+			if len(decoded.Result.Items) == 0 {
+				return nil, fmt.Errorf("BytePlus pricing stopped at %d of %d entries", len(models), total)
+			}
+		} else if len(decoded.Result.Items) < customBytePlusPricingPageSize {
+			return models, nil
 		}
 	}
-	return models, nil
+	return nil, fmt.Errorf("BytePlus pricing reached the %d-page limit after %d entries", customBytePlusPricingMaxPages, len(models))
 }
 
-// convertCustomBytePlusPricesToBillingExpr builds expressions from the published
-// list prices (OriginalPrice, USD). Models whose price items are ambiguous or
-// not text/image are skipped rather than guessed.
-func convertCustomBytePlusPricesToBillingExpr(models []customBytePlusModelPrice) map[string]any {
+// The API supplies original prices for simple inference. The public pricing
+// page additionally describes task usage tiers the API items cannot express.
+func convertCustomBytePlusPricesToBillingExpr(models []customBytePlusModelPrice, listPrices map[string]customVendorPrice) map[string]any {
 	modes := make(map[string]string)
 	exprs := make(map[string]string)
+	skipped := make(map[string]string)
 	for _, item := range models {
 		name := strings.TrimSpace(item.FoundationModelName)
 		if name == "" {
@@ -171,17 +181,35 @@ func convertCustomBytePlusPricesToBillingExpr(models []customBytePlusModelPrice)
 		modes[name] = billing_setting.BillingModeTieredExpr
 		exprs[name] = expr
 	}
-	if len(exprs) == 0 {
+	for name, price := range listPrices {
+		taskPrice := len(price.Tiers) > 0 && len(price.Tiers[0].Usage) > 0
+		if _, exists := exprs[name]; exists && !taskPrice {
+			continue
+		}
+		expr, ok := customVendorSyncExpr(name, price)
+		if !ok {
+			if taskPrice && price.Tiers[0].Usage[customArk3DOutput] > 0 {
+				delete(modes, name)
+				delete(exprs, name)
+				skipped[name] = "BytePlus bills successful 3D files; no matching local task billing configuration"
+			}
+			continue
+		}
+		modes[name] = billing_setting.BillingModeTieredExpr
+		exprs[name] = expr
+	}
+	if len(exprs) == 0 && len(skipped) == 0 {
 		return nil
 	}
 	return map[string]any{
 		billing_setting.BillingModeField: modes,
 		billing_setting.BillingExprField: exprs,
+		customPricingSkippedField:        skipped,
 	}
 }
 
 func customBytePlusBillingExpr(item customBytePlusModelPrice) (string, bool) {
-	if len(item.MultiChargeItems) > 1 {
+	if len(item.MultiChargeItems) > 0 {
 		tiers := slices.Clone(item.MultiChargeItems)
 		// MaxPromptTokens 0 is the open-ended top tier and sorts last.
 		tierLimit := func(tier customBytePlusPriceTier) int64 {
@@ -193,13 +221,26 @@ func customBytePlusBillingExpr(item customBytePlusModelPrice) (string, bool) {
 		slices.SortFunc(tiers, func(a, b customBytePlusPriceTier) int { return cmp.Compare(tierLimit(a), tierLimit(b)) })
 		last := len(tiers) - 1
 		for i, tier := range tiers {
-			if (tier.MaxPromptTokens == 0) != (i == last) {
+			if tier.MaxPromptTokens < 0 || (tier.MaxPromptTokens == 0 && i != last) ||
+				(i > 0 && tier.MaxPromptTokens == tiers[i-1].MaxPromptTokens) {
 				return "", false
 			}
 		}
 		expr, ok := customBytePlusTokenBody(tiers[last].ChargeItems)
 		if !ok {
+			if last == 0 {
+				if expr, ok := customBytePlusImageExpr(tiers[0].ChargeItems); ok {
+					return expr, true
+				}
+				if body, ok := customBytePlusTokenBody(item.ChargeItems); ok {
+					return fmt.Sprintf(`tier("base", %s)`, body), true
+				}
+				return customBytePlusImageExpr(item.ChargeItems)
+			}
 			return "", false
+		}
+		if last == 0 {
+			return fmt.Sprintf(`tier("base", %s)`, expr), true
 		}
 		expr = fmt.Sprintf(`tier("top", %s)`, expr)
 		for i := last - 1; i >= 0; i-- {

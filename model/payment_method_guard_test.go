@@ -358,6 +358,7 @@ func TestRechargeEpayEnforcesFinalWalletQuotaLimit(t *testing.T) {
 // webhook and the reconcile poller can both carry it), and an amount whose
 // quota does not fit a wallet leaves the order pending and uncredited.
 func TestRechargeWonderGateCreditsOnceAndRejectsOverflow(t *testing.T) {
+	require.NoError(t, DB.AutoMigrate(&OrgAccount{}))
 	truncateTables(t)
 
 	oldQuotaPerUnit := common.QuotaPerUnit

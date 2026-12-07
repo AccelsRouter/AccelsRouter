@@ -7,6 +7,7 @@ import (
 	"math"
 	"reflect"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -18,8 +19,8 @@ import (
 // international site, in USD under dated model IDs (seed-2-0-pro-260328), and
 // Volcengine Ark for mainland China, in CNY under model family names
 // (doubao-seed-2.1-pro). Both pages hold a standard online inference table
-// with one row per input-length tier. Models of other vendors hosted there are
-// priced by their own vendor and left out.
+// with one row per input-length tier or time band. Models of other vendors
+// hosted on BytePlus are also read under their BytePlus model IDs.
 const (
 	customVendorBytePlusProvider   = "BytePlus ModelArk pricing page"
 	customVendorVolcengineProvider = "Volcengine Ark pricing page"
@@ -27,6 +28,8 @@ const (
 	// setting of its own: the gateway's payment exchange rate is 1 where
 	// payments are taken in USD.
 	customVendorCNYPerUSDOption = "VendorPriceCNYPerUSD"
+	customArk3DOutput           = "generated_3d_files"
+	customBytePlusPeakWindow    = "(UTC+8) Monday to Friday, 09:00-12:00 and 14:00-18:00"
 )
 
 var (
@@ -68,7 +71,7 @@ type customArkTierRow struct {
 // row above. Rows conditioned on anything but the input length are dropped
 // together with their model.
 func readCustomArkTable(table customMarkdownTable, columns map[string]string) []customArkTierRow {
-	index := map[string]int{"provider": -1, "model": -1, "condition": -1, "input": -1, "audio": -1, "cache": -1, "output": -1}
+	index := map[string]int{"model": -1, "condition": -1, "input": -1, "audio": -1, "cache": -1, "output": -1}
 	for field, fragment := range columns {
 		index[field] = customColumn(table.Header, fragment)
 	}
@@ -82,22 +85,24 @@ func readCustomArkTable(table customMarkdownTable, columns map[string]string) []
 	}
 	var rows []customArkTierRow
 	dropped := make(map[string]bool)
-	var model, provider string
+	var model string
 	for _, row := range table.Rows {
 		if name := strings.Trim(strings.ReplaceAll(customCell(row, index["model"]), `\`, ""), "` "); name != "" {
 			model = strings.ToLower(name)
 		}
-		if owner := customCell(row, index["provider"]); owner != "" {
-			provider = owner
-		}
-		if model == "" || (index["provider"] >= 0 && !strings.EqualFold(provider, "ByteDance")) {
+		if model == "" {
 			continue
 		}
 		entry := customArkTierRow{model: model, audio: amount(row, "audio")}
 		condition := strings.ReplaceAll(customCell(row, index["condition"]), `\`, "")
+		band := ""
 		if bound := customArkTierBound.FindStringSubmatch(condition); bound != nil {
 			thousands, _ := strconv.ParseFloat(bound[1], 64)
 			entry.upper = thousands * 1000
+		} else if strings.EqualFold(condition, "Peak hours") {
+			band = "peak"
+		} else if strings.EqualFold(condition, "Off-peak hours") {
+			band = "off_peak"
 		} else if condition != "" && condition != "-" && !strings.EqualFold(condition, "Not applicable") {
 			dropped[model] = true
 			continue
@@ -112,7 +117,7 @@ func readCustomArkTable(table customMarkdownTable, columns map[string]string) []
 			rows = append(rows, entry)
 			continue
 		}
-		entry.tier = customVendorTier{Input: *input, Output: amount(row, "output"), CacheRead: amount(row, "cache")}
+		entry.tier = customVendorTier{Band: band, Input: *input, Output: amount(row, "output"), CacheRead: amount(row, "cache")}
 		rows = append(rows, entry)
 	}
 	kept := rows[:0]
@@ -127,7 +132,7 @@ func readCustomArkTable(table customMarkdownTable, columns map[string]string) []
 // customArkVendorPrices turns table rows into list prices. perUSD is how many
 // units of the page's currency one US dollar buys. The last tier of a model is
 // open-ended, whatever context size the page gives as its bound.
-func customArkVendorPrices(provider string, rows []customArkTierRow, perUSD float64) map[string]customVendorPrice {
+func customArkVendorPrices(provider string, rows []customArkTierRow, perUSD float64, knownTimeWindow bool) map[string]customVendorPrice {
 	convert := func(value *float64) *float64 {
 		if value == nil {
 			return nil
@@ -145,18 +150,37 @@ func customArkVendorPrices(provider string, rows []customArkTierRow, perUSD floa
 	}
 	prices := make(map[string]customVendorPrice, len(tiers))
 	for model, list := range tiers {
-		sort.SliceStable(list, func(i, j int) bool { return list[i].Upper < list[j].Upper })
-		// A model without length tiers has one row; several need a bound each.
-		if len(list) > 1 && list[0].Upper == 0 {
+		isTimeBand := len(list) == 2 && list[0].Upper == 0 && list[1].Upper == 0 &&
+			((list[0].Band == "peak" && list[1].Band == "off_peak") || (list[0].Band == "off_peak" && list[1].Band == "peak"))
+		if isTimeBand {
+			if list[0].Band != "peak" {
+				list[0], list[1] = list[1], list[0]
+			}
+		} else {
+			sort.SliceStable(list, func(i, j int) bool { return list[i].Upper < list[j].Upper })
+			// A model without length tiers has one row; several need a bound each.
+			if len(list) > 1 && list[0].Upper == 0 {
+				continue
+			}
+			list[len(list)-1].Upper = 0
+		}
+		valid := true
+		for _, tier := range list {
+			if tier.Input <= 0 || tier.Output == nil {
+				valid = false
+				break
+			}
+		}
+		if !valid {
 			continue
 		}
-		list[len(list)-1].Upper = 0
 		first := list[0]
-		if first.Input <= 0 || first.Output == nil {
-			continue
-		}
 		price := customVendorPrice{Provider: provider, Input: first.Input, Output: first.Output, CacheRead: first.CacheRead}
-		if len(list) > 1 || first.AudioInput != nil {
+		if isTimeBand {
+			if knownTimeWindow {
+				price.Tiers = list
+			}
+		} else if len(list) > 1 || first.AudioInput != nil {
 			price.Tiers = list
 		}
 		prices[model] = price
@@ -279,11 +303,12 @@ func customArkEmbeddingPrice(provider string, text, image, perUSD float64) custo
 
 // parseCustomBytePlusVendorPricing reads the Standard online inference table
 // with the Standard audio input table beside it, the online video token prices
-// with and without input video, the image prices and the embedding price. A
+// with and without input video, the image, 3D and embedding prices. A
 // model ID also answers to its name without the snapshot date while every
 // snapshot of it costs the same.
 func parseCustomBytePlusVendorPricing(page []byte) (map[string]customVendorPrice, error) {
 	text := strings.ReplaceAll(string(page), "<br>", " ")
+	knownWindow := strings.Contains(strings.NewReplacer(`\`, "", "*", "").Replace(text), customBytePlusPeakWindow)
 	var rows []customArkTierRow
 	var audio []customArkTierRow
 	video := make(map[string][]customVendorTier)
@@ -300,7 +325,12 @@ func parseCustomBytePlusVendorPricing(page []byte) (map[string]customVendorPrice
 		}
 		switch {
 		case rows == nil && hasProvider && hasOutput:
-			rows = readCustomArkTable(table, map[string]string{"provider": "provider", "model": "model id", "condition": "prompt length", "input": "input", "cache": "cached input", "output": "output"})
+			rows = readCustomArkTable(table, map[string]string{"model": "model id", "condition": "prompt length", "input": "input", "cache": "cached input", "output": "output"})
+		case customColumn(table.Header, "model id") >= 0 &&
+			customColumn(table.Header, "generation mode") >= 0 &&
+			customColumn(table.Header, "price") >= 0 &&
+			customColumn(table.Header, "calculation formula") >= 0:
+			maps.Copy(prices, customArk3DPrices(table))
 		case rows != nil && audio == nil && !hasProvider && !hasOutput && customColumn(table.Header, "model id") >= 0:
 			audio = readCustomArkTable(table, map[string]string{"model": "model id", "condition": "prompt length", "audio": "input"})
 		case videoInput != "" && len(table.Rows) > 1 && customColumn(table.Header, "online inference") == 1:
@@ -354,7 +384,7 @@ func parseCustomBytePlusVendorPricing(page []byte) (map[string]customVendorPrice
 			}
 		}
 	}
-	maps.Copy(prices, customArkVendorPrices(customVendorBytePlusProvider, rows, 1))
+	maps.Copy(prices, customArkVendorPrices(customVendorBytePlusProvider, rows, 1, knownWindow))
 	for name, tiers := range video {
 		if price, ok := customArkUsagePrice(customVendorBytePlusProvider, tiers, 1, "tokens"); ok {
 			prices[name] = price
@@ -381,6 +411,63 @@ func parseCustomBytePlusVendorPricing(page []byte) (map[string]customVendorPrice
 	return customPageResult(prices)
 }
 
+// The formula describes token equivalents, but the unit billed by ModelArk is
+// a successful 3D output. Prices differ by generation mode for some models.
+func customArk3DPrices(table customMarkdownTable) map[string]customVendorPrice {
+	modelColumn := customColumn(table.Header, "model id")
+	modeColumn := customColumn(table.Header, "generation mode")
+	priceColumn := customColumn(table.Header, "price")
+	byModel := make(map[string]map[string]float64)
+	invalid := make(map[string]bool)
+	var name string
+	for _, row := range table.Rows {
+		if cell := customCell(row, modelColumn); cell != "" {
+			name = customArkModelName(cell)
+		}
+		if name == "" {
+			continue
+		}
+		amount, ok := customFirstDollar(customCell(row, priceColumn))
+		modes := strings.Split(customCell(row, modeColumn), "*")
+		for _, text := range modes {
+			mode := strings.Join(strings.Fields(strings.ToLower(strings.ReplaceAll(text, `\`, ""))), "_")
+			if mode == "" {
+				continue
+			}
+			if byModel[name] == nil {
+				byModel[name] = make(map[string]float64)
+			}
+			previous, duplicate := byModel[name][mode]
+			if !ok || amount <= 0 || (duplicate && previous != amount) {
+				invalid[name] = true
+			}
+			byModel[name][mode] = amount
+		}
+	}
+	prices := make(map[string]customVendorPrice)
+	for name, modes := range byModel {
+		if invalid[name] || len(modes) == 0 {
+			continue
+		}
+		var tiers []customVendorTier
+		minimum, maximum := math.Inf(1), 0.0
+		for _, mode := range slices.Sorted(maps.Keys(modes)) {
+			amount := modes[mode]
+			minimum, maximum = min(minimum, amount), max(maximum, amount)
+			tiers = append(tiers, customVendorTier{
+				When: map[string]string{"generation_mode": mode}, Usage: map[string]float64{customArk3DOutput: amount},
+			})
+		}
+		if minimum == maximum {
+			tiers = []customVendorTier{{Usage: map[string]float64{customArk3DOutput: minimum}}}
+		}
+		if price, ok := customArkUsagePrice(customVendorBytePlusProvider, tiers, 1, customArk3DOutput); ok {
+			prices[name] = price
+		}
+	}
+	return prices
+}
+
 // parseCustomVolcenginePricing reads the standard online inference table (the
 // first one of the page), the online video token prices, the image prices and
 // the embedding price, and converts their CNY at the rate set for vendor prices
@@ -399,8 +486,42 @@ func parseCustomVolcenginePricing(page []byte) (map[string]customVendorPrice, er
 		case !chat && customColumn(table.Header, "模型名称") >= 0 && customColumn(table.Header, "输出") >= 0 && customColumn(table.Header, "条件") >= 0:
 			chat = true
 			rows := readCustomArkTable(table, map[string]string{"model": "模型名称", "condition": "条件", "input": "输入(非音频)", "audio": "输入(音频)", "cache": "缓存命中(非音频)", "output": "输出"})
-			maps.Copy(found, customArkVendorPrices(provider, rows, rate))
+			maps.Copy(found, customArkVendorPrices(provider, rows, rate, false))
 		case customColumn(table.Header, "在线推理") >= 0:
+			resCol := customColumn(table.Header, "输出视频分辨率")
+			if resCol >= 0 && len(table.Rows) > 1 {
+				noneCol := customColumn(table.Rows[0], "输入不含视频")
+				videoCol := customColumn(table.Rows[0], "输入包含视频")
+				if noneCol >= 0 || videoCol >= 0 {
+					var currentModel string
+					videoTiers := make(map[string][]customVendorTier)
+					for _, row := range table.Rows[1:] {
+						if name := customArkModelName(customCell(row, 0)); name != "" {
+							currentModel = name
+						}
+						if currentModel == "" {
+							continue
+						}
+						resolutions := customArkResolution.FindAllString(customCell(row, resCol), -1)
+						if noneCol >= 0 {
+							if amounts := customArkAmounts(customCell(row, noneCol)); len(amounts) == 1 {
+								videoTiers[currentModel] = append(videoTiers[currentModel], customArkVideoTiers(resolutions, "none", amounts[0])...)
+							}
+						}
+						if videoCol >= 0 {
+							if amounts := customArkAmounts(customCell(row, videoCol)); len(amounts) == 1 {
+								videoTiers[currentModel] = append(videoTiers[currentModel], customArkVideoTiers(resolutions, "video", amounts[0])...)
+							}
+						}
+					}
+					for name, tiers := range videoTiers {
+						if price, ok := customArkUsagePrice(provider, tiers, rate, "tokens"); ok {
+							found[name] = price
+						}
+					}
+					continue
+				}
+			}
 			for _, row := range table.Rows {
 				online := customCell(row, customColumn(table.Header, "在线推理"))
 				var tiers []customVendorTier

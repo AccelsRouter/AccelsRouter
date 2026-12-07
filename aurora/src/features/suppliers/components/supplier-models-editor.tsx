@@ -51,6 +51,7 @@ type ModelTextField =
   | 'rpm'
   | 'tpm'
   | 'remark'
+  | 'available_quantity'
 
 export function SupplierModelsEditor(props: {
   control: Control<SupplierFormValues>
@@ -105,7 +106,6 @@ export function SupplierModelsEditor(props: {
     { key: 'concurrency', label: t('Concurrency'), numeric: true },
     { key: 'rpm', label: 'RPM', numeric: true },
     { key: 'tpm', label: 'TPM', numeric: true },
-    { key: 'remark', label: t('Remarks') },
   ]
 
   return (
@@ -148,9 +148,7 @@ export function SupplierModelsEditor(props: {
                 render={({ field }) => (
                   <FormItem
                     className={
-                      column.key === 'model_name' || column.key === 'remark'
-                        ? 'col-span-2'
-                        : undefined
+                      column.key === 'model_name' ? 'col-span-2' : undefined
                     }
                   >
                     <FormLabel className='text-xs'>
@@ -190,6 +188,39 @@ export function SupplierModelsEditor(props: {
                     options={SUPPLIER_MODEL_SOURCE_OPTIONS}
                     clearable
                   />
+                </FormItem>
+              )}
+            />
+            <FormField
+              control={props.control}
+              name={`models.${index}.available_quantity`}
+              render={({ field }) => (
+                <FormItem className='col-span-2 xl:col-span-1'>
+                  <FormLabel className='text-xs'>
+                    {t('Available quantity')}
+                  </FormLabel>
+                  <FormControl>
+                    <ModelRowInput
+                      column='available_quantity'
+                      field={field}
+                      numeric
+                      placeholder='1000'
+                    />
+                  </FormControl>
+                  <FormMessage />
+                </FormItem>
+              )}
+            />
+            <FormField
+              control={props.control}
+              name={`models.${index}.remark`}
+              render={({ field }) => (
+                <FormItem className='col-span-2 md:col-span-4 xl:col-span-10'>
+                  <FormLabel className='text-xs'>{t('Remarks')}</FormLabel>
+                  <FormControl>
+                    <ModelRowInput column='remark' field={field} />
+                  </FormControl>
+                  <FormMessage />
                 </FormItem>
               )}
             />
@@ -239,8 +270,8 @@ function ModelRowInput(props: {
   field: ControllerRenderProps<SupplierFormValues>
   placeholder?: string
   numeric?: boolean
-  modelOptions: { value: string; label: string }[]
-  variantOptions: string[]
+  modelOptions?: { value: string; label: string }[]
+  variantOptions?: string[]
 }) {
   const { t } = useTranslation()
   const value = String(props.field.value ?? '')
@@ -249,7 +280,7 @@ function ModelRowInput(props: {
       <ComboboxInput
         value={value}
         onValueChange={props.field.onChange}
-        options={props.modelOptions}
+        options={props.modelOptions ?? []}
         filterOptions={fuzzyModels}
         allowCustomValue
         placeholder={t('Search the model list')}
@@ -265,7 +296,7 @@ function ModelRowInput(props: {
         value={value}
         onChange={props.field.onChange}
         onBlur={props.field.onBlur}
-        options={props.variantOptions}
+        options={props.variantOptions ?? []}
         placeholder={props.placeholder}
       />
     )

@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/url"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -158,6 +159,20 @@ func GetEpayClient() *epay.Client {
 		return nil
 	}
 	return withUrl
+}
+
+func epayCallbackPartnerMatches(client *epay.Client, params map[string]string) bool {
+	if client == nil || client.Config == nil {
+		return false
+	}
+	if !strings.EqualFold(client.Config.SignType, epay.SignTypeRSA) {
+		return true
+	}
+	expectedPID := client.Config.PartnerID
+	if strings.TrimSpace(expectedPID) == "" {
+		return false
+	}
+	return params["pid"] == expectedPID
 }
 
 func getPayMoney(amount int64, userId int, group string) float64 {
@@ -477,6 +492,13 @@ func EpayNotify(c *gin.Context) {
 		}
 		return
 	}
+	if !epayCallbackPartnerMatches(client, params) {
+		if _, writeErr := c.Writer.Write([]byte("fail")); writeErr != nil {
+			logger.LogError(c.Request.Context(), common.LogText("Epay webhook failed to write response path=%q client_ip=%s error=%q", c.Request.RequestURI, c.ClientIP(), writeErr.Error()))
+		}
+		logger.LogWarn(c.Request.Context(), common.LogText("Epay webhook partner id mismatch path=%q client_ip=%s callback_pid=%q", c.Request.RequestURI, c.ClientIP(), params["pid"]))
+		return
+	}
 	logger.LogInfo(c.Request.Context(), common.LogText("Epay webhook signature verified trade_no=%s callback_type=%s trade_status=%s client_ip=%s verify_info=%q", verifyInfo.ServiceTradeNo, verifyInfo.Type, verifyInfo.TradeStatus, c.ClientIP(), common.GetJsonString(verifyInfo)))
 
 	if verifyInfo.TradeStatus == epay.StatusTradeSuccess {
@@ -608,6 +630,27 @@ func AdminCompleteTopUp(c *gin.Context) {
 	// 订单级互斥，防止并发补单
 	LockOrder(req.TradeNo)
 	defer UnlockOrder(req.TradeNo)
+
+	topUp := model.GetTopUpByTradeNo(req.TradeNo)
+	if topUp != nil && topUp.PaymentProvider == model.PaymentProviderWonderGate {
+		if topUp.Status != common.TopUpStatusSuccess {
+			code, err := service.QueryWonderGateOrderCode(c.Request.Context(), topUp.TradeNo, topUp.CreateTime, topUp.Money)
+			if err != nil {
+				common.ApiErrorMsg(c, "gateway query failed: "+err.Error())
+				return
+			}
+			if code != service.WonderGateCodeTransactionSuccess {
+				common.ApiErrorMsg(c, fmt.Sprintf("WonderGate payment has not been approved (code %d)", code))
+				return
+			}
+			if err := model.RechargeWonderGate(topUp.TradeNo, c.ClientIP()); err != nil {
+				common.ApiError(c, err)
+				return
+			}
+		}
+		common.ApiSuccess(c, nil)
+		return
+	}
 
 	if err := model.ManualCompleteTopUp(req.TradeNo, c.ClientIP()); err != nil {
 		common.ApiError(c, err)

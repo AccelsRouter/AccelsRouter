@@ -200,6 +200,8 @@ export function SupplierDetailPage() {
                 <SupplierModelsTable
                   models={data.models}
                   channels={data.channels}
+                  supplierCode={data.code}
+                  supplierName={data.short_name}
                 />
               </div>
             </TabsContent>

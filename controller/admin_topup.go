@@ -65,7 +65,7 @@ func AdminQueryWonderGateOrderStatus(c *gin.Context) {
 		return
 	}
 
-	code, err := service.QueryWonderGateOrderCode(c.Request.Context(), topUp.TradeNo, topUp.CreateTime)
+	code, err := service.QueryWonderGateOrderCode(c.Request.Context(), topUp.TradeNo, topUp.CreateTime, topUp.Money)
 	if err != nil {
 		common.ApiSuccess(c, gin.H{
 			"trade_no":     topUp.TradeNo,
@@ -91,10 +91,11 @@ func AdminQueryWonderGateOrderStatus(c *gin.Context) {
 // AdminResyncWonderGateOrder — POST /api/admin/topup-orders/wondergate-resync
 // {trade_no}. Queries the gateway for the transaction's real status and makes
 // the local order agree with it:
-//   - gateway approved  + local pending  -> credit (idempotent RechargeWonderGate)
-//   - gateway declined/closed + local pending -> mark failed
+//   - gateway approved + local pending or never-credited failed -> credit
+//   - gateway closed + local pending -> mark failed
 //   - gateway declined/closed + local success -> reverse the credit (deduct)
 //   - anything else -> no change
+//
 // The gateway is the source of truth; nothing is mutated when its status
 // cannot be determined.
 func AdminResyncWonderGateOrder(c *gin.Context) {
@@ -105,6 +106,9 @@ func AdminResyncWonderGateOrder(c *gin.Context) {
 		common.ApiErrorMsg(c, "trade_no is required")
 		return
 	}
+	LockOrder(req.TradeNo)
+	defer UnlockOrder(req.TradeNo)
+
 	topUp := model.GetTopUpByTradeNo(req.TradeNo)
 	if topUp == nil {
 		common.ApiErrorMsg(c, "order not found")
@@ -115,7 +119,7 @@ func AdminResyncWonderGateOrder(c *gin.Context) {
 		return
 	}
 
-	code, err := service.QueryWonderGateOrderCode(c.Request.Context(), topUp.TradeNo, topUp.CreateTime)
+	code, err := service.QueryWonderGateOrderCode(c.Request.Context(), topUp.TradeNo, topUp.CreateTime, topUp.Money)
 	if err != nil {
 		common.ApiErrorMsg(c, "gateway query failed: "+err.Error())
 		return
@@ -125,20 +129,17 @@ func AdminResyncWonderGateOrder(c *gin.Context) {
 		meaning = "unknown"
 	}
 
-	LockOrder(topUp.TradeNo)
-	defer UnlockOrder(topUp.TradeNo)
-
 	statusBefore := topUp.Status
 	action := "none"
 	var actErr error
 	switch code {
 	case service.WonderGateCodeTransactionSuccess:
-		if statusBefore == common.TopUpStatusPending {
+		if statusBefore == common.TopUpStatusSuccess {
+			action = "consistent"
+		} else {
 			if actErr = model.RechargeWonderGate(topUp.TradeNo, c.ClientIP()); actErr == nil {
 				action = "credited"
 			}
-		} else {
-			action = "consistent"
 		}
 	case service.WonderGateCodeTransactionDeclined, service.WonderGateCodeOrderClosed:
 		switch statusBefore {
@@ -149,8 +150,10 @@ func AdminResyncWonderGateOrder(c *gin.Context) {
 					"WonderGate 对账冲正 trade_no=%s gateway_code=%d operator_ip=%s", topUp.TradeNo, code, c.ClientIP()))
 			}
 		case common.TopUpStatusPending:
-			if actErr = model.UpdatePendingTopUpStatus(topUp.TradeNo, model.PaymentProviderWonderGate, common.TopUpStatusFailed); actErr == nil {
-				action = "marked_failed"
+			if code == service.WonderGateCodeOrderClosed {
+				if actErr = model.UpdatePendingTopUpStatus(topUp.TradeNo, model.PaymentProviderWonderGate, common.TopUpStatusFailed); actErr == nil {
+					action = "marked_failed"
+				}
 			}
 		default:
 			action = "consistent"

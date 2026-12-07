@@ -7,8 +7,10 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/constant"
@@ -26,11 +28,70 @@ const customUpstreamPriceSinkKey = "custom_upstream_price_sink"
 // model: each vendor's own list price, a manual entry first.
 const customChannelListPriceSource = "*"
 
+// baiduInternationalChannelPrice returns verified prices from Baidu's
+// international BC, BG, BO, BO-CHAT and BS tables, in USD per million tokens.
+func baiduInternationalChannelPrice(host, name string, at time.Time) (customVendorPrice, bool) {
+	if !strings.HasSuffix(host, ".aigc.exp.bcevod.com") {
+		return customVendorPrice{}, false
+	}
+	if slices.Contains(customOpenAIImageModels, name) {
+		price := customOpenAIImagePrice()
+		price.Provider = "Baidu VOD international BO"
+		return price, true
+	}
+	if rate, ok := baiduInternationalClaudePrices[name]; ok {
+		tier := customVendorTier{Input: rate[0], Output: &rate[1], CacheRead: &rate[2]}
+		tiers := []customVendorTier{tier}
+		if name == "claude-haiku-5-5" {
+			highOutput, highCache := 2.5, 0.05
+			tiers[0].Upper = 100000
+			tiers = append(tiers, customVendorTier{Input: 0.50, Output: &highOutput, CacheRead: &highCache})
+		}
+		return customVendorPrice{
+			Provider: "Baidu VOD international BC", Input: tier.Input,
+			Output: tier.Output, CacheRead: tier.CacheRead, Tiers: tiers,
+		}, true
+	}
+	if strings.HasPrefix(name, "gemini-") {
+		return baiduInternationalGeminiPrice(name, at)
+	}
+	if rates, ok := baiduInternationalChatPrices[name]; ok {
+		// The 6.2 table's 12-hour write price is twice the 30-minute
+		// price, which is also the engine's default for GPT models.
+		tiers := make([]customVendorTier, 0, len(rates))
+		for _, rate := range rates {
+			input, cache, write, output := rate[0], rate[1], rate[2], rate[3]
+			tiers = append(tiers, customVendorTier{Input: input, Output: &output, CacheRead: &cache, CacheWrite: &write})
+		}
+		tiers[0].Upper = 272000
+		return customVendorPrice{
+			Provider: "Baidu VOD international BO-CHAT", Input: tiers[0].Input,
+			Output: tiers[0].Output, CacheRead: tiers[0].CacheRead, Tiers: tiers,
+		}, true
+	}
+	switch name {
+	case "doubao-seedance-2-5-260628", "doubao-seedance-2-0-260128":
+		// International BS pricing table. It lists no 4K rate.
+		// https://tcnxnzs113h4.feishu.cn/wiki/TWrnwIs84i1Cthk3USuc1p36nlb
+		standard, standardWithVideo, hd, hdWithVideo := 12.84, 7.68, 14.04, 8.4
+		if name == "doubao-seedance-2-0-260128" {
+			standard, standardWithVideo, hd, hdWithVideo = 8.4, 5.16, 9.24, 5.64
+		}
+		tiers := customArkVideoTiers([]string{"480p", "720p"}, "none", standard)
+		tiers = append(tiers, customArkVideoTiers([]string{"480p", "720p"}, "video", standardWithVideo)...)
+		tiers = append(tiers, customArkVideoTiers([]string{"1080p"}, "none", hd)...)
+		tiers = append(tiers, customArkVideoTiers([]string{"1080p"}, "video", hdWithVideo)...)
+		return customArkUsagePrice("Baidu VOD international BS", tiers, 1, "tokens")
+	default:
+		return customVendorPrice{}, false
+	}
+}
+
 // customChannelVendorSource names the vendor price catalog source that lists
 // what a channel pointed at a vendor's own API is charged, or "" for a channel
 // of another kind. Baidu's model service (the AIGC endpoints of its VOD
-// product) publishes no price list of its own to read: it resells other
-// vendors' models at each vendor's list price.
+// product) does not expose a machine-readable pricing endpoint. Its verified regional
+// rates take precedence over the general vendor catalog.
 func customChannelVendorSource(baseURL string) string {
 	parsed, err := url.Parse(baseURL)
 	if err != nil {
@@ -42,6 +103,10 @@ func customChannelVendorSource(baseURL string) string {
 		return "byteplus"
 	case strings.HasSuffix(host, ".volces.com"):
 		return "volcengine"
+	case isCustomMuleRouterHost(host):
+		return "mulerouter"
+	case isCustomMioRouterHost(host):
+		return "miorouter"
 	case strings.HasSuffix(host, ".bcevod.com"), strings.HasPrefix(host, "vod") && strings.HasSuffix(host, ".baidubce.com"):
 		return customChannelListPriceSource
 	}
@@ -51,9 +116,9 @@ func customChannelVendorSource(baseURL string) string {
 // recordCustomChannelPrices records what every enabled channel charges for
 // the models it serves, under the names the upstream knows them by, and
 // returns how many prices changed. A channel's own price list is read the way
-// the price sync reads it; a model that list leaves out on a channel pointed
-// at ByteDance's own API, or at Baidu's model service, takes the vendor list
-// price. A channel whose list cannot be read keeps its recorded prices.
+// the price sync reads it. For Baidu VOD international it uses the documented
+// regional prices or manual overrides. A channel whose list cannot be read
+// keeps its recorded prices.
 func recordCustomChannelPrices(ctx context.Context) (int, error) {
 	// Platform channels only: a BYOK channel's address is its owner's choice
 	// and its price list says nothing about what the platform pays.
@@ -66,8 +131,10 @@ func recordCustomChannelPrices(ctx context.Context) (int, error) {
 		if channel.Status != common.ChannelStatusEnabled || !strings.HasPrefix(channel.GetBaseURL(), "http") {
 			continue
 		}
-		// Baidu's model service serves no price list to ask for.
-		if customChannelVendorSource(channel.GetBaseURL()) == customChannelListPriceSource {
+		// Baidu's model service, MuleRouter and MioRouter expose no upstream
+		// /api/pricing endpoint to ask for.
+		vendorSource := customChannelVendorSource(channel.GetBaseURL())
+		if vendorSource == customChannelListPriceSource || vendorSource == "mulerouter" || vendorSource == "miorouter" {
 			continue
 		}
 		upstream := dto.UpstreamDTO{ID: channel.Id, Name: channel.Name, BaseURL: channel.GetBaseURL()}
@@ -93,21 +160,17 @@ func recordCustomChannelPrices(ctx context.Context) (int, error) {
 		FetchUpstreamRatios(c)
 	}
 	var catalog []model.CustomVendorPrice
-	if err := model.DB.Where("source IN ?", []string{"byteplus", "volcengine"}).Find(&catalog).Error; err != nil {
+	if err := model.DB.Where("source IN ?", []string{"byteplus", "volcengine", "mulerouter", "miorouter"}).Find(&catalog).Error; err != nil {
 		return 0, err
 	}
 	listed := make(map[string]customVendorPrice, len(catalog))
 	for _, row := range catalog {
 		listed[row.Source+"\n"+row.ModelName] = customVendorPriceFromRow(row)
 	}
-	resolved, _, err := resolveCustomVendorPrices()
+	resolved, manual, err := resolveCustomVendorPrices()
 	if err != nil {
 		return 0, err
 	}
-	for name, price := range resolved {
-		listed[customChannelListPriceSource+"\n"+name] = price
-	}
-
 	now := common.GetTimestamp()
 	changed := 0
 	for _, channel := range channels {
@@ -120,6 +183,7 @@ func recordCustomChannelPrices(ctx context.Context) (int, error) {
 		}
 		list, read := lists[fmt.Sprintf("%s(%d)", channel.Name, channel.Id)]
 		source := customChannelVendorSource(channel.GetBaseURL())
+		baseURL, _ := url.Parse(channel.GetBaseURL())
 		prices := make(map[string]map[string]any)
 		for _, served := range channel.GetModels() {
 			name := served
@@ -134,13 +198,16 @@ func recordCustomChannelPrices(ctx context.Context) (int, error) {
 				prices[name] = candidate
 				continue
 			}
-			// ByteDance lists a model family once; a dated snapshot costs the same.
-			row, found := listed[source+"\n"+name]
-			if !found {
-				row, found = listed[source+"\n"+customArkSnapshotDate.ReplaceAllString(name, "")]
-			}
-			if !found && source == customChannelListPriceSource {
-				row, found = listed[source+"\n"+customSnapshotDate.ReplaceAllString(name, "")]
+			var row customVendorPrice
+			var found bool
+			if source == customChannelListPriceSource && baseURL != nil {
+				row, found = baiduChannelListPrice(strings.ToLower(baseURL.Hostname()), name, time.Unix(now, 0), resolved, manual)
+			} else {
+				// ByteDance lists a model family once; a dated snapshot costs the same.
+				row, found = listed[source+"\n"+name]
+				if !found {
+					row, found = listed[source+"\n"+customArkSnapshotDate.ReplaceAllString(name, "")]
+				}
 			}
 			if !found {
 				continue
@@ -152,11 +219,14 @@ func recordCustomChannelPrices(ctx context.Context) (int, error) {
 				}
 			}
 		}
-		if len(prices) == 0 {
+		internationalBaidu := source == customChannelListPriceSource && baseURL != nil &&
+			strings.HasSuffix(strings.ToLower(baseURL.Hostname()), ".aigc.exp.bcevod.com")
+		if len(prices) == 0 && !internationalBaidu {
 			continue
 		}
-		// Only a list that was read says a model is gone from it.
-		added, err := model.RecordCustomChannelPrices(channel.Id, prices, read, now)
+		// Withdraw stale estimates from international channels when the
+		// documented rates cannot price their configured models.
+		added, err := model.RecordCustomChannelPrices(channel.Id, prices, read || internationalBaidu, now)
 		if err != nil {
 			return changed, err
 		}

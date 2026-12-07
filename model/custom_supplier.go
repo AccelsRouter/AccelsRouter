@@ -72,6 +72,9 @@ type SupplierModel struct {
 	Sort        int      `json:"sort"`
 	// ChannelId is the bound channel the row was pulled from, 0 when typed in.
 	ChannelId int `json:"channel_id" gorm:"index"`
+	// AvailableQuantity is how much of the model the supplier can still
+	// deliver, in whatever unit the team records it in. Nil when unknown.
+	AvailableQuantity *float64 `json:"available_quantity" gorm:"type:decimal(18,2)"`
 }
 
 const (
@@ -94,7 +97,7 @@ var (
 	supplierSignEntities     = []string{"sg", "hk", "cn"}
 	supplierKybStatuses      = []string{"complete", "partial", "none"}
 	supplierPromptRetentions = []string{"none", "le_30d", "long_term", "unknown"}
-	supplierModelSources     = []string{"official", "cloud_resale", "third_party_relay", "self_hosted", "account_pool"}
+	supplierModelSources     = []string{"official", "official_key", "cloud_resale", "third_party_relay", "self_hosted", "account_pool"}
 )
 
 // supplierInvalid is a request error the web console can translate.
@@ -166,7 +169,7 @@ func normalizeSupplierModels(models []SupplierModel) ([]SupplierModel, error) {
 		m.ModelName = strings.TrimSpace(m.ModelName)
 		m.Variant = strings.TrimSpace(m.Variant)
 		m.Remark = strings.TrimSpace(m.Remark)
-		blank := m.ModelName == "" && m.Variant == "" && m.Source == "" && m.DiscountPct == nil && m.Concurrency == nil && m.Rpm == nil && m.Tpm == nil && m.Remark == ""
+		blank := m.ModelName == "" && m.Variant == "" && m.Source == "" && m.DiscountPct == nil && m.Concurrency == nil && m.Rpm == nil && m.Tpm == nil && m.Remark == "" && m.AvailableQuantity == nil
 		if blank {
 			continue
 		}
@@ -176,6 +179,12 @@ func normalizeSupplierModels(models []SupplierModel) ([]SupplierModel, error) {
 		m.DiscountPct = roundHundredths(m.DiscountPct)
 		if m.DiscountPct != nil && (*m.DiscountPct <= 0 || *m.DiscountPct > 1000) {
 			return nil, supplierInvalid("Invalid value for {{field}}", map[string]any{"field": "discount_pct"})
+		}
+		if m.AvailableQuantity != nil {
+			if math.IsNaN(*m.AvailableQuantity) || math.IsInf(*m.AvailableQuantity, 0) || *m.AvailableQuantity < 0 {
+				return nil, supplierInvalid("Invalid value for {{field}}", map[string]any{"field": "available_quantity"})
+			}
+			m.AvailableQuantity = roundHundredths(m.AvailableQuantity)
 		}
 		if (m.Concurrency != nil && *m.Concurrency < 0) || (m.Rpm != nil && *m.Rpm < 0) || (m.Tpm != nil && *m.Tpm < 0) {
 			return nil, supplierInvalid("Invalid value for {{field}}", map[string]any{"field": "limits"})
@@ -440,7 +449,7 @@ func syncSupplierModels(tx *gorm.DB, supplierID int, models []SupplierModel) err
 		return err
 	}
 	kept := map[int]bool{}
-	editable := []string{"model_name", "variant", "source", "discount_pct", "concurrency", "rpm", "tpm", "enabled", "remark", "sort", "channel_id"}
+	editable := []string{"model_name", "variant", "source", "discount_pct", "concurrency", "rpm", "tpm", "enabled", "remark", "sort", "channel_id", "available_quantity"}
 	for i := range models {
 		m := &models[i]
 		m.SupplierId = supplierID
@@ -469,6 +478,165 @@ func syncSupplierModels(tx *gorm.DB, supplierID int, models []SupplierModel) err
 		return err
 	}
 	return tx.Where("id IN ?", removed).Delete(&SupplierModel{}).Error
+}
+
+// GetSupplierModels returns a supplier's model rows in the order the archive
+// shows them.
+func GetSupplierModels(supplierID int) ([]SupplierModel, error) {
+	models := make([]SupplierModel, 0)
+	err := DB.Where("supplier_id = ?", supplierID).Order("sort asc, id asc").Find(&models).Error
+	return models, err
+}
+
+// SupplierModelExportRow is one supplier's model row together with the supplier
+// it belongs to, for the export of the whole archive.
+type SupplierModelExportRow struct {
+	SupplierCode      string   `json:"supplier_code"`
+	SupplierName      string   `json:"supplier_name"`
+	ModelName         string   `json:"model_name"`
+	Variant           string   `json:"variant"`
+	Source            string   `json:"source"`
+	AvailableQuantity *float64 `json:"available_quantity"`
+	ChannelId         int      `json:"channel_id"`
+	ChannelName       string   `json:"channel_name"`
+	DiscountPct       *float64 `json:"discount_pct"`
+	Concurrency       *int     `json:"concurrency"`
+	Rpm               *int     `json:"rpm"`
+	Tpm               *int64   `json:"tpm"`
+	Enabled           bool     `json:"enabled"`
+	Remark            string   `json:"remark"`
+}
+
+// ExportSupplierModels lists every model row of the suppliers the keyword and
+// status select, in the order the archive lists them. It takes the same filters
+// as SearchSuppliers, so the file holds what the list shows.
+func ExportSupplierModels(keyword, status string) ([]SupplierModelExportRow, error) {
+	query := supplierKeywordQuery(DB.Model(&Supplier{}), keyword)
+	if status != "" {
+		query = query.Where("status = ?", status)
+	}
+	var suppliers []Supplier
+	if err := query.Order("id desc").Find(&suppliers).Error; err != nil {
+		return nil, err
+	}
+	ids := make([]int, 0, len(suppliers))
+	for _, s := range suppliers {
+		ids = append(ids, s.Id)
+	}
+	models, err := loadSupplierModels(ids)
+	if err != nil {
+		return nil, err
+	}
+	channelIDs := make([]int, 0)
+	for _, rows := range models {
+		for _, m := range rows {
+			if m.ChannelId > 0 {
+				channelIDs = append(channelIDs, m.ChannelId)
+			}
+		}
+	}
+	channelNames, err := supplierChannelNames(channelIDs)
+	if err != nil {
+		return nil, err
+	}
+	rows := make([]SupplierModelExportRow, 0)
+	for _, s := range suppliers {
+		for _, m := range models[s.Id] {
+			rows = append(rows, SupplierModelExportRow{
+				SupplierCode:      s.Code,
+				SupplierName:      s.ShortName,
+				ModelName:         m.ModelName,
+				Variant:           m.Variant,
+				Source:            m.Source,
+				AvailableQuantity: m.AvailableQuantity,
+				ChannelId:         m.ChannelId,
+				ChannelName:       channelNames[m.ChannelId],
+				DiscountPct:       m.DiscountPct,
+				Concurrency:       m.Concurrency,
+				Rpm:               m.Rpm,
+				Tpm:               m.Tpm,
+				Enabled:           m.Enabled,
+				Remark:            m.Remark,
+			})
+		}
+	}
+	return rows, nil
+}
+
+// supplierChannelNames resolves the channels a model list refers to, so an
+// export can name them without a join per row.
+func supplierChannelNames(ids []int) (map[int]string, error) {
+	names := make(map[int]string, len(ids))
+	if len(ids) == 0 {
+		return names, nil
+	}
+	var channels []Channel
+	if err := DB.Select("id", "name").Where("id IN ?", ids).Find(&channels).Error; err != nil {
+		return nil, err
+	}
+	for _, channel := range channels {
+		names[channel.Id] = channel.Name
+	}
+	return names, nil
+}
+
+// SupplierModelChangeKind says what happened to one row of a supplier's model
+// list.
+type SupplierModelChangeKind string
+
+const (
+	SupplierModelAdded    SupplierModelChangeKind = "added"
+	SupplierModelRemoved  SupplierModelChangeKind = "removed"
+	SupplierModelRepriced SupplierModelChangeKind = "repriced"
+)
+
+// SupplierModelChange is one row a save added, removed or repriced. Discounts
+// are the share of the list price paid, as in SupplierModel.DiscountPct:
+// OldDiscount is empty for an added row and NewDiscount for a removed one.
+type SupplierModelChange struct {
+	Kind        SupplierModelChangeKind
+	Name        string
+	Variant     string
+	OldDiscount *float64
+	NewDiscount *float64
+}
+
+// SupplierModelDiff lists what changed between two versions of a supplier's
+// model list, matched by row id: a row with an id only in after was added, an id
+// only in before was removed, and a row whose discount differs was repriced.
+// Edits to other fields are not reported.
+func SupplierModelDiff(before, after []SupplierModel) []SupplierModelChange {
+	previous := make(map[int]SupplierModel, len(before))
+	for _, m := range before {
+		previous[m.Id] = m
+	}
+	changes := make([]SupplierModelChange, 0)
+	kept := make(map[int]bool, len(after))
+	for _, m := range after {
+		kept[m.Id] = true
+		old, existed := previous[m.Id]
+		switch {
+		case !existed:
+			changes = append(changes, SupplierModelChange{Kind: SupplierModelAdded, Name: m.ModelName, Variant: m.Variant, NewDiscount: m.DiscountPct})
+		case !sameSupplierDiscount(old.DiscountPct, m.DiscountPct):
+			changes = append(changes, SupplierModelChange{Kind: SupplierModelRepriced, Name: m.ModelName, Variant: m.Variant, OldDiscount: old.DiscountPct, NewDiscount: m.DiscountPct})
+		}
+	}
+	for _, m := range before {
+		if !kept[m.Id] {
+			changes = append(changes, SupplierModelChange{Kind: SupplierModelRemoved, Name: m.ModelName, Variant: m.Variant, OldDiscount: m.DiscountPct})
+		}
+	}
+	return changes
+}
+
+// sameSupplierDiscount reports whether two stored discounts are the same to the
+// two decimals the column keeps.
+func sameSupplierDiscount(a, b *float64) bool {
+	if a == nil || b == nil {
+		return a == nil && b == nil
+	}
+	return math.Abs(*a-*b) < 0.005
 }
 
 // resolveSupplierOwner stores the name of the chosen admin with the record,

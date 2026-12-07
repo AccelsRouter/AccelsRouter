@@ -32,6 +32,7 @@ const (
 	MsgDistributorInvalidPlayground            = "distributor.invalid_playground_request"
 	MsgDistributorGroupAccessDenied            = "distributor.group_access_denied"
 	MsgDistributorGetChannelFailed             = "distributor.get_channel_failed"
+	MsgDistributorModelNotFound                = "distributor.model_not_found"
 	MsgDistributorNoAvailableChannel           = "distributor.no_available_channel"
 	MsgDistributorNoAvailableChannelTaskPlugin = "distributor.no_available_channel_task_plugin"
 	MsgDistributorInvalidParseModel            = "distributor.invalid_request_parse_model"
@@ -159,6 +160,19 @@ const (
 	MsgLarkUsageMonthlyValue = "lark.usage_monthly_value"
 	MsgLarkUsageMore         = "lark.usage_more"
 	MsgLarkUsageNote         = "lark.usage_note"
+)
+
+// Lark supplier archive model card. The same keys are used by pkg/larknotify.
+const (
+	MsgLarkSupplierModelsTitle        = "lark.supplier_models_title"
+	MsgLarkSupplierModelsFieldAdded   = "lark.supplier_models_field_added"
+	MsgLarkSupplierModelsFieldRemoved = "lark.supplier_models_field_removed"
+	MsgLarkSupplierModelsFieldPrice   = "lark.supplier_models_field_price"
+	MsgLarkSupplierModelsRow          = "lark.supplier_models_row"
+	MsgLarkSupplierModelsPriceRow     = "lark.supplier_models_price_row"
+	MsgLarkSupplierModelsNoDiscount   = "lark.supplier_models_no_discount"
+	MsgLarkSupplierModelsMore         = "lark.supplier_models_more"
+	MsgLarkSupplierModelsNote         = "lark.supplier_models_note"
 )
 
 // Lark vendor list price card. The same keys are used by pkg/larknotify.

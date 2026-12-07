@@ -82,9 +82,9 @@ type VendorPrice = {
   bands?: TimeBandPrices
   // The price sync offers this vendor price as the model's price.
   syncable: boolean
-  // Set for a task model, priced per image or per 1M video tokens instead
+  // Set for a task model, priced per image, 3D file or per 1M video tokens instead
   // of per input and output token; price.input is its first usage price.
-  usage?: 'image' | 'token'
+  usage?: 'image' | 'token' | '3d-file'
   // The usage prices themselves, to compare what the model charges with.
   usageTiers?: Array<{
     when?: Record<string, string>
@@ -223,6 +223,9 @@ export function CustomPricingPreview() {
             const peak = band('peak')
             const offPeak = band('off_peak')
             const usage = price.tiers?.find((tier) => tier.usage)?.usage
+            let usageKind: VendorPrice['usage'] = 'image'
+            if (usage && 'tokens' in usage) usageKind = 'token'
+            if (usage && 'generated_3d_files' in usage) usageKind = '3d-file'
             const lengthTiers = price.tiers?.filter(
               (tier) => !tier.band && !tier.usage
             )
@@ -233,7 +236,7 @@ export function CustomPricingPreview() {
                 source: price.provider,
                 syncable: price.syncable === true,
                 ...(usage && {
-                  usage: 'tokens' in usage ? 'token' : 'image',
+                  usage: usageKind,
                   usageTiers: price.tiers?.flatMap((tier) =>
                     tier.usage ? [{ when: tier.when, usage: tier.usage }] : []
                   ),
@@ -801,6 +804,20 @@ export function CustomPricingPreview() {
       text = `${formatUnit(entry.price.input)} · ${t('Per image')}`
     } else if (entry?.usage === 'token') {
       text = `${formatUnit(entry.price.input)} / ${t('1M token')}`
+    } else if (entry?.usage === '3d-file') {
+      const rates = (entry.usageTiers ?? []).flatMap(({ usage }) => {
+        const rate = usage.generated_3d_files
+        return rate === undefined ? [] : [rate]
+      })
+      if (rates.length) {
+        const min = Math.min(...rates)
+        const max = Math.max(...rates)
+        const amount =
+          min === max
+            ? formatUnit(min)
+            : `${formatUnit(min)}–${formatUnit(max)}`
+        text = `${amount} · ${t('Per 3D file')}`
+      }
     } else if (entry && price) text = unitText(price)
     return (
       <td

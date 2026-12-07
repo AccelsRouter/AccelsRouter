@@ -16,14 +16,19 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
+import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { getRouteApi } from '@tanstack/react-router'
+import { Download } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
+import { toast } from 'sonner'
+import { Button } from '@/components/ui/button'
 import { createServerError } from '@/lib/server-error-message'
 import { useTableUrlState } from '@/hooks/use-table-url-state'
 import { DataTablePage, useDataTable } from '@/components/data-table'
-import { getSuppliers } from '../api'
+import { getSupplierModelsExport, getSuppliers } from '../api'
 import { SUPPLIER_STATUS_OPTIONS } from '../constants'
+import { exportAllSupplierModelsCsv } from '../lib/export'
 import { useSuppliersColumns } from './suppliers-columns'
 
 const route = getRouteApi('/_authenticated/suppliers/')
@@ -51,6 +56,30 @@ export function SuppliersTable() {
       | string[]
       | undefined) ?? []
   const status = statusFilter[0] ?? ''
+  const [exporting, setExporting] = useState(false)
+
+  // The export holds every row the filters select, not just the page on screen.
+  const exportModels = async () => {
+    setExporting(true)
+    try {
+      const result = await getSupplierModelsExport({
+        keyword: globalFilter?.trim(),
+        status,
+      })
+      if (!result.success) {
+        throw createServerError(result, t('Failed to export supplier models'))
+      }
+      exportAllSupplierModelsCsv({ rows: result.data ?? [], t })
+    } catch (error) {
+      toast.error(
+        error instanceof Error
+          ? error.message
+          : t('Failed to export supplier models')
+      )
+    } finally {
+      setExporting(false)
+    }
+  }
 
   const { data, isLoading, isFetching } = useQuery({
     queryKey: [
@@ -107,6 +136,17 @@ export function SuppliersTable() {
       toolbarProps={{
         searchPlaceholder: t('Search by name, code or model...'),
         searchDebounceMs: 400,
+        preActions: (
+          <Button
+            variant='outline'
+            size='sm'
+            onClick={exportModels}
+            disabled={exporting}
+          >
+            <Download aria-hidden='true' />
+            {t('Export all models')}
+          </Button>
+        ),
         filters: [
           {
             columnId: 'status',

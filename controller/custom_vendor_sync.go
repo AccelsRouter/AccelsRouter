@@ -40,7 +40,9 @@ const customVendorDeepSeekPeak = `weekday("Asia/Shanghai") >= 1 && weekday("Asia
 // input price is ai, a separate image output price img_o, a separate price of
 // image input img and of cached image input img_cr.
 func customVendorTierBody(name string, tier customVendorTier) (string, bool) {
-	if tier.Output == nil || tier.Input <= 0 || !validCustomVendorNumber(tier.Input) || !validCustomVendorNumber(*tier.Output) {
+	hasAltInput := (tier.AudioInput != nil && validCustomVendorNumber(*tier.AudioInput) && *tier.AudioInput > 0) ||
+		(tier.ImageInput != nil && validCustomVendorNumber(*tier.ImageInput) && *tier.ImageInput > 0)
+	if tier.Output == nil || !validCustomVendorNumber(*tier.Output) || !validCustomVendorNumber(tier.Input) || (tier.Input <= 0 && !hasAltInput) {
 		return "", false
 	}
 	body := fmt.Sprintf("p * %s + c * %s", customVendorPriceText(tier.Input), customVendorPriceText(*tier.Output))
@@ -55,6 +57,9 @@ func customVendorTierBody(name string, tier customVendorTier) (string, bool) {
 	}
 	if tier.AudioInput != nil && validCustomVendorNumber(*tier.AudioInput) {
 		body += " + ai * " + customVendorPriceText(*tier.AudioInput)
+	}
+	if tier.AudioOutput != nil && validCustomVendorNumber(*tier.AudioOutput) {
+		body += " + ao * " + customVendorPriceText(*tier.AudioOutput)
 	}
 	if tier.ImageInput != nil && validCustomVendorNumber(*tier.ImageInput) {
 		body += " + img * " + customVendorPriceText(*tier.ImageInput)
@@ -111,6 +116,7 @@ func customVendorUsageExpr(schema map[string]jsplugin.UsageFieldSchema, tiers []
 			}
 		}
 		var terms, tests, names []string
+		var surcharge string
 		for _, key := range slices.Sorted(maps.Keys(usage)) {
 			if !validCustomVendorNumber(usage[key]) {
 				return "", false
@@ -122,6 +128,8 @@ func customVendorUsageExpr(schema map[string]jsplugin.UsageFieldSchema, tiers []
 				if _, counted := schema["input_images"]; counted {
 					terms = append(terms, `max(u("input_images") - 1, 0) * `+price)
 				}
+			case key == "per_request":
+				surcharge = price
 			case !declared:
 				// A fact the model never reports, such as a size it cannot output.
 			case field.Unit == "token":
@@ -132,6 +140,9 @@ func customVendorUsageExpr(schema map[string]jsplugin.UsageFieldSchema, tiers []
 		}
 		if len(terms) == 0 {
 			return "", false
+		}
+		if surcharge != "" {
+			terms = append(terms, surcharge)
 		}
 		for i, key := range keys {
 			switch {
@@ -160,10 +171,13 @@ func customVendorUsageExpr(schema map[string]jsplugin.UsageFieldSchema, tiers []
 	return expr.String(), true
 }
 
-// customVendorTimeBandExpr renders DeepSeek's peak and off-peak prices in the
-// shape of the built-in DeepSeek expressions.
+// customVendorTimeBandExpr renders DeepSeek-style peak and off-peak prices in
+// the shape of the built-in DeepSeek expressions.
 func customVendorTimeBandExpr(price customVendorPrice) (string, bool) {
-	if !strings.HasPrefix(price.Provider, customVendorDeepSeekProvider) || len(price.Tiers) != 2 ||
+	isDeepSeek := strings.HasPrefix(price.Provider, customVendorDeepSeekProvider) ||
+		strings.HasPrefix(price.Provider, customVendorBytePlusProvider)
+	isMioRouter := strings.HasPrefix(price.Provider, customMioRouterProvider)
+	if (!isDeepSeek && !isMioRouter) || len(price.Tiers) != 2 ||
 		price.Tiers[0].Band != "peak" || price.Tiers[1].Band != "off_peak" {
 		return "", false
 	}
@@ -177,6 +191,9 @@ func customVendorTimeBandExpr(price customVendorPrice) (string, bool) {
 			body += " + cr * " + customVendorPriceText(*tier.CacheRead)
 		}
 		leaves = append(leaves, fmt.Sprintf(`tier("%s", %s + c * %s)`, tier.Band, body, customVendorPriceText(*tier.Output)))
+	}
+	if isMioRouter {
+		return customAlibabaPeakHours + " ? " + leaves[0] + " : " + leaves[1], true
 	}
 	return customVendorDeepSeekPeak + " ? " + leaves[0] + " : " + leaves[1], true
 }

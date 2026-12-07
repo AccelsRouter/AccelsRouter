@@ -1,6 +1,7 @@
 package controller
 
 import (
+	"context"
 	"errors"
 	"io"
 	"maps"
@@ -12,10 +13,13 @@ import (
 	"unicode/utf8"
 
 	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/logger"
 	"github.com/QuantumNous/new-api/model"
+	"github.com/QuantumNous/new-api/pkg/larknotify"
 	"github.com/QuantumNous/new-api/service"
 	"github.com/QuantumNous/new-api/service/authz"
 
+	"github.com/bytedance/gopkg/util/gopool"
 	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
 )
@@ -74,6 +78,18 @@ func GetSuppliers(c *gin.Context) {
 	common.ApiSuccess(c, pageInfo)
 }
 
+// GetSupplierModelsExport returns every model row of the suppliers the keyword
+// and status select, for the export on the supplier list page. The web console
+// writes the file, so the column titles stay in one place.
+func GetSupplierModelsExport(c *gin.Context) {
+	rows, err := model.ExportSupplierModels(c.Query("keyword"), c.Query("status"))
+	if err != nil {
+		common.ApiError(c, err)
+		return
+	}
+	common.ApiSuccess(c, rows)
+}
+
 func GetSupplierStats(c *gin.Context) {
 	stats, err := model.GetSupplierStats()
 	if err != nil {
@@ -130,6 +146,10 @@ func UpdateSupplier(c *gin.Context) {
 		common.ApiErrorT(c, "Invalid parameters")
 		return
 	}
+	// Read before the save so the card can name the models it added, removed
+	// and repriced. A supplier that cannot be read here is one the save will
+	// report missing too; the notification is simply skipped.
+	beforeModels, modelsReadErr := model.GetSupplierModels(id)
 	before, after, err := model.UpdateSupplier(id, &req.Supplier, req.Models, c.GetInt("id"))
 	if err != nil {
 		supplierAPIError(c, err, "Supplier not found")
@@ -147,7 +167,49 @@ func UpdateSupplier(c *gin.Context) {
 		common.ApiError(c, err)
 		return
 	}
+	if modelsReadErr == nil {
+		notifySupplierModelChanges(detail.Models, beforeModels, detail.Supplier, c)
+	}
 	common.ApiSuccess(c, detail)
+}
+
+// notifySupplierModelChanges sends the procurement group a card listing the
+// models this save added, removed and repriced. Nothing is sent when the list
+// is unchanged, and the card goes out on a goroutine so the save is not held up
+// by the webhook.
+func notifySupplierModelChanges(after, before []model.SupplierModel, supplier model.Supplier, c *gin.Context) {
+	diff := model.SupplierModelDiff(before, after)
+	if len(diff) == 0 {
+		return
+	}
+	target := service.LarkAlertTarget()
+	if !target.Configured() {
+		return
+	}
+	report := larknotify.SupplierModelsReport{
+		SupplierCode: supplier.Code,
+		SupplierName: supplier.ShortName,
+		Operator:     c.GetString("username"),
+		At:           time.Now(),
+		Changes:      make([]larknotify.SupplierModelChange, 0, len(diff)),
+	}
+	for _, change := range diff {
+		report.Changes = append(report.Changes, larknotify.SupplierModelChange{
+			Kind:        larknotify.SupplierModelKind(change.Kind),
+			Model:       change.Name,
+			Variant:     change.Variant,
+			OldDiscount: change.OldDiscount,
+			NewDiscount: change.NewDiscount,
+		})
+	}
+	card := larknotify.SupplierModelsCard(report, service.LarkTranslator)
+	gopool.Go(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		if err := service.SendLarkCard(ctx, target, card); err != nil {
+			logger.LogError(ctx, "supplier model change card was not delivered: "+err.Error())
+		}
+	})
 }
 
 func DeleteSupplier(c *gin.Context) {
@@ -519,11 +581,19 @@ func PullSupplierChannelModels(c *gin.Context) {
 	if !ok {
 		return
 	}
+	// A pull adds models without touching prices; the card still tells the
+	// group which ones arrived.
+	beforeModels, modelsReadErr := model.GetSupplierModels(supplierID)
 	added, err := model.PullSupplierChannelModels(supplierID, channelID, c.GetInt("id"))
 	if err != nil {
 		supplierAPIError(c, err, "Supplier not found")
 		return
 	}
 	recordManageAudit(c, "supplier.channels.pull_models", map[string]any{"id": supplierID, "channel_id": channelID, "count": added})
+	if added > 0 && modelsReadErr == nil {
+		if detail, err := model.GetSupplierDetail(supplierID); err == nil {
+			notifySupplierModelChanges(detail.Models, beforeModels, detail.Supplier, c)
+		}
+	}
 	common.ApiSuccess(c, gin.H{"added": added})
 }
