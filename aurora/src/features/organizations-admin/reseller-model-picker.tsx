@@ -746,7 +746,8 @@ export function ResellerModelPicker(props: Props) {
                       </span>
                     ) : (
                       item.upstreams.map((u, idx) => {
-                        const checked = chosen.includes(u.channel_id)
+                        const order = chosen.indexOf(u.channel_id)
+                        const checked = order >= 0
                         const natures = upstreamNatureSummary(u)
                         const isCheapest = idx === 0 && u.discount_pct != null
                         return (
@@ -769,6 +770,11 @@ export function ResellerModelPicker(props: Props) {
                                   : 'bg-muted-foreground/30'
                               }`}
                             />
+                            {checked && chosen.length > 1 && (
+                              <span className='bg-primary text-primary-foreground rounded px-1 text-[10px] font-semibold tabular-nums'>
+                                #{order + 1}
+                              </span>
+                            )}
                             <span>{u.channel_name}</span>
                             {u.supplier_name && (
                               <span className='opacity-75'>
