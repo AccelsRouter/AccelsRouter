@@ -22,13 +22,14 @@ const (
 // requests whose facts equal When. "input_images_after_first" prices every
 // input image but the first.
 type customVendorTier struct {
-	Upper      float64  `json:"upper"`
-	Input      float64  `json:"input"`
-	Output     *float64 `json:"output"`
-	CacheRead  *float64 `json:"cache_read"`
-	CacheWrite *float64 `json:"cache_write,omitempty"`
-	AudioInput *float64 `json:"audio_input,omitempty"`
-	ImageInput *float64 `json:"image_input,omitempty"`
+	Upper       float64  `json:"upper"`
+	Input       float64  `json:"input"`
+	Output      *float64 `json:"output"`
+	CacheRead   *float64 `json:"cache_read"`
+	CacheWrite  *float64 `json:"cache_write,omitempty"`
+	AudioInput  *float64 `json:"audio_input,omitempty"`
+	AudioOutput *float64 `json:"audio_output,omitempty"`
+	ImageInput  *float64 `json:"image_input,omitempty"`
 	// ImageCacheRead is the price of cached image input where the vendor
 	// prices it apart from cached text input.
 	ImageCacheRead *float64 `json:"image_cache_read,omitempty"`
