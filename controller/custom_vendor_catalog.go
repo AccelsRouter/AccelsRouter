@@ -36,7 +36,7 @@ const (
 
 // customVendorSourcePriority decides which source wins when several price a model.
 var customVendorSourcePriority = []string{
-	customVendorManualSource, "alibaba", "z.ai", "deepseek", "kimi", "anthropic", "xai", "google", "openai", "byteplus", "volcengine", "tencent", "mulerouter", "miorouter",
+	customVendorManualSource, "alibaba", "z.ai", "deepseek", "kimi", "anthropic", "xai", "google", "openai", "minimax", "byteplus", "volcengine", "tencent", "mulerouter", "miorouter",
 }
 
 type customVendorSourceResult struct {
