@@ -770,6 +770,102 @@ func TestCustomAlibabaVendorNoteExplainsSkippedModels(t *testing.T) {
 	assert.Contains(t, note, "1 Qwen models skipped for unreadable prices (e.g. qwen-peaky (no prices))")
 }
 
+func TestParseCustomVolcengineMultiRowVideoTable(t *testing.T) {
+	common.OptionMapRWMutex.Lock()
+	if common.OptionMap == nil {
+		common.OptionMap = make(map[string]string)
+	}
+	prevRate, hadRate := common.OptionMap[customVendorCNYPerUSDOption]
+	common.OptionMap[customVendorCNYPerUSDOption] = "6.67"
+	common.OptionMapRWMutex.Unlock()
+	t.Cleanup(func() {
+		common.OptionMapRWMutex.Lock()
+		defer common.OptionMapRWMutex.Unlock()
+		if hadRate {
+			common.OptionMap[customVendorCNYPerUSDOption] = prevRate
+		} else {
+			delete(common.OptionMap, customVendorCNYPerUSDOption)
+		}
+	})
+
+	page := `
+|模型 |输出视频分辨率 |<br>在线推理单价（元/M token）<br> ||
+|---|---|---|---|
+|||<br>输入不含视频<br> |<br>输入包含视频<br> |
+|Doubao\-Seedance\-2.5 |480p、720p |<br>70.00<br> |<br>42.00<br> |
+||1080p |<br>77.00<br> |<br>46.00<br> |
+|Doubao\-Seedance\-2.0 |480p、720p |<br>46.00<br> |<br>28.00<br> |
+||1080p |<br>51.00<br> |<br>31.00<br> |
+||4K |<br>26.00<br> |<br>16.00<br> |
+|Doubao\-Seedance\-2.0\-fast |480p、720p |<br>37.00<br> |<br>22.00<br> |
+|Doubao\-Seedance\-2.0\-mini |480p、720p |<br>23.00<br> |<br>14.00<br> |
+`
+	prices, err := parseCustomVolcenginePricing([]byte(page))
+	require.NoError(t, err)
+	require.Contains(t, prices, "doubao-seedance-2-0")
+	assert.Len(t, prices["doubao-seedance-2-0"].Tiers, 8)
+	assert.Len(t, prices["doubao-seedance-2-5"].Tiers, 6)
+	assert.Len(t, prices["doubao-seedance-2-0-fast"].Tiers, 4)
+	assert.Len(t, prices["doubao-seedance-2-0-mini"].Tiers, 4)
+
+	expr, ok := customVendorSyncExpr("doubao-seedance-2-0-260128", prices["doubao-seedance-2-0"])
+	require.True(t, ok)
+	assert.Contains(t, expr, `tier("4k·video", u("tokens") * 2.398801 / 1000000)`)
+	assert.Contains(t, expr, `7.646177`)
+}
+
+func TestParseCustomMiniMaxPricing(t *testing.T) {
+	prices, err := parseCustomMiniMaxPricing(customVendorFixture(t, "minimax.md"))
+	require.NoError(t, err)
+
+	m4, ok := prices["minimax-m4"]
+	require.True(t, ok)
+	assert.Equal(t, customMiniMaxProvider, m4.Provider)
+	assert.Equal(t, 0.80, m4.Input)
+	require.NotNil(t, m4.Output)
+	assert.Equal(t, 3.10, *m4.Output)
+	require.NotNil(t, m4.CacheRead)
+	assert.Equal(t, 0.05, *m4.CacheRead)
+
+	flash, ok := prices["minimax-m3.1-flash"]
+	require.True(t, ok)
+	assert.Equal(t, 0.15, flash.Input)
+	require.NotNil(t, flash.Output)
+	assert.Equal(t, 0.60, *flash.Output)
+
+	// MiniMax-M3 uses Standard 50%-off tiers (0.30/1.20 <= 512k, 0.60/2.40 > 512k),
+	// ignoring the Priority* 1.5x tab.
+	m3, ok := prices["minimax-m3"]
+	require.True(t, ok)
+	require.Len(t, m3.Tiers, 2)
+	assert.Equal(t, 512000.0, m3.Tiers[0].Upper)
+	assert.Equal(t, 0.30, m3.Tiers[0].Input)
+	assert.Equal(t, 0.0, m3.Tiers[1].Upper)
+	assert.Equal(t, 0.60, m3.Tiers[1].Input)
+
+	h3Img, ok := prices["minimax-h3-image"]
+	require.True(t, ok)
+	assert.Equal(t, 2.30, h3Img.Input)
+	require.NotNil(t, h3Img.Output)
+	assert.Equal(t, 3.80, *h3Img.Output)
+	require.Len(t, h3Img.Tiers, 1)
+	require.NotNil(t, h3Img.Tiers[0].ImageInput)
+	assert.Equal(t, 1.50, *h3Img.Tiers[0].ImageInput)
+
+	assert.Equal(t, 0.0035, prices["image-01"].Input)
+	assert.Equal(t, 0.0035, prices["image-01-live"].Input)
+	assert.Equal(t, 100.0, prices["speech-2.8-hd"].Input)
+	assert.Equal(t, 60.0, prices["speech-2.8-turbo"].Input)
+
+	expr, ok := customVendorSyncExpr("minimax-m4", m4)
+	require.True(t, ok)
+	assert.Equal(t, `tier("base", p * 0.8 + c * 3.1 + cr * 0.05)`, expr)
+
+	m3Expr, ok := customVendorSyncExpr("minimax-m3", m3)
+	require.True(t, ok)
+	assert.Equal(t, `len <= 512000 ? tier("base", p * 0.3 + c * 1.2 + cr * 0.06) : tier("tier_2", p * 0.6 + c * 2.4 + cr * 0.12)`, m3Expr)
+}
+
 // An upstream's usage expression for a model no local task plugin serves is
 // flagged for the sync preview instead of failing the whole save; ordinary
 // token expressions and usage-free candidates are not.

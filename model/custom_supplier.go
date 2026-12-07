@@ -483,6 +483,73 @@ func syncSupplierModels(tx *gorm.DB, supplierID int, models []SupplierModel) err
 	return tx.Where("id IN ?", removed).Delete(&SupplierModel{}).Error
 }
 
+// GetSupplierModels returns a supplier's model rows in the order the archive
+// shows them.
+func GetSupplierModels(supplierID int) ([]SupplierModel, error) {
+	models := make([]SupplierModel, 0)
+	err := DB.Where("supplier_id = ?", supplierID).Order("sort asc, id asc").Find(&models).Error
+	return models, err
+}
+
+// SupplierModelChangeKind says what happened to one row of a supplier's model
+// list.
+type SupplierModelChangeKind string
+
+const (
+	SupplierModelAdded    SupplierModelChangeKind = "added"
+	SupplierModelRemoved  SupplierModelChangeKind = "removed"
+	SupplierModelRepriced SupplierModelChangeKind = "repriced"
+)
+
+// SupplierModelChange is one row a save added, removed or repriced. Discounts
+// are the share of the list price paid, as in SupplierModel.DiscountPct:
+// OldDiscount is empty for an added row and NewDiscount for a removed one.
+type SupplierModelChange struct {
+	Kind        SupplierModelChangeKind
+	Name        string
+	Variant     string
+	OldDiscount *float64
+	NewDiscount *float64
+}
+
+// SupplierModelDiff lists what changed between two versions of a supplier's
+// model list, matched by row id: a row with an id only in after was added, an id
+// only in before was removed, and a row whose discount differs was repriced.
+// Edits to other fields are not reported.
+func SupplierModelDiff(before, after []SupplierModel) []SupplierModelChange {
+	previous := make(map[int]SupplierModel, len(before))
+	for _, m := range before {
+		previous[m.Id] = m
+	}
+	changes := make([]SupplierModelChange, 0)
+	kept := make(map[int]bool, len(after))
+	for _, m := range after {
+		kept[m.Id] = true
+		old, existed := previous[m.Id]
+		switch {
+		case !existed:
+			changes = append(changes, SupplierModelChange{Kind: SupplierModelAdded, Name: m.ModelName, Variant: m.Variant, NewDiscount: m.DiscountPct})
+		case !sameSupplierDiscount(old.DiscountPct, m.DiscountPct):
+			changes = append(changes, SupplierModelChange{Kind: SupplierModelRepriced, Name: m.ModelName, Variant: m.Variant, OldDiscount: old.DiscountPct, NewDiscount: m.DiscountPct})
+		}
+	}
+	for _, m := range before {
+		if !kept[m.Id] {
+			changes = append(changes, SupplierModelChange{Kind: SupplierModelRemoved, Name: m.ModelName, Variant: m.Variant, OldDiscount: m.DiscountPct})
+		}
+	}
+	return changes
+}
+
+// sameSupplierDiscount reports whether two stored discounts are the same to the
+// two decimals the column keeps.
+func sameSupplierDiscount(a, b *float64) bool {
+	if a == nil || b == nil {
+		return a == nil && b == nil
+	}
+	return math.Abs(*a-*b) < 0.005
+}
+
 // resolveSupplierOwner stores the name of the chosen admin with the record,
 // so lists read without a join and the name survives the account's removal.
 func resolveSupplierOwner(tx *gorm.DB, s *Supplier) error {

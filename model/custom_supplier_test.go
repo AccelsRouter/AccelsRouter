@@ -426,3 +426,34 @@ func runSupplierToBdLeadScenario(t *testing.T) {
 	require.NoError(t, DB.Model(&BdLead{}).Where("code = ?", legacyCompany.Code).Count(&count).Error)
 	assert.Equal(t, int64(1), count)
 }
+
+func TestSupplierModelDiff(t *testing.T) {
+	discount := func(v float64) *float64 { return &v }
+	before := []SupplierModel{
+		{Id: 1, ModelName: "kept", DiscountPct: discount(75)},
+		{Id: 2, ModelName: "repriced", DiscountPct: nil},
+		{Id: 3, ModelName: "dropped", Variant: "azure", DiscountPct: discount(80)},
+		{Id: 5, ModelName: "rounding", DiscountPct: discount(75)},
+	}
+	after := []SupplierModel{
+		{Id: 1, ModelName: "kept", DiscountPct: discount(75)},
+		{Id: 2, ModelName: "repriced", DiscountPct: discount(70)},
+		{Id: 4, ModelName: "new", Variant: "v2", DiscountPct: discount(90)},
+		{Id: 5, ModelName: "rounding", DiscountPct: discount(75.004)},
+	}
+	changes := SupplierModelDiff(before, after)
+	require.Len(t, changes, 3)
+	assert.Equal(t, SupplierModelChange{Kind: SupplierModelRepriced, Name: "repriced", OldDiscount: nil, NewDiscount: discount(70)}, changes[0])
+	assert.Equal(t, SupplierModelChange{Kind: SupplierModelAdded, Name: "new", Variant: "v2", NewDiscount: discount(90)}, changes[1])
+	assert.Equal(t, SupplierModelChange{Kind: SupplierModelRemoved, Name: "dropped", Variant: "azure", OldDiscount: discount(80)}, changes[2])
+
+	// Nothing to report when the list is unchanged, and a discount that only
+	// moves below the stored precision is not a change.
+	assert.Empty(t, SupplierModelDiff(before, before))
+	assert.Empty(t, SupplierModelDiff(nil, nil))
+	// A row removed and added again under a new id is both, which is what happened.
+	readded := SupplierModelDiff([]SupplierModel{{Id: 7, ModelName: "m"}}, []SupplierModel{{Id: 8, ModelName: "m"}})
+	require.Len(t, readded, 2)
+	assert.Equal(t, SupplierModelAdded, readded[0].Kind)
+	assert.Equal(t, SupplierModelRemoved, readded[1].Kind)
+}

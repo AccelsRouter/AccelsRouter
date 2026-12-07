@@ -488,6 +488,40 @@ func parseCustomVolcenginePricing(page []byte) (map[string]customVendorPrice, er
 			rows := readCustomArkTable(table, map[string]string{"model": "模型名称", "condition": "条件", "input": "输入(非音频)", "audio": "输入(音频)", "cache": "缓存命中(非音频)", "output": "输出"})
 			maps.Copy(found, customArkVendorPrices(provider, rows, rate, false))
 		case customColumn(table.Header, "在线推理") >= 0:
+			resCol := customColumn(table.Header, "输出视频分辨率")
+			if resCol >= 0 && len(table.Rows) > 1 {
+				noneCol := customColumn(table.Rows[0], "输入不含视频")
+				videoCol := customColumn(table.Rows[0], "输入包含视频")
+				if noneCol >= 0 || videoCol >= 0 {
+					var currentModel string
+					videoTiers := make(map[string][]customVendorTier)
+					for _, row := range table.Rows[1:] {
+						if name := customArkModelName(customCell(row, 0)); name != "" {
+							currentModel = name
+						}
+						if currentModel == "" {
+							continue
+						}
+						resolutions := customArkResolution.FindAllString(customCell(row, resCol), -1)
+						if noneCol >= 0 {
+							if amounts := customArkAmounts(customCell(row, noneCol)); len(amounts) == 1 {
+								videoTiers[currentModel] = append(videoTiers[currentModel], customArkVideoTiers(resolutions, "none", amounts[0])...)
+							}
+						}
+						if videoCol >= 0 {
+							if amounts := customArkAmounts(customCell(row, videoCol)); len(amounts) == 1 {
+								videoTiers[currentModel] = append(videoTiers[currentModel], customArkVideoTiers(resolutions, "video", amounts[0])...)
+							}
+						}
+					}
+					for name, tiers := range videoTiers {
+						if price, ok := customArkUsagePrice(provider, tiers, rate, "tokens"); ok {
+							found[name] = price
+						}
+					}
+					continue
+				}
+			}
 			for _, row := range table.Rows {
 				online := customCell(row, customColumn(table.Header, "在线推理"))
 				var tiers []customVendorTier
