@@ -864,6 +864,12 @@ func TestParseCustomMiniMaxPricing(t *testing.T) {
 	m3Expr, ok := customVendorSyncExpr("minimax-m3", m3)
 	require.True(t, ok)
 	assert.Equal(t, `len <= 524288 ? tier("base", p * 0.3 + c * 1.2 + cr * 0.06) : tier("tier_2", p * 0.6 + c * 2.4 + cr * 0.12)`, m3Expr)
+
+	// An expression written with `p <= 524288` instead of `len <= 524288` must
+	// still select the upper tier at 524289 when probing output price.
+	currentWithP := `p <= 524288 ? tier("base", p * 0.3088 + c * 1.2353 + cr * 0.0618) : tier("tier_2", p * 0.6176 + c * 2.4706 + cr * 0.1235)`
+	_, _, _, _, below := customChargesBelow(currentWithP, m3Expr, nil)
+	assert.False(t, below)
 }
 
 // An upstream's usage expression for a model no local task plugin serves is
