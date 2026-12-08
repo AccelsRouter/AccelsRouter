@@ -458,6 +458,7 @@ function EditOrgDialog(props: {
   const [resellerMode, setResellerMode] = useState<'model' | 'channel'>('model')
   const [pickerDraft, setPickerDraft] =
     useState<ResellerModelPickerDraft | null>(null)
+  const [offerableDialogOpen, setOfferableDialogOpen] = useState(false)
   const [name, setName] = useState('')
   const [priceGroup, setPriceGroup] = useState('')
   const [status, setStatus] = useState<OrgStatus>('active')
@@ -691,14 +692,73 @@ function EditOrgDialog(props: {
   const pricingFields = (
     <>
       <Field label={t('2. Offerable models (blank = all)')}>
-        <ModelMultiPicker
-          value={offerableList}
-          onChange={(next) => setAllowedModels(next.join('\n'))}
-          catalog={boundCount > 0 ? covered : modelCatalog.list}
-          providers={boundCount > 0 ? boundProviders : modelCatalog.providers}
-          loading={summariesQuery.isLoading}
-          allowCustom
-        />
+        <div className='bg-muted/30 flex flex-wrap items-center justify-between gap-2 rounded-md border px-3 py-2'>
+          <div className='flex min-w-0 flex-1 flex-wrap items-center gap-1.5'>
+            {offerableList.length === 0 ? (
+              <span className='text-muted-foreground text-xs'>
+                {t('All models')}
+              </span>
+            ) : (
+              <>
+                <span className='text-xs font-medium tabular-nums'>
+                  {t('{{count}} models', { count: offerableList.length })}
+                </span>
+                {offerableList.slice(0, 5).map((m) => (
+                  <Badge
+                    key={m}
+                    variant='secondary'
+                    className='font-mono text-[11px]'
+                  >
+                    {m}
+                  </Badge>
+                ))}
+                {offerableList.length > 5 && (
+                  <span className='text-muted-foreground text-xs'>
+                    +{offerableList.length - 5}
+                  </span>
+                )}
+              </>
+            )}
+          </div>
+          <Button
+            type='button'
+            size='sm'
+            variant='outline'
+            onClick={() => setOfferableDialogOpen(true)}
+          >
+            {t('Select offerable models')}
+          </Button>
+        </div>
+        <Dialog
+          open={offerableDialogOpen}
+          onOpenChange={setOfferableDialogOpen}
+        >
+          <DialogContent className='flex max-h-[85vh] w-[95vw] max-w-3xl flex-col overflow-hidden'>
+            <DialogHeader>
+              <DialogTitle>{t('2. Offerable models (blank = all)')}</DialogTitle>
+            </DialogHeader>
+            <div className='min-h-0 flex-1 overflow-y-auto py-1'>
+              <ModelMultiPicker
+                value={offerableList}
+                onChange={(next) => setAllowedModels(next.join('\n'))}
+                catalog={boundCount > 0 ? covered : modelCatalog.list}
+                providers={
+                  boundCount > 0 ? boundProviders : modelCatalog.providers
+                }
+                loading={summariesQuery.isLoading}
+                allowCustom
+              />
+            </div>
+            <DialogFooter>
+              <Button
+                type='button'
+                onClick={() => setOfferableDialogOpen(false)}
+              >
+                {t('Done')}
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
         {/* Live coverage against the bound channels above. */}
         {offerableList.length > 0 &&
           (boundCount === 0 ? (

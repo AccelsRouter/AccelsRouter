@@ -5,6 +5,7 @@
     "Add models under Models and discounts first, then pick the ones this contract covers.": "Add models under Models and discounts first, then pick the ones this contract covers.",
     "Below wholesale": "Below wholesale",
     "Bind channels": "Bind channels",
+    "Select offerable models": "Select offerable models",
     "Bulk retail ratio (0, 2]:": "Bulk retail ratio (0, 2]:",
     "No models in your catalog match the current filter.": "No models in your catalog match the current filter.",
     "None checked = all {{n}} models allowed": "None checked = all {{n}} models allowed",
