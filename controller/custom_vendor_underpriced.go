@@ -32,7 +32,7 @@ const (
 	customMarketCNYPerUSDURL = "https://api.frankfurter.dev/v1/latest?from=USD&to=CNY"
 )
 
-var customBillingLengthBound = regexp.MustCompile(`\blen\s*<=?\s*([0-9]+)`)
+var customBillingLengthBound = regexp.MustCompile(`\b(?:len|p)\s*<=?\s*([0-9]+)`)
 
 // customChargesBelow finds where the current price of a model charges less
 // than its vendor list price: the unit both are compared at (what), what the
@@ -137,40 +137,56 @@ func customChargesBelow(current, vendor string, schema map[string]jsplugin.Usage
 		kinds := []struct{ variable, name string }{
 			{"p", "input"}, {"c", "output"}, {"cr", "cache read"}, {"cc", "cache write"}, {"ai", "audio input"}, {"img", "image input"},
 		}
-		// A million tokens of one kind; a kind the expression does not price
-		// by itself is charged as ordinary input.
-		million := func(expr, variable string, length float64) billingexpr.TokenParams {
-			params := billingexpr.TokenParams{Len: length}
+		// A million tokens of one kind at input length `length`. Passing P = length
+		// ensures expressions written with `p <= N` instead of `len <= N` select
+		// the same tier; subtracting the baseline `P = length` cost isolates the
+		// marginal rate of `variable` without adding input cost.
+		unitPerMillion := func(expr, variable string, length float64) (float64, bool) {
 			if variable != "c" && !billingexpr.UsedVars(expr)[variable] {
 				variable = "p"
 			}
-			switch variable {
-			case "p":
-				params.P = 1e6
-			case "c":
-				params.C = 1e6
-			case "cr":
-				params.CR = 1e6
-			case "cc":
-				params.CC = 1e6
-			case "ai":
-				params.AI = 1e6
-			case "img":
-				params.Img = 1e6
+			if variable == "p" {
+				c, ok := cost(expr, billingexpr.TokenParams{Len: length, P: length}, nil)
+				if !ok {
+					return 0, false
+				}
+				return c / length, true
 			}
-			return params
+			baseParams := billingexpr.TokenParams{Len: length, P: length}
+			baseCost, ok := cost(expr, baseParams, nil)
+			if !ok {
+				return 0, false
+			}
+			withVar := baseParams
+			switch variable {
+			case "c":
+				withVar.C = 1e6
+			case "cr":
+				withVar.CR = 1e6
+			case "cc":
+				withVar.CC = 1e6
+			case "ai":
+				withVar.AI = 1e6
+			case "img":
+				withVar.Img = 1e6
+			}
+			totalCost, ok := cost(expr, withVar, nil)
+			if !ok {
+				return 0, false
+			}
+			return (totalCost - baseCost) / 1e6, true
 		}
 		for _, tokens := range lengths {
 			for _, kind := range kinds {
 				if kind.variable != "p" && kind.variable != "c" && !billingexpr.UsedVars(vendor)[kind.variable] {
 					continue
 				}
-				theirs, ok := cost(vendor, million(vendor, kind.variable, tokens), nil)
-				ours, comparable := cost(current, million(current, kind.variable, tokens), nil)
+				theirs, ok := unitPerMillion(vendor, kind.variable, tokens)
+				ours, comparable := unitPerMillion(current, kind.variable, tokens)
 				if !ok || !comparable {
 					continue
 				}
-				compared := unit{what: kind.name, charged: ours / 1e6, listed: theirs / 1e6}
+				compared := unit{what: kind.name, charged: ours, listed: theirs}
 				if len(lengths) > 1 {
 					compared.length = int64(tokens)
 				}
