@@ -87,9 +87,9 @@ func parseCustomMiniMaxPricing(page []byte) (map[string]customVendorPrice, error
 					upper, _ := strconv.ParseFloat(m[1], 64)
 					switch strings.ToLower(m[2]) {
 					case "k":
-						upper *= 1000
+						upper *= 1024
 					case "m":
-						upper *= 1000000
+						upper *= 1024 * 1024
 					}
 					tier.Upper = upper
 				}

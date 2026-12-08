@@ -838,7 +838,7 @@ func TestParseCustomMiniMaxPricing(t *testing.T) {
 	m3, ok := prices["minimax-m3"]
 	require.True(t, ok)
 	require.Len(t, m3.Tiers, 2)
-	assert.Equal(t, 512000.0, m3.Tiers[0].Upper)
+	assert.Equal(t, 524288.0, m3.Tiers[0].Upper)
 	assert.Equal(t, 0.30, m3.Tiers[0].Input)
 	assert.Equal(t, 0.0, m3.Tiers[1].Upper)
 	assert.Equal(t, 0.60, m3.Tiers[1].Input)
@@ -863,7 +863,7 @@ func TestParseCustomMiniMaxPricing(t *testing.T) {
 
 	m3Expr, ok := customVendorSyncExpr("minimax-m3", m3)
 	require.True(t, ok)
-	assert.Equal(t, `len <= 512000 ? tier("base", p * 0.3 + c * 1.2 + cr * 0.06) : tier("tier_2", p * 0.6 + c * 2.4 + cr * 0.12)`, m3Expr)
+	assert.Equal(t, `len <= 524288 ? tier("base", p * 0.3 + c * 1.2 + cr * 0.06) : tier("tier_2", p * 0.6 + c * 2.4 + cr * 0.12)`, m3Expr)
 }
 
 // An upstream's usage expression for a model no local task plugin serves is
