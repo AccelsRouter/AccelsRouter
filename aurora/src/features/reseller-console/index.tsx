@@ -22,16 +22,19 @@ console: it manages the reseller's downstream customers and shows the wallet
 ledger. Only reachable by owners/admins of a reseller organization; anyone else
 sees a short placeholder.
 */
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { Loader2 } from 'lucide-react'
+import { Loader2, Search } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { formatQuotaWithCurrency } from '@/lib/currency'
+import { Dialog } from '@/components/dialog'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { SectionPageLayout } from '@/components/layout'
 import { OrgKeysPanel } from '@/features/org-keys'
+import { usePricingData } from '@/features/pricing/hooks'
 import {
   AllocationDialog,
   type AllocationMode,
@@ -59,6 +62,9 @@ export function ResellerConsole({ initialTab }: { initialTab?: string }) {
   const [tab, setTab] = useState(initialTab || 'customers')
   const [auditPage, setAuditPage] = useState(1)
   const [topUpOpen, setTopUpOpen] = useState(false)
+  const [wholesaleOpen, setWholesaleOpen] = useState(false)
+  const [wholesaleSearch, setWholesaleSearch] = useState('')
+  const [wholesaleVendor, setWholesaleVendor] = useState('ALL')
   const [inviteExistingOpen, setInviteExistingOpen] = useState(false)
   const [allocationMode, setAllocationMode] = useState<AllocationMode | null>(
     null
@@ -71,6 +77,40 @@ export function ResellerConsole({ initialTab }: { initialTab?: string }) {
   })
 
   const isReseller = self?.type === 'reseller'
+  const pricing = usePricingData(isReseller)
+
+  const wholesaleItems = useMemo(() => {
+    const entries = Object.entries(self?.wholesale_ratios ?? {})
+    if (entries.length === 0) return []
+    const vendorMap = new Map(
+      pricing.models.map((m) => [m.model_name, m.vendor_name ?? ''])
+    )
+    return entries
+      .map(([model, ratio]) => ({
+        model,
+        ratio,
+        vendor: vendorMap.get(model) || t('Other'),
+      }))
+      .sort((a, b) => a.model.localeCompare(b.model))
+  }, [self?.wholesale_ratios, pricing.models, t])
+
+  const wholesaleByVendor = useMemo(() => {
+    const counts = new Map<string, number>()
+    for (const item of wholesaleItems) {
+      counts.set(item.vendor, (counts.get(item.vendor) ?? 0) + 1)
+    }
+    return Array.from(counts.entries()).sort((a, b) => b[1] - a[1])
+  }, [wholesaleItems])
+
+  const filteredWholesale = useMemo(() => {
+    const q = wholesaleSearch.trim().toLowerCase()
+    return wholesaleItems.filter((item) => {
+      if (wholesaleVendor !== 'ALL' && item.vendor !== wholesaleVendor)
+        return false
+      if (q && !item.model.toLowerCase().includes(q)) return false
+      return true
+    })
+  }, [wholesaleItems, wholesaleSearch, wholesaleVendor])
 
   return (
     <SectionPageLayout>
@@ -112,15 +152,30 @@ export function ResellerConsole({ initialTab }: { initialTab?: string }) {
                   >
                     {self.status === 'active' ? t('Active') : t('Suspended')}
                   </Badge>
-                  {self.wholesale_ratios &&
-                    Object.keys(self.wholesale_ratios).length > 0 && (
-                      <span className='rounded-md bg-amber-500/15 px-2 py-0.5 text-xs font-semibold text-amber-600 ring-1 ring-amber-500/30 dark:text-amber-400'>
-                        {t('Per-model wholesale')}:{' '}
-                        {Object.entries(self.wholesale_ratios)
-                          .map(([m, r]) => `${m} ${r.toFixed(2)}`)
-                          .join(', ')}
+                  {wholesaleItems.length > 0 && (
+                    <button
+                      type='button'
+                      onClick={() => setWholesaleOpen(true)}
+                      className='hover:bg-amber-500/20 inline-flex flex-wrap items-center gap-1.5 rounded-md bg-amber-500/15 px-2.5 py-1 text-left text-xs font-medium text-amber-700 ring-1 ring-amber-500/30 transition-colors dark:text-amber-300'
+                    >
+                      <span className='font-semibold'>
+                        {t('Per-model wholesale')} ({wholesaleItems.length})
                       </span>
-                    )}
+                      {wholesaleByVendor.slice(0, 6).map(([vendor, count]) => (
+                        <span
+                          key={vendor}
+                          className='bg-background/70 rounded px-1.5 py-0.5 text-[11px] tabular-nums'
+                        >
+                          {vendor} ({count})
+                        </span>
+                      ))}
+                      {wholesaleByVendor.length > 6 && (
+                        <span className='text-[11px] opacity-75'>
+                          +{wholesaleByVendor.length - 6}
+                        </span>
+                      )}
+                    </button>
+                  )}
                 </div>
               </div>
               <div className='flex flex-col items-end'>
@@ -228,6 +283,93 @@ export function ResellerConsole({ initialTab }: { initialTab?: string }) {
           open={topUpOpen}
           onClose={() => setTopUpOpen(false)}
         />
+        <Dialog
+          open={wholesaleOpen}
+          onOpenChange={(open) => {
+            if (!open) {
+              setWholesaleOpen(false)
+              setWholesaleSearch('')
+              setWholesaleVendor('ALL')
+            }
+          }}
+          title={`${t('Per-model wholesale')} (${wholesaleItems.length})`}
+          contentClassName='flex max-h-[85vh] w-[95vw] flex-col sm:max-w-3xl'
+          bodyClassName='flex min-h-0 flex-1 flex-col gap-3 overflow-hidden'
+          footer={
+            <div className='flex w-full items-center justify-between gap-2'>
+              <span className='text-muted-foreground text-xs'>
+                {t('Showing {{shown}} of {{total}} models', {
+                  shown: filteredWholesale.length,
+                  total: wholesaleItems.length,
+                })}
+              </span>
+              <Button size='sm' onClick={() => setWholesaleOpen(false)}>
+                {t('Close')}
+              </Button>
+            </div>
+          }
+        >
+          <div className='flex flex-col gap-2'>
+            <div className='relative'>
+              <Search className='text-muted-foreground absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2' />
+              <Input
+                value={wholesaleSearch}
+                onChange={(e) => setWholesaleSearch(e.target.value)}
+                placeholder={t('Search models...')}
+                className='h-8 pl-8 text-xs'
+              />
+            </div>
+            <div className='flex flex-wrap gap-1.5'>
+              <Button
+                type='button'
+                size='xs'
+                variant={wholesaleVendor === 'ALL' ? 'default' : 'outline'}
+                onClick={() => setWholesaleVendor('ALL')}
+              >
+                {t('All')} ({wholesaleItems.length})
+              </Button>
+              {wholesaleByVendor.map(([vendor, count]) => (
+                <Button
+                  key={vendor}
+                  type='button'
+                  size='xs'
+                  variant={wholesaleVendor === vendor ? 'default' : 'outline'}
+                  onClick={() => setWholesaleVendor(vendor)}
+                >
+                  {vendor} ({count})
+                </Button>
+              ))}
+            </div>
+          </div>
+          <div className='min-h-0 flex-1 overflow-y-auto rounded-md border'>
+            <div className='divide-y'>
+              {filteredWholesale.map((item) => (
+                <div
+                  key={item.model}
+                  className='flex items-center justify-between gap-3 px-3 py-2'
+                >
+                  <div className='flex min-w-0 items-center gap-2'>
+                    <span className='font-mono text-xs font-medium break-all sm:text-sm'>
+                      {item.model}
+                    </span>
+                    <Badge variant='secondary' className='shrink-0 text-[10px]'>
+                      {item.vendor}
+                    </Badge>
+                  </div>
+                  <span
+                    className={`shrink-0 rounded px-2 py-0.5 text-xs font-semibold tabular-nums ${
+                      item.ratio > 1
+                        ? 'bg-amber-500 text-white'
+                        : 'bg-amber-500/15 text-amber-700 dark:text-amber-300'
+                    }`}
+                  >
+                    {Number(item.ratio.toFixed(4))}
+                  </span>
+                </div>
+              ))}
+            </div>
+          </div>
+        </Dialog>
       </SectionPageLayout.Content>
     </SectionPageLayout>
   )

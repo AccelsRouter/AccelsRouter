@@ -277,7 +277,7 @@ export function CustomerOfferDialog(props: {
         if (!open) props.onClose()
       }}
     >
-      <DialogContent className='flex max-h-[88vh] max-w-4xl flex-col'>
+      <DialogContent className='flex max-h-[88vh] w-[95vw] flex-col overflow-hidden sm:max-w-4xl'>
         <DialogHeader>
           <DialogTitle>{t('Models and pricing')}</DialogTitle>
           <DialogDescription>{customer?.org.name}</DialogDescription>
@@ -439,20 +439,24 @@ export function CustomerOfferDialog(props: {
                         }`}
                       >
                         <div className='flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between'>
-                          <div className='flex min-w-0 items-center gap-2'>
+                          <div className='flex min-w-0 flex-1 flex-wrap items-center gap-2'>
                             <Checkbox
                               checked={isSelected}
                               onCheckedChange={(v) => toggle(m, Boolean(v))}
+                              className='shrink-0'
                             />
-                            <span className='font-mono text-xs font-semibold break-all sm:text-sm'>
+                            <span className='font-mono text-xs font-semibold sm:text-sm'>
                               {m}
                             </span>
                             {modelVendor !== NO_VENDOR && (
-                              <Badge variant='secondary' className='text-[10px]'>
+                              <Badge
+                                variant='secondary'
+                                className='shrink-0 text-[10px]'
+                              >
                                 {modelVendor}
                               </Badge>
                             )}
-                            <span className='text-muted-foreground text-[11px] tabular-nums'>
+                            <span className='text-muted-foreground shrink-0 text-[11px] whitespace-nowrap tabular-nums'>
                               {t('Wholesale: {{ratio}}', {
                                 ratio: floor.toFixed(2),
                               })}
@@ -460,7 +464,7 @@ export function CustomerOfferDialog(props: {
                           </div>
 
                           <div className='flex shrink-0 items-center gap-2 pl-6 sm:pl-0'>
-                            <span className='text-muted-foreground text-xs'>
+                            <span className='text-muted-foreground text-xs whitespace-nowrap'>
                               {t('Retail')}
                             </span>
                             <Input
