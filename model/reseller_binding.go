@@ -5,10 +5,11 @@
 // when the customer has paid the platform before, so a reseller cannot take
 // over the platform's own clients unnoticed.
 //
-// A customer bound this way always pays for itself (FundingMode "direct"):
-// its wallet holds its own money, which cannot be mixed with an allowance a
-// reseller grants and later reclaims. Only a reseller the platform allows to
-// have self-funded customers can therefore bind one.
+// A customer bound through a direct-pay-enabled reseller pays for itself
+// (FundingMode "direct"): its wallet holds its own money, which cannot be
+// mixed with an allowance a reseller grants and later reclaims. A prepaid
+// reseller (DirectPayEnabled == false) can only bind zero-balance accounts or
+// organizations with no prior platform payments, which become prepaid customers.
 package model
 
 import (
@@ -47,8 +48,9 @@ const (
 )
 
 var (
-	ErrBindNotOffered      = common.NewMessage("This distributor cannot take on existing organizations")
-	ErrBindRequestGone     = common.NewMessage("This request is no longer open")
+	ErrBindNotOffered         = common.NewMessage("This distributor cannot take on existing organizations")
+	ErrBindPrepaidZeroBalance = common.NewMessage("Only an account or organization with zero balance and no prior platform payments can join a prepaid distributor")
+	ErrBindRequestGone        = common.NewMessage("This request is no longer open")
 	ErrBindOwnerOnly       = common.NewMessage("Only the organization owner can do this")
 	ErrBindAlreadyCustomer = common.NewMessage("This organization already belongs to a distributor; leave it first")
 	ErrBindOrgNotEligible  = common.NewMessage("Only an active enterprise organization on the standard price group can join a distributor")
@@ -179,8 +181,8 @@ func describeBindRequests(rows []*ResellerBindRequest) {
 	}
 }
 
-// bindableReseller is the reseller a request names, when it may still take on
-// an existing organization: active, and allowed self-funded customers.
+// bindableReseller is the reseller a request names, when it is active and may
+// take on customers.
 func bindableReseller(tx *gorm.DB, resellerOrgId int) (*Organization, error) {
 	var reseller Organization
 	err := tx.Where("id = ?", resellerOrgId).First(&reseller).Error
@@ -190,10 +192,31 @@ func bindableReseller(tx *gorm.DB, resellerOrgId int) (*Organization, error) {
 	if err != nil {
 		return nil, err
 	}
-	if reseller.Type != OrgTypeReseller || reseller.Status != OrgStatusActive || !reseller.DirectPayEnabled {
+	if reseller.Type != OrgTypeReseller || reseller.Status != OrgStatusActive {
 		return nil, ErrBindNotOffered
 	}
 	return &reseller, nil
+}
+
+// validateBindFundingEligibility enforces that a prepaid-only reseller
+// (DirectPayEnabled == false) can only onboard zero-balance accounts or
+// organizations with no prior platform payments, preventing customer-owned
+// funds from being mixed into a reseller-revocable allowance wallet.
+func validateBindFundingEligibility(tx *gorm.DB, reseller *Organization, cand *BindCandidate) error {
+	if reseller.DirectPayEnabled {
+		return nil
+	}
+	if cand.Org != nil && (cand.Org.FundingMode == OrgFundingDirect || cand.Org.WalletQuota != 0) {
+		return ErrBindPrepaidZeroBalance
+	}
+	hasPaid, err := bindNeedsPlatformReview(tx, cand, true)
+	if err != nil {
+		return err
+	}
+	if hasPaid {
+		return ErrBindPrepaidZeroBalance
+	}
+	return nil
 }
 
 // BindCandidate is who would become the reseller's customer: an organization,
@@ -322,6 +345,8 @@ type ResellerBindOutlook struct {
 	OrgName string `json:"org_name"`
 	// FundingChanges: the organization starts paying by online top-up.
 	FundingChanges bool `json:"funding_changes"`
+	// DirectPay: true when the reseller uses direct top-up; false for prepaid.
+	DirectPay bool `json:"direct_pay"`
 	// NeedsReview: the platform approves this binding whatever the person
 	// does with a personal balance; bringing one along needs approval too.
 	NeedsReview bool `json:"needs_review"`
@@ -335,19 +360,25 @@ type ResellerBindOutlook struct {
 // ResellerBindOutlookFor resolves what binding to the reseller would change for
 // the user, or the reason it cannot happen.
 func ResellerBindOutlookFor(resellerOrgId, userId int) (*ResellerBindOutlook, error) {
-	if _, err := bindableReseller(DB, resellerOrgId); err != nil {
+	reseller, err := bindableReseller(DB, resellerOrgId)
+	if err != nil {
 		return nil, err
 	}
 	cand, err := resolveBindCandidate(DB, resellerOrgId, userId)
 	if err != nil {
 		return nil, err
 	}
-	outlook := &ResellerBindOutlook{}
+	if err := validateBindFundingEligibility(DB, reseller, cand); err != nil {
+		return nil, err
+	}
+	outlook := &ResellerBindOutlook{
+		DirectPay: reseller.DirectPayEnabled,
+	}
 	memberIds := []int{userId}
 	if cand.Org != nil {
 		outlook.HasOrg = true
 		outlook.OrgName = cand.Org.Name
-		outlook.FundingChanges = cand.Org.FundingMode != OrgFundingDirect
+		outlook.FundingChanges = reseller.DirectPayEnabled && cand.Org.FundingMode != OrgFundingDirect
 		if err := DB.Model(&OrgAccount{}).Where("org_id = ?", cand.Org.Id).Pluck("user_id", &memberIds).Error; err != nil {
 			return nil, err
 		}
@@ -500,11 +531,15 @@ func ApplyToReseller(joinCode string, userId int, remark string) (*ResellerBindR
 	}
 	var req *ResellerBindRequest
 	err = DB.Transaction(func(tx *gorm.DB) error {
-		if _, err := bindableReseller(tx, resellerOrgId); err != nil {
+		reseller, err := bindableReseller(tx, resellerOrgId)
+		if err != nil {
 			return err
 		}
 		cand, err := resolveBindCandidate(tx, resellerOrgId, userId)
 		if err != nil {
+			return err
+		}
+		if err := validateBindFundingEligibility(tx, reseller, cand); err != nil {
 			return err
 		}
 		orgId := 0
@@ -678,11 +713,15 @@ func AcceptResellerBinding(code string, userId int, orgName string, transferBala
 		} else if req.CustomerUserId != userId {
 			return ErrBindRequestGone
 		}
-		if _, err := bindableReseller(tx, req.ResellerOrgId); err != nil {
+		reseller, err := bindableReseller(tx, req.ResellerOrgId)
+		if err != nil {
 			return err
 		}
 		cand, err := resolveBindCandidate(tx, req.ResellerOrgId, userId)
 		if err != nil {
+			return err
+		}
+		if err := validateBindFundingEligibility(tx, reseller, cand); err != nil {
 			return err
 		}
 		req.CustomerUserId = userId
@@ -699,7 +738,9 @@ func AcceptResellerBinding(code string, userId int, orgName string, transferBala
 			} else if taken {
 				return ErrOrgNameTaken
 			}
-			req.TransferBalance = transferBalance
+			if reseller.DirectPayEnabled {
+				req.TransferBalance = transferBalance
+			}
 		}
 		if pending, err := otherOpenBindRequest(tx, req.Id, userId, req.CustomerOrgId); err != nil {
 			return err
@@ -762,12 +803,20 @@ func ReviewResellerBinding(reqId, reviewerId int, approve bool, note string) (*R
 // customer side is resolved again, so whatever changed since it consented —
 // it joined another reseller, gave up ownership — stops the binding here.
 func activateResellerBinding(tx *gorm.DB, req *ResellerBindRequest) error {
-	if _, err := bindableReseller(tx, req.ResellerOrgId); err != nil {
+	reseller, err := bindableReseller(tx, req.ResellerOrgId)
+	if err != nil {
 		return err
 	}
 	cand, err := resolveBindCandidate(tx, req.ResellerOrgId, req.CustomerUserId)
 	if err != nil {
 		return err
+	}
+	if err := validateBindFundingEligibility(tx, reseller, cand); err != nil {
+		return err
+	}
+	fundingMode := ""
+	if reseller.DirectPayEnabled {
+		fundingMode = OrgFundingDirect
 	}
 	now := common.GetTimestamp()
 	if cand.Org != nil {
@@ -809,7 +858,7 @@ func activateResellerBinding(tx *gorm.DB, req *ResellerBindRequest) error {
 		}
 	}
 	if err := tx.Model(&Organization{}).Where("id = ?", req.CustomerOrgId).Updates(map[string]any{
-		"funding_mode": OrgFundingDirect, "retail_discounts": req.RetailDiscounts,
+		"funding_mode": fundingMode, "retail_discounts": req.RetailDiscounts,
 		"allowed_models": req.AllowedModels, "updated_time": now,
 	}).Error; err != nil {
 		return err

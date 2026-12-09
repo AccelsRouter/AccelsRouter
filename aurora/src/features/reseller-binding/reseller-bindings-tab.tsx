@@ -43,6 +43,7 @@ import { BindStatusBadge, OfferLine } from './status'
 export function ResellerBindingsSection(props: {
   inviteOpen: boolean
   onInviteOpenChange: (open: boolean) => void
+  directPayEnabled?: boolean
 }) {
   const { t } = useTranslation()
   const queryClient = useQueryClient()
@@ -91,9 +92,13 @@ export function ResellerBindingsSection(props: {
           {t('Bring in a registered account')}
         </h3>
         <p className='text-muted-foreground text-xs'>
-          {t(
-            'Turn an organization or person already registered into your customer, by email invitation or with your join link.'
-          )}
+          {props.directPayEnabled
+            ? t(
+                'Turn an organization or person already registered into your customer, by email invitation or with your join link.'
+              )
+            : t(
+                'Let new or zero-balance accounts with no prior platform payments join as your prepaid customers, by email invitation or with your join link.'
+              )}
         </p>
       </div>
       <div className='border-border/60 flex flex-col gap-3 rounded-lg border p-4'>

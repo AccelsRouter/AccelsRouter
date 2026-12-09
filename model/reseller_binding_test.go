@@ -143,9 +143,10 @@ func TestResellerBindingOfAPayingOrganizationWaitsForThePlatform(t *testing.T) {
 func TestResellerBindingRefusals(t *testing.T) {
 	f := newBindFixture(t)
 
+	notReseller := mustCreateOrg(t, "Bind Not Reseller", OrgTypeEnterprise, 0)
+	_, err := CreateResellerBindInvite(notReseller.Id, 1, "anyone@bind.test", "", "")
+	require.ErrorIs(t, err, ErrBindNotOffered, "a non-reseller organization cannot bind customers")
 	plain := mustCreateOrg(t, "Bind Plain Reseller", OrgTypeReseller, 0)
-	_, err := CreateResellerBindInvite(plain.Id, 1, "anyone@bind.test", "", "")
-	require.ErrorIs(t, err, ErrBindNotOffered, "a reseller without self-funded customers cannot bind one")
 
 	org, owner := f.ownedOrg("Bind Guarded")
 	member := f.user("bind-member", 0)
@@ -427,4 +428,56 @@ func TestPlatformOpensAnOrganizationForAUser(t *testing.T) {
 	require.Error(t, err)
 	_, err = OpenOrganizationForUser(person.Id, 1, "Owners Reseller", OrgTypeReseller, "", "")
 	require.NoError(t, err)
+}
+
+func TestPrepaidResellerBinding(t *testing.T) {
+	f := newBindFixture(t)
+	prepaidReseller := mustCreateOrg(t, "Prepaid Reseller", OrgTypeReseller, 0)
+	joinCode, err := GetResellerJoinCode(prepaidReseller.Id)
+	require.NoError(t, err)
+
+	// Zero-balance, never-paid personal user can apply via join code and become a prepaid customer.
+	freshUser := f.user("prepaid-fresh", 0)
+	applied, err := ApplyToReseller(joinCode.Code, freshUser.Id, "new customer")
+	require.NoError(t, err)
+	offered, err := OfferResellerBinding(prepaidReseller.Id, applied.Id, 1, `{"claude":0.9}`, "")
+	require.NoError(t, err)
+	accepted, err := AcceptResellerBinding(offered.Code, freshUser.Id, "Fresh Prepaid Co", true)
+	require.NoError(t, err)
+	assert.Equal(t, BindStatusCompleted, accepted.Status)
+	assert.False(t, accepted.NeedsReview)
+	assert.False(t, accepted.TransferBalance)
+	assert.Equal(t, prepaidReseller.Id, f.resellerOf(accepted.CustomerOrgId))
+	createdOrg, err := GetOrganizationById(accepted.CustomerOrgId)
+	require.NoError(t, err)
+	assert.Empty(t, createdOrg.FundingMode)
+	assert.Equal(t, 0, createdOrg.WalletQuota)
+
+	// Zero-balance, never-paid existing enterprise org can also join a prepaid reseller.
+	zeroOrg, zeroOwner := f.ownedOrg("Zero Prepaid Org")
+	invite, err := CreateResellerBindInvite(prepaidReseller.Id, 1, zeroOwner.Email, `{"gpt":0.85}`, "")
+	require.NoError(t, err)
+	acceptedOrg, err := AcceptResellerBinding(invite.Code, zeroOwner.Id, "", false)
+	require.NoError(t, err)
+	assert.Equal(t, BindStatusCompleted, acceptedOrg.Status)
+	boundOrg, err := GetOrganizationById(zeroOrg.Id)
+	require.NoError(t, err)
+	assert.Empty(t, boundOrg.FundingMode)
+
+	// Accounts or orgs with balance or prior platform payments are refused.
+	fundedUser := f.user("prepaid-funded", 100)
+	_, err = ResellerBindOutlookFor(prepaidReseller.Id, fundedUser.Id)
+	require.ErrorIs(t, err, ErrBindPrepaidZeroBalance)
+	_, err = ApplyToReseller(joinCode.Code, fundedUser.Id, "")
+	require.ErrorIs(t, err, ErrBindPrepaidZeroBalance)
+
+	paidUser := f.user("prepaid-paid", 0)
+	require.NoError(t, DB.Create(&TopUp{UserId: paidUser.Id, Status: common.TopUpStatusSuccess, Money: 10}).Error)
+	_, err = ApplyToReseller(joinCode.Code, paidUser.Id, "")
+	require.ErrorIs(t, err, ErrBindPrepaidZeroBalance)
+
+	directOrg, directOwner := f.ownedOrg("Already Direct Org")
+	require.NoError(t, UpdateOrganizationFields(directOrg.Id, map[string]any{"funding_mode": OrgFundingDirect}))
+	_, err = ApplyToReseller(joinCode.Code, directOwner.Id, "")
+	require.ErrorIs(t, err, ErrBindPrepaidZeroBalance)
 }

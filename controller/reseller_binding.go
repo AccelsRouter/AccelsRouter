@@ -99,7 +99,7 @@ func GetMyResellerJoinCode(c *gin.Context) {
 		common.ApiError(c, err)
 		return
 	}
-	common.ApiSuccess(c, gin.H{"code": code.Code, "enabled": code.Enabled, "available": reseller.DirectPayEnabled})
+	common.ApiSuccess(c, gin.H{"code": code.Code, "enabled": code.Enabled, "available": true, "direct_pay_enabled": reseller.DirectPayEnabled})
 }
 
 // UpdateMyResellerJoinCode — PUT /api/reseller/join-code {enabled?, rotate?}
@@ -124,7 +124,7 @@ func UpdateMyResellerJoinCode(c *gin.Context) {
 		return
 	}
 	model.RecordOrgAudit(reseller.Id, c.GetInt("id"), "bind.join_code", "", fmt.Sprintf("enabled=%t rotated=%t", code.Enabled, req.Rotate))
-	common.ApiSuccess(c, gin.H{"code": code.Code, "enabled": code.Enabled, "available": reseller.DirectPayEnabled})
+	common.ApiSuccess(c, gin.H{"code": code.Code, "enabled": code.Enabled, "available": true, "direct_pay_enabled": reseller.DirectPayEnabled})
 }
 
 // ListMyResellerBindRequests — GET /api/reseller/bind-requests

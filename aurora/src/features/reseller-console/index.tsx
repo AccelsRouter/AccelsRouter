@@ -208,18 +208,13 @@ export function ResellerConsole({ initialTab }: { initialTab?: string }) {
                   <CustomersTab
                     walletQuota={self.wallet_quota}
                     directPayEnabled={self.direct_pay_enabled ?? false}
-                    onInviteExisting={
-                      self.direct_pay_enabled
-                        ? () => setInviteExistingOpen(true)
-                        : undefined
-                    }
+                    onInviteExisting={() => setInviteExistingOpen(true)}
                   />
-                  {self.direct_pay_enabled && (
-                    <ResellerBindingsSection
-                      inviteOpen={inviteExistingOpen}
-                      onInviteOpenChange={setInviteExistingOpen}
-                    />
-                  )}
+                  <ResellerBindingsSection
+                    inviteOpen={inviteExistingOpen}
+                    onInviteOpenChange={setInviteExistingOpen}
+                    directPayEnabled={self.direct_pay_enabled ?? false}
+                  />
                 </div>
               </TabsContent>
               <TabsContent value='keys' className='pt-4'>

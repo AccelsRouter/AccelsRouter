@@ -393,30 +393,62 @@ function WhatChanges(props: {
                 { reseller }
               )}
         </li>
-        <li>
-          {t(
-            'The organization pays the platform itself, by online top-up into its own wallet. Redemption codes and subscriptions do not apply to it.'
-          )}
-        </li>
-        {outlook.personal_keys > 0 && (
-          <li>
-            {t(
-              'Personal API keys stop working: {{keys}} across {{members}} member(s). Keys of the organization keep working.',
-              { keys: outlook.personal_keys, members: outlook.members }
+        {outlook.direct_pay ? (
+          <>
+            <li>
+              {t(
+                'The organization pays the platform itself, by online top-up into its own wallet. Redemption codes and subscriptions do not apply to it.'
+              )}
+            </li>
+            {outlook.personal_keys > 0 && (
+              <li>
+                {t(
+                  'Personal API keys stop working: {{keys}} across {{members}} member(s). Keys of the organization keep working.',
+                  { keys: outlook.personal_keys, members: outlook.members }
+                )}
+              </li>
             )}
-          </li>
+            <li>
+              {t(
+                'Your own upstream keys (BYOK) cannot be used while you are a customer of a distributor.'
+              )}
+            </li>
+            <li>
+              {t(
+                'The owner can leave {{reseller}} at any time; the organization keeps its balance, members and API keys and goes back to list price.',
+                { reseller }
+              )}
+            </li>
+          </>
+        ) : (
+          <>
+            <li>
+              {t(
+                'The organization uses a spending allowance granted by {{reseller}}; online top-up, redemption codes, and subscriptions do not apply.',
+                { reseller }
+              )}
+            </li>
+            {outlook.personal_keys > 0 && (
+              <li>
+                {t(
+                  'Personal API keys stop working: {{keys}} across {{members}} member(s). Keys of the organization keep working.',
+                  { keys: outlook.personal_keys, members: outlook.members }
+                )}
+              </li>
+            )}
+            <li>
+              {t(
+                'Your own upstream keys (BYOK) cannot be used while you are a customer of a distributor.'
+              )}
+            </li>
+            <li>
+              {t(
+                'Only {{reseller}} can grant or revoke its allowance and end the relationship.',
+                { reseller }
+              )}
+            </li>
+          </>
         )}
-        <li>
-          {t(
-            'Your own upstream keys (BYOK) cannot be used while you are a customer of a distributor.'
-          )}
-        </li>
-        <li>
-          {t(
-            'The owner can leave {{reseller}} at any time; the organization keeps its balance, members and API keys and goes back to list price.',
-            { reseller }
-          )}
-        </li>
         {props.needsReview && (
           <li>
             {t(

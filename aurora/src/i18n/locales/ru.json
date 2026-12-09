@@ -8338,5 +8338,9 @@
     "Markup +{{pct}}%": "Наценка +{{pct}}%",
     "Full upstream sync started": "Полная синхронизация запущена",
     "Ratio must be within (0, 2].": "Коэффициент должен быть в пределах (0, 2]."
-  }
+  },
+  "Only an account or organization with zero balance and no prior platform payments can join a prepaid distributor": "К предоплатному дистрибьютору может присоединиться только аккаунт или организация с нулевым балансом и без прошлых платежей платформе",
+  "Let new or zero-balance accounts with no prior platform payments join as your prepaid customers, by email invitation or with your join link.": "Приглашайте новые аккаунты или аккаунты с нулевым балансом без прошлых платежей стать вашими предоплатными клиентами по e-mail или ссылке для вступления.",
+  "The organization uses a spending allowance granted by {{reseller}}; online top-up, redemption codes, and subscriptions do not apply.": "Организация использует лимит расходов, выделенный {{reseller}}; онлайн-пополнение, промокоды и подписки не применяются.",
+  "Only {{reseller}} can grant or revoke its allowance and end the relationship.": "Только {{reseller}} может выделять или отзывать лимит и прекращать сотрудничество."
 }

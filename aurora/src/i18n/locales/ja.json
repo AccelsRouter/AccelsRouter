@@ -8338,5 +8338,9 @@
     "Markup +{{pct}}%": "上乗せ +{{pct}}%",
     "Full upstream sync started": "全アップストリーム同期を開始しました",
     "Ratio must be within (0, 2].": "倍率は (0, 2] の範囲で指定してください。"
-  }
+  },
+  "Only an account or organization with zero balance and no prior platform payments can join a prepaid distributor": "残高がゼロでプラットフォームへの支払い履歴がないアカウントまたは組織のみが前払い販売代理店に参加できます",
+  "Let new or zero-balance accounts with no prior platform payments join as your prepaid customers, by email invitation or with your join link.": "メール招待または参加リンクを使って、新規または残高ゼロ・支払い履歴なしのアカウントを前払い顧客として受け入れます。",
+  "The organization uses a spending allowance granted by {{reseller}}; online top-up, redemption codes, and subscriptions do not apply.": "この組織は {{reseller}} が付与する利用枠を使用し、オンラインチャージ、引き換えコード、サブスクリプションは適用されません。",
+  "Only {{reseller}} can grant or revoke its allowance and end the relationship.": "利用枠の付与・回収および関係の終了は {{reseller}} のみが行えます。"
 }

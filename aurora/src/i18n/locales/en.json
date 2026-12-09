@@ -9875,5 +9875,9 @@
     "Available quantity": "Available quantity",
     "Official key": "Official key",
     "{{count}} model rows": "{{count}} model rows"
-  }
+  },
+  "Only an account or organization with zero balance and no prior platform payments can join a prepaid distributor": "Only an account or organization with zero balance and no prior platform payments can join a prepaid distributor",
+  "Let new or zero-balance accounts with no prior platform payments join as your prepaid customers, by email invitation or with your join link.": "Let new or zero-balance accounts with no prior platform payments join as your prepaid customers, by email invitation or with your join link.",
+  "The organization uses a spending allowance granted by {{reseller}}; online top-up, redemption codes, and subscriptions do not apply.": "The organization uses a spending allowance granted by {{reseller}}; online top-up, redemption codes, and subscriptions do not apply.",
+  "Only {{reseller}} can grant or revoke its allowance and end the relationship.": "Only {{reseller}} can grant or revoke its allowance and end the relationship."
 }
