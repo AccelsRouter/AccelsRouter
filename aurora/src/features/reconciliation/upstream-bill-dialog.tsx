@@ -26,7 +26,7 @@ input / output / cached tokens; task models (video, image) compare requests
 and cost, since a bill carries no seconds.
 */
 import { useMemo, useState } from 'react'
-import { useMutation, useQuery } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { AlertTriangle, Download, Loader2 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { formatQuotaWithCurrency, usdFromQuota } from '@/lib/currency'
@@ -34,6 +34,7 @@ import dayjs from '@/lib/dayjs'
 import { formatNumber } from '@/lib/format'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
+import { Checkbox } from '@/components/ui/checkbox'
 import { Field, FieldGroup, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
@@ -43,6 +44,8 @@ import {
   compareAlibabaBill,
   compareBytePlusBill,
   compareUpstreamBill,
+  deleteBytePlusBillCredentials,
+  getBytePlusBillCredentials,
   type UpstreamBillExpected,
   type UpstreamBillReport,
   type UpstreamBillRow,
@@ -517,10 +520,14 @@ export function UpstreamBillDialog(props: {
   const [source, setSource] = useState<BillSource>('file')
   const [period, setPeriod] = useState(BILL_PERIODS[0])
   const [scope, setScope] = useState<UpstreamBillScope>('channel_key')
+  const queryClient = useQueryClient()
   const [channelId, setChannelId] = useState('')
   const [file, setFile] = useState<File | null>(null)
   const [zone, setZone] = useState(AUTO_ZONE)
   const [rateText, setRateText] = useState('')
+  const [bpAccessKey, setBpAccessKey] = useState('')
+  const [bpSecretKey, setBpSecretKey] = useState('')
+  const [bpSaveCreds, setBpSaveCreds] = useState(true)
   const [report, setReport] = useState<UpstreamBillReport | null>(null)
   // What each bill source compares, as the dialog's description.
   const descriptions: Record<BillSource, string> = {
@@ -548,16 +555,43 @@ export function UpstreamBillDialog(props: {
     [channels.data]
   )
 
+  const savedBpCreds = useQuery({
+    queryKey: ['byteplus-bill-creds', Number(channelId)],
+    queryFn: () => getBytePlusBillCredentials(Number(channelId)),
+    enabled: props.open && source === 'byteplus' && Number(channelId) > 0,
+  })
+  const clearBpCreds = useMutation({
+    mutationFn: () => deleteBytePlusBillCredentials(Number(channelId)),
+    onSuccess: () => {
+      queryClient.invalidateQueries({
+        queryKey: ['byteplus-bill-creds', Number(channelId)],
+      })
+    },
+  })
+
   const mutation = useMutation({
     mutationFn: () => {
       const billZone = zone === AUTO_ZONE ? undefined : Number(zone)
       if (source === 'byteplus')
-        return compareBytePlusBill(Number(channelId), period, scope, billZone)
+        return compareBytePlusBill(Number(channelId), period, scope, billZone, {
+          accessKey: bpAccessKey,
+          secretKey: bpSecretKey,
+          saveCredentials: bpSaveCreds,
+        })
       if (source === 'alibaba')
         return compareAlibabaBill(Number(channelId), period, scope, billZone)
       return compareUpstreamBill(Number(channelId), file as File, billZone)
     },
-    onSuccess: setReport,
+    onSuccess: (data) => {
+      setReport(data)
+      if (source === 'byteplus' && bpSaveCreds && bpAccessKey.trim() && bpSecretKey.trim()) {
+        setBpAccessKey('')
+        setBpSecretKey('')
+        queryClient.invalidateQueries({
+          queryKey: ['byteplus-bill-creds', Number(channelId)],
+        })
+      }
+    },
   })
 
   const rate = Number(rateText) > 0 ? Number(rateText) : 0
@@ -670,6 +704,58 @@ export function UpstreamBillDialog(props: {
                 </NativeSelectOption>
               </NativeSelect>
             </Field>
+            {source === 'byteplus' && Number(channelId) > 0 && (
+              <div className='border-border/60 bg-muted/20 flex flex-col gap-2.5 rounded-md border p-3 sm:col-span-2'>
+                <div className='flex flex-wrap items-center justify-between gap-2 text-xs'>
+                  <span className='font-medium'>
+                    {t('Channel BytePlus AK/SK (optional)')}
+                  </span>
+                  {savedBpCreds.data?.configured ? (
+                    <div className='flex items-center gap-2'>
+                      <span className='text-muted-foreground font-mono'>
+                        {t('Saved for this channel')}: {savedBpCreds.data.access_key}
+                      </span>
+                      <Button
+                        type='button'
+                        size='sm'
+                        variant='ghost'
+                        className='h-6 px-2 text-xs'
+                        disabled={clearBpCreds.isPending}
+                        onClick={() => clearBpCreds.mutate()}
+                      >
+                        {t('Clear')}
+                      </Button>
+                    </div>
+                  ) : (
+                    <span className='text-muted-foreground'>
+                      {t('Leave blank to use global BytePlus credentials')}
+                    </span>
+                  )}
+                </div>
+                <div className='grid gap-2 sm:grid-cols-2'>
+                  <Input
+                    value={bpAccessKey}
+                    onChange={(e) => setBpAccessKey(e.target.value)}
+                    placeholder={t('Access Key ID')}
+                    className='h-8 font-mono text-xs'
+                  />
+                  <Input
+                    type='password'
+                    value={bpSecretKey}
+                    onChange={(e) => setBpSecretKey(e.target.value)}
+                    placeholder={t('Secret Access Key')}
+                    className='h-8 font-mono text-xs'
+                  />
+                </div>
+                <label className='text-muted-foreground flex items-center gap-2 text-xs'>
+                  <Checkbox
+                    checked={bpSaveCreds}
+                    onCheckedChange={(v) => setBpSaveCreds(Boolean(v))}
+                  />
+                  {t('Save credentials for this channel')}
+                </label>
+              </div>
+            )}
           </>
         ) : (
           <Field>

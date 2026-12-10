@@ -1111,3 +1111,33 @@ export function listResellerSettlementAdjustments(): Promise<
 export function listResellerPayouts(): Promise<ResellerPayoutRow[]> {
   return resellerPage('/api/reseller/payouts')
 }
+
+export async function updateMyOrgLowBalanceThreshold(
+  threshold: number
+): Promise<{
+  low_balance_threshold: number
+  effective_low_balance_threshold: number
+}> {
+  const res = await api.put<
+    ApiResp<{
+      low_balance_threshold: number
+      effective_low_balance_threshold: number
+    }>
+  >('/api/organization/low-balance-threshold', { threshold })
+  return unwrap(res, 'Failed to update low-balance threshold')
+}
+
+export async function updateMyResellerLowBalanceThreshold(
+  threshold: number
+): Promise<{
+  low_balance_threshold: number
+  effective_low_balance_threshold: number
+}> {
+  const res = await api.put<
+    ApiResp<{
+      low_balance_threshold: number
+      effective_low_balance_threshold: number
+    }>
+  >('/api/reseller/low-balance-threshold', { threshold })
+  return unwrap(res, 'Failed to update low-balance threshold')
+}

@@ -7,6 +7,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/constant"
@@ -188,4 +189,71 @@ func TestChannelNoticesFollowEachAdministratorsSwitch(t *testing.T) {
 			"channel_test 通道测试完成",
 		},
 	}, received)
+}
+
+func TestOrgLowBalanceAlert(t *testing.T) {
+	previousDB := model.DB
+	previousEnabled, previousThreshold := common.QuotaRemindEnabled, common.QuotaRemindThreshold
+	common.OptionMapRWMutex.Lock()
+	if common.OptionMap == nil {
+		common.OptionMap = map[string]string{}
+	}
+	prevOpt := common.OptionMap[model.CustomOrgLowBalanceThresholdsOption]
+	common.OptionMap[model.CustomOrgLowBalanceThresholdsOption] = ""
+	common.OptionMapRWMutex.Unlock()
+	t.Cleanup(func() {
+		model.DB = previousDB
+		common.QuotaRemindEnabled, common.QuotaRemindThreshold = previousEnabled, previousThreshold
+		common.OptionMapRWMutex.Lock()
+		common.OptionMap[model.CustomOrgLowBalanceThresholdsOption] = prevOpt
+		common.OptionMapRWMutex.Unlock()
+	})
+
+	database, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
+	require.NoError(t, err)
+	sqlDB, err := database.DB()
+	require.NoError(t, err)
+	sqlDB.SetMaxOpenConns(1)
+	t.Cleanup(func() { require.NoError(t, sqlDB.Close()) })
+	require.NoError(t, database.AutoMigrate(
+		&model.Option{}, &model.User{}, &model.Organization{}, &model.OrgAccount{},
+		&model.ResellerAdmin{}, &model.ResellerCustomerLink{}, &model.CustomNotification{},
+	))
+	model.DB = database
+
+	owner := &model.User{Username: "org-owner", DisplayName: "Owner", Email: "owner@org.test", Status: common.UserStatusEnabled}
+	require.NoError(t, database.Create(owner).Error)
+	org := &model.Organization{Name: "Acme Org", Type: model.OrgTypeEnterprise, Status: model.OrgStatusActive, OwnerUserId: owner.Id, WalletQuota: 400}
+	require.NoError(t, database.Create(org).Error)
+	require.NoError(t, database.Create(&model.OrgAccount{OrgId: org.Id, UserId: owner.Id, Role: model.OrgRoleOwner, Status: model.OrgStatusActive}).Error)
+
+	// Inherits global threshold when enabled.
+	common.QuotaRemindEnabled = true
+	common.QuotaRemindThreshold = 1000
+	ResetOrgLowBalanceAlert(org.Id)
+	now := time.Now()
+	checkOrgLowBalance(org.Id, now)
+
+	var notices []model.CustomNotification
+	require.NoError(t, database.Where("user_id = ?", owner.Id).Find(&notices).Error)
+	require.Len(t, notices, 1)
+
+	// Subsequent checks (even days later) do not re-alert while still below threshold.
+	checkOrgLowBalance(org.Id, now.Add(48*time.Hour))
+	require.NoError(t, database.Where("user_id = ?", owner.Id).Find(&notices).Error)
+	assert.Len(t, notices, 1)
+
+	// Top-up back above threshold resets the alert state; dropping below again alerts once more.
+	require.NoError(t, database.Model(org).Update("wallet_quota", 1500).Error)
+	checkOrgLowBalance(org.Id, now.Add(49*time.Hour))
+	require.NoError(t, database.Model(org).Update("wallet_quota", 300).Error)
+	checkOrgLowBalance(org.Id, now.Add(50*time.Hour))
+	require.NoError(t, database.Where("user_id = ?", owner.Id).Find(&notices).Error)
+	assert.Len(t, notices, 2)
+
+	// Custom org threshold overrides global; -1 disables.
+	require.NoError(t, model.SetOrgLowBalanceThreshold(org.Id, 2500))
+	assert.Equal(t, 2500, model.EffectiveOrgLowBalanceThreshold(org.Id))
+	require.NoError(t, model.SetOrgLowBalanceThreshold(org.Id, -1))
+	assert.Equal(t, 0, model.EffectiveOrgLowBalanceThreshold(org.Id))
 }

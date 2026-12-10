@@ -34,6 +34,7 @@ import { Loader2, LogOut } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import { formatQuotaWithCurrency } from '@/lib/currency'
+import { OrgLowBalanceSetting } from '@/components/org-low-balance-setting'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
@@ -204,6 +205,15 @@ export function OrganizationConsole({ initialTab }: { initialTab?: string }) {
                   <span className='text-lg font-bold tabular-nums'>
                     {formatQuotaWithCurrency(self.wallet_quota)}
                   </span>
+                  {canManage && (
+                    <OrgLowBalanceSetting
+                      scope='org'
+                      threshold={self.low_balance_threshold ?? 0}
+                      effectiveThreshold={
+                        self.effective_low_balance_threshold ?? 0
+                      }
+                    />
+                  )}
                 </div>
                 {self.role !== 'owner' && (
                   <Button

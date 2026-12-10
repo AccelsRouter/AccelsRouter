@@ -36,6 +36,12 @@ import {
 import { EmptyState } from '@/components/empty-state'
 import { Input } from '@/components/ui/input'
 import { LoadingState } from '@/components/loading-state'
+import {
+  ModelPricingSheetActions,
+  type ModelPricingSheetRow,
+  type SheetImportMode,
+  type ValidatedSheetRow,
+} from '@/components/model-pricing-sheet-dialog'
 import { ratioForModel } from '@/components/model-ratio-rows'
 import { usePricingData } from '@/features/pricing/hooks'
 import {
@@ -110,6 +116,10 @@ export function CustomerOfferDialog(props: {
     staleTime: 60_000,
   })
   const wholesale = self?.wholesale_ratios ?? {}
+
+  if (!customer && loadedId !== null) {
+    setLoadedId(null)
+  }
 
   if (
     customer &&
@@ -187,7 +197,9 @@ export function CustomerOfferDialog(props: {
     return twoDecimals(raw) && num > 0 && num <= 2 && num >= floor
   }
 
-  const limitsInvalid = Object.values(limitInputs).some((d) => !isDraftValid(d))
+  const limitsInvalid = Object.entries(limitInputs).some(
+    ([m, d]) => isModelActive(m) && !isDraftValid(d)
+  )
   const ratiosInvalid = catalog.some(
     (m) => isModelActive(m) && !ratioValidFor(m, ratioInputs[m] ?? '')
   )
@@ -240,7 +252,7 @@ export function CustomerOfferDialog(props: {
       }
       const modelLimits: Record<string, OrgModelLimit> = {}
       for (const [m, d] of Object.entries(limitInputs)) {
-        if (!isDraftValid(d)) continue
+        if (!isModelActive(m) || !isDraftValid(d)) continue
         const lim = draftToLimit(d)
         if (lim) modelLimits[m] = lim
       }
@@ -389,6 +401,51 @@ export function CustomerOfferDialog(props: {
                 >
                   {t('Apply')}
                 </Button>
+                <ModelPricingSheetActions
+                  scope='reseller'
+                  catalog={catalog}
+                  floorForModel={(m) => ratioForModel(m, wholesale)}
+                  currentRows={catalog
+                    .filter((m) => isModelActive(m))
+                    .map((m): ModelPricingSheetRow => {
+                      const lim = limitInputs[m]
+                      return {
+                        model_name: m,
+                        ratio: ratioInputs[m] ?? '',
+                        daily_spend_usd: lim?.dailyUsd ?? '',
+                        monthly_spend_usd: lim?.monthlyUsd ?? '',
+                        max_concurrency: lim?.concurrency ?? '',
+                        rpm: lim?.rpm ?? '',
+                        tpm: lim?.tpm ?? '',
+                      }
+                    })}
+                  onApply={(
+                    rows: ValidatedSheetRow[],
+                    mode: SheetImportMode
+                  ) => {
+                    setSelected((prev) => {
+                      const next =
+                        mode === 'replace' ? new Set<string>() : new Set(prev)
+                      for (const r of rows) next.add(r.modelName)
+                      return next
+                    })
+                    setRatioInputs((prev) => {
+                      const next = mode === 'replace' ? {} : { ...prev }
+                      for (const r of rows) {
+                        if (r.ratio) next[r.modelName] = r.ratio
+                        else delete next[r.modelName]
+                      }
+                      return next
+                    })
+                    setLimitInputs((prev) => {
+                      const next = mode === 'replace' ? {} : { ...prev }
+                      for (const r of rows) {
+                        if (r.hasLimit) next[r.modelName] = r.limit
+                      }
+                      return next
+                    })
+                  }}
+                />
                 <span className='text-muted-foreground ml-auto text-[11px]'>
                   {selected.size === 0
                     ? t('None checked = all {{n}} models allowed', {

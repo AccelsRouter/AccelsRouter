@@ -212,6 +212,8 @@ func SetApiRouter(router *gin.Engine) {
 			reconRoute.GET("/export", controller.AdminExportReconciliation)
 			reconRoute.POST("/upstream-bill", controller.AdminCompareUpstreamBill)
 			reconRoute.POST("/byteplus-bill", controller.AdminCompareBytePlusBill)
+			reconRoute.GET("/byteplus-credentials", controller.AdminGetBytePlusBillCredentials)       // Fork: per-channel BytePlus billing AK/SK status
+			reconRoute.DELETE("/byteplus-credentials", controller.AdminDeleteBytePlusBillCredentials) // Fork: clear per-channel BytePlus billing AK/SK
 			reconRoute.POST("/alibaba-bill", controller.AdminCompareAlibabaBill)
 			// The finance view: receipts, revenue, reseller payables, balances.
 			reconRoute.GET("/finance", controller.AdminGetFinanceReport)
@@ -289,6 +291,8 @@ func SetApiRouter(router *gin.Engine) {
 			orgAdminRoute.PUT("/:id/routing", controller.AdminSetResellerRouting)
 			orgAdminRoute.GET("/:id/routing/channels", controller.AdminListResellerRoutingChannels)
 			orgAdminRoute.GET("/:id/model-upstreams", controller.AdminGetResellerModelUpstreams) // Fork: model-first reseller catalog with supplier discounts & properties
+			orgAdminRoute.POST("/model-pricing-sheet/parse", controller.ParseModelPricingSheet)   // Fork: parse .xlsx/.csv model & discount sheet
+			orgAdminRoute.POST("/model-pricing-sheet/export", controller.ExportModelPricingSheet) // Fork: export .xlsx model & discount sheet
 			orgAdminRoute.POST("/accounts", controller.AdminAttachOrgAccount)
 			orgAdminRoute.DELETE("/:id/accounts/:user_id", controller.AdminDetachOrgAccount)
 			// Reseller-admin management (per-admin offboarding / containment).
@@ -315,6 +319,7 @@ func SetApiRouter(router *gin.Engine) {
 		orgRoute.Use(middleware.UserAuth())
 		{
 			orgRoute.GET("/self", controller.GetMyOrganization)
+			orgRoute.PUT("/low-balance-threshold", controller.UpdateMyOrgLowBalanceThreshold) // Fork: per-org low-balance alert threshold
 			orgRoute.GET("/accounts", controller.ListMyOrgAccounts)
 			orgRoute.PUT("/accounts/:user_id", controller.UpdateMyOrgAccount)
 			orgRoute.DELETE("/accounts/:user_id", controller.DetachMyOrgAccount)
@@ -394,6 +399,9 @@ func SetApiRouter(router *gin.Engine) {
 		resellerRoute.Use(middleware.UserAuth())
 		{
 			resellerRoute.GET("/wallet", controller.GetMyResellerWallet)
+			resellerRoute.PUT("/low-balance-threshold", controller.UpdateMyResellerLowBalanceThreshold) // Fork: per-reseller low-balance alert threshold
+			resellerRoute.POST("/model-pricing-sheet/parse", controller.ResellerParseModelPricingSheet)   // Fork: parse .xlsx/.csv customer model & discount sheet
+			resellerRoute.POST("/model-pricing-sheet/export", controller.ResellerExportModelPricingSheet) // Fork: export .xlsx customer model & discount sheet
 			resellerRoute.POST("/wallet/purchase", middleware.CriticalRateLimit(), controller.PurchaseMyResellerCredit)
 			// Reseller-owned API keys (reseller wallet, wholesale price, reseller route).
 			resellerRoute.GET("/keys", controller.ListMyResellerKeys)

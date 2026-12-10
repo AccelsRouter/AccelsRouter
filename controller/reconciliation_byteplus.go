@@ -10,6 +10,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/QuantumNous/new-api/common"
@@ -35,7 +36,94 @@ const (
 	// by model and API key, 5-30 minutes behind the calls. The bill has no
 	// call counts, so the request counts come from here.
 	bytePlusUsageQuery = "Action=GetInferenceUsage&Version=2024-01-01"
+	// Per-channel BytePlus billing AK/SK map stored as JSON option (contains
+	// "Secret" so generic /api/option masks it).
+	customBytePlusChannelCredsOption = "BytePlusBillingChannelSecretMap"
 )
+
+type bytePlusChannelCred struct {
+	AccessKey string `json:"access_key"`
+	SecretKey string `json:"secret_key"`
+}
+
+var bytePlusChannelCredsMu sync.Mutex
+
+func loadBytePlusChannelCreds() map[string]bytePlusChannelCred {
+	common.OptionMapRWMutex.RLock()
+	raw := strings.TrimSpace(common.OptionMap[customBytePlusChannelCredsOption])
+	common.OptionMapRWMutex.RUnlock()
+	out := map[string]bytePlusChannelCred{}
+	if raw == "" {
+		return out
+	}
+	_ = common.UnmarshalJsonStr(raw, &out)
+	return out
+}
+
+func getBytePlusChannelCred(channelId int) (bytePlusChannelCred, bool) {
+	if channelId <= 0 {
+		return bytePlusChannelCred{}, false
+	}
+	creds := loadBytePlusChannelCreds()
+	c, ok := creds[strconv.Itoa(channelId)]
+	if !ok || strings.TrimSpace(c.AccessKey) == "" || strings.TrimSpace(c.SecretKey) == "" {
+		return bytePlusChannelCred{}, false
+	}
+	return bytePlusChannelCred{
+		AccessKey: strings.TrimSpace(c.AccessKey),
+		SecretKey: strings.TrimSpace(c.SecretKey),
+	}, true
+}
+
+func saveBytePlusChannelCred(channelId int, accessKey, secretKey string) error {
+	bytePlusChannelCredsMu.Lock()
+	defer bytePlusChannelCredsMu.Unlock()
+	creds := loadBytePlusChannelCreds()
+	key := strconv.Itoa(channelId)
+	if strings.TrimSpace(accessKey) == "" && strings.TrimSpace(secretKey) == "" {
+		delete(creds, key)
+	} else {
+		creds[key] = bytePlusChannelCred{
+			AccessKey: strings.TrimSpace(accessKey),
+			SecretKey: strings.TrimSpace(secretKey),
+		}
+	}
+	encoded, err := common.Marshal(creds)
+	if err != nil {
+		return err
+	}
+	return model.UpdateOption(customBytePlusChannelCredsOption, string(encoded))
+}
+
+// AdminGetBytePlusBillCredentials — GET /api/admin/reconciliation/byteplus-credentials?channel_id=<id>
+// Reports whether a channel has its own saved BytePlus billing AK/SK without
+// exposing the secret key.
+func AdminGetBytePlusBillCredentials(c *gin.Context) {
+	channelId, _ := strconv.Atoi(strings.TrimSpace(c.Query("channel_id")))
+	if channelId <= 0 {
+		common.ApiErrorMsg(c, "Select the channel the bill belongs to")
+		return
+	}
+	cred, ok := getBytePlusChannelCred(channelId)
+	common.ApiSuccess(c, gin.H{
+		"configured": ok,
+		"access_key": cred.AccessKey,
+	})
+}
+
+// AdminDeleteBytePlusBillCredentials — DELETE /api/admin/reconciliation/byteplus-credentials?channel_id=<id>
+func AdminDeleteBytePlusBillCredentials(c *gin.Context) {
+	channelId, _ := strconv.Atoi(strings.TrimSpace(c.Query("channel_id")))
+	if channelId <= 0 {
+		common.ApiErrorMsg(c, "Select the channel the bill belongs to")
+		return
+	}
+	if err := saveBytePlusChannelCred(channelId, "", ""); err != nil {
+		common.ApiError(c, err)
+		return
+	}
+	common.ApiSuccess(c, gin.H{"configured": false})
+}
 
 // bytePlusSplitDimension asks the bill to split every ModelArk product by
 // API key, so rows can be filtered to one key's SID.
@@ -370,10 +458,13 @@ func bytePlusModelKey(name string) string {
 // everything the account was billed for.
 func AdminCompareBytePlusBill(c *gin.Context) {
 	var req struct {
-		ChannelId    int    `json:"channel_id"`
-		Period       string `json:"period"`
-		Scope        string `json:"scope"`
-		BillTzOffset *int   `json:"bill_tz_offset"`
+		ChannelId       int    `json:"channel_id"`
+		Period          string `json:"period"`
+		Scope           string `json:"scope"`
+		BillTzOffset    *int   `json:"bill_tz_offset"`
+		AccessKey       string `json:"access_key"`
+		SecretKey       string `json:"secret_key"`
+		SaveCredentials bool   `json:"save_credentials"`
 	}
 	if err := c.ShouldBindJSON(&req); err != nil {
 		common.ApiError(c, err)
@@ -398,12 +489,31 @@ func AdminCompareBytePlusBill(c *gin.Context) {
 		common.ApiErrorMsg(c, "Bill scope must be channel_key or account")
 		return
 	}
-	common.OptionMapRWMutex.RLock()
-	accessKey := strings.TrimSpace(common.OptionMap[customBytePlusAccessKeyOption])
-	secretKey := strings.TrimSpace(common.OptionMap[customBytePlusSecretKeyOption])
-	common.OptionMapRWMutex.RUnlock()
+	reqAK := strings.TrimSpace(req.AccessKey)
+	reqSK := strings.TrimSpace(req.SecretKey)
+	if (reqAK == "") != (reqSK == "") {
+		common.ApiErrorMsg(c, "Enter both BytePlus access key ID and secret key")
+		return
+	}
+	var accessKey, secretKey string
+	channelCredUsed := false
+	switch {
+	case reqAK != "" && reqSK != "":
+		accessKey, secretKey = reqAK, reqSK
+		channelCredUsed = true
+	default:
+		if saved, ok := getBytePlusChannelCred(req.ChannelId); ok {
+			accessKey, secretKey = saved.AccessKey, saved.SecretKey
+			channelCredUsed = true
+		} else {
+			common.OptionMapRWMutex.RLock()
+			accessKey = strings.TrimSpace(common.OptionMap[customBytePlusAccessKeyOption])
+			secretKey = strings.TrimSpace(common.OptionMap[customBytePlusSecretKeyOption])
+			common.OptionMapRWMutex.RUnlock()
+		}
+	}
 	if accessKey == "" || secretKey == "" {
-		common.ApiErrorMsg(c, "Set the BytePlus access key ID and secret key under Settings > Models > BytePlus pricing first")
+		common.ApiErrorMsg(c, "Set the BytePlus access key ID and secret key for this channel or under Settings > Models > BytePlus pricing first")
 		return
 	}
 	ctx, cancel := context.WithTimeout(c.Request.Context(), 2*time.Minute)
@@ -417,10 +527,10 @@ func AdminCompareBytePlusBill(c *gin.Context) {
 			common.ApiError(c, err)
 			return
 		}
-		// The keys are sent to BytePlus to be resolved, so they must be the
-		// platform's own BytePlus keys: never a customer's BYOK key, never
-		// another vendor's.
-		if model.IsByokChannel(req.ChannelId) || !isCustomBytePlusBaseURL(channel.GetBaseURL()) {
+		// Never resolve a customer's BYOK key. When using the platform's global
+		// BytePlus account credentials, also require a BytePlus base URL so
+		// another vendor's key is not sent to BytePlus.
+		if model.IsByokChannel(req.ChannelId) || (!channelCredUsed && !isCustomBytePlusBaseURL(channel.GetBaseURL())) {
 			common.ApiErrorMsg(c, "The bill can only be compared with a platform channel that points at BytePlus")
 			return
 		}
@@ -457,6 +567,11 @@ func AdminCompareBytePlusBill(c *gin.Context) {
 	if err != nil {
 		common.ApiErrorMsg(c, "BytePlus billing API: "+err.Error())
 		return
+	}
+	if req.SaveCredentials && reqAK != "" && reqSK != "" {
+		if saveErr := saveBytePlusChannelCred(req.ChannelId, reqAK, reqSK); saveErr != nil {
+			common.SysError("save byteplus channel credentials failed: " + saveErr.Error())
+		}
 	}
 	entries, err := bytePlusBillEntries(rows)
 	if err != nil {
