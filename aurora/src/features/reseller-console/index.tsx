@@ -27,6 +27,7 @@ import { useQuery } from '@tanstack/react-query'
 import { Loader2, Search } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { formatQuotaWithCurrency } from '@/lib/currency'
+import { OrgLowBalanceSetting } from '@/components/org-low-balance-setting'
 import { Dialog } from '@/components/dialog'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -185,6 +186,11 @@ export function ResellerConsole({ initialTab }: { initialTab?: string }) {
                 <span className='text-lg font-bold tabular-nums'>
                   {formatQuotaWithCurrency(self.wallet_quota)}
                 </span>
+                <OrgLowBalanceSetting
+                  scope='reseller'
+                  threshold={self.low_balance_threshold ?? 0}
+                  effectiveThreshold={self.effective_low_balance_threshold ?? 0}
+                />
               </div>
             </div>
 

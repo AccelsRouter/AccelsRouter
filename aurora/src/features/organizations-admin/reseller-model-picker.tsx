@@ -12,6 +12,12 @@ import {
   type OrgModelLimit,
   type OrgModelLimitDraft,
 } from '@/components/custom-org-model-limit-fields'
+import {
+  ModelPricingSheetActions,
+  type ModelPricingSheetRow,
+  type SheetImportMode,
+  type ValidatedSheetRow,
+} from '@/components/model-pricing-sheet-dialog'
 import { EmptyState } from '@/components/empty-state'
 import { LoadingState } from '@/components/loading-state'
 import { Badge } from '@/components/ui/badge'
@@ -452,6 +458,60 @@ export function ResellerModelPicker(props: Props) {
             >
               {t('Clear filtered')}
             </Button>
+            <ModelPricingSheetActions
+              scope='admin'
+              catalog={models.map((m) => m.model_name)}
+              currentRows={models
+                .filter((m) => selectedModels[m.model_name])
+                .map((m): ModelPricingSheetRow => {
+                  const lim = limitInputs[m.model_name]
+                  return {
+                    model_name: m.model_name,
+                    ratio: wholesaleInputs[m.model_name] ?? '',
+                    daily_spend_usd: lim?.dailyUsd ?? '',
+                    monthly_spend_usd: lim?.monthlyUsd ?? '',
+                    max_concurrency: lim?.concurrency ?? '',
+                    rpm: lim?.rpm ?? '',
+                    tpm: lim?.tpm ?? '',
+                  }
+                })}
+              onApply={(rows: ValidatedSheetRow[], mode: SheetImportMode) => {
+                const byName = new Map(models.map((m) => [m.model_name, m]))
+                setSelectedModels((prev) => {
+                  const next = mode === 'replace' ? {} : { ...prev }
+                  for (const r of rows) next[r.modelName] = true
+                  return next
+                })
+                setModelChannels((prev) => {
+                  const next = { ...prev }
+                  for (const r of rows) {
+                    if (!next[r.modelName] || next[r.modelName].length === 0) {
+                      const item = byName.get(r.modelName)
+                      if (item) {
+                        const def = pickDefaultChannelForModel(item)
+                        if (def.length > 0) next[r.modelName] = def
+                      }
+                    }
+                  }
+                  return next
+                })
+                setWholesaleInputs((prev) => {
+                  const next = mode === 'replace' ? {} : { ...prev }
+                  for (const r of rows) {
+                    if (r.ratio) next[r.modelName] = r.ratio
+                    else delete next[r.modelName]
+                  }
+                  return next
+                })
+                setLimitInputs((prev) => {
+                  const next = mode === 'replace' ? {} : { ...prev }
+                  for (const r of rows) {
+                    if (r.hasLimit) next[r.modelName] = r.limit
+                  }
+                  return next
+                })
+              }}
+            />
           </div>
         </div>
 

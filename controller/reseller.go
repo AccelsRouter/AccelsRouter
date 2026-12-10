@@ -15,6 +15,7 @@ import (
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/model"
+	"github.com/QuantumNous/new-api/service"
 	"github.com/gin-gonic/gin"
 	"github.com/xuri/excelize/v2"
 )
@@ -890,8 +891,35 @@ func GetMyResellerOrg(c *gin.Context) {
 		"wholesale_ratios": model.ParseWholesaleRatios(reseller.WholesaleRatios),
 		// Whether the platform lets this distributor open customers that top
 		// up their own wallet.
-		"direct_pay_enabled": reseller.DirectPayEnabled,
-		"is_owner":           true,
+		"direct_pay_enabled":              reseller.DirectPayEnabled,
+		"is_owner":                        true,
+		"low_balance_threshold":           model.GetOrgLowBalanceThreshold(reseller.Id),
+		"effective_low_balance_threshold": model.EffectiveOrgLowBalanceThreshold(reseller.Id),
+	})
+}
+
+// UpdateMyResellerLowBalanceThreshold — PUT /api/reseller/low-balance-threshold {threshold}
+func UpdateMyResellerLowBalanceThreshold(c *gin.Context) {
+	reseller, ok := callerReseller(c)
+	if !ok {
+		return
+	}
+	var req struct {
+		Threshold int `json:"threshold"`
+	}
+	if err := c.ShouldBindJSON(&req); err != nil {
+		common.ApiError(c, err)
+		return
+	}
+	if err := model.SetOrgLowBalanceThreshold(reseller.Id, req.Threshold); err != nil {
+		common.ApiErrorMsg(c, err.Error())
+		return
+	}
+	service.ResetOrgLowBalanceAlert(reseller.Id)
+	model.RecordOrgAudit(reseller.Id, c.GetInt("id"), "org.low_balance_threshold", fmt.Sprintf("org:%d", reseller.Id), fmt.Sprintf("threshold=%d", req.Threshold))
+	common.ApiSuccess(c, gin.H{
+		"low_balance_threshold":           model.GetOrgLowBalanceThreshold(reseller.Id),
+		"effective_low_balance_threshold": model.EffectiveOrgLowBalanceThreshold(reseller.Id),
 	})
 }
 

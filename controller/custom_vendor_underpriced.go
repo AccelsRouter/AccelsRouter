@@ -127,7 +127,7 @@ func customChargesBelow(current, vendor string, schema map[string]jsplugin.Usage
 		lengths := []float64{1}
 		for _, expr := range []string{current, vendor} {
 			for _, bound := range customBillingLengthBound.FindAllStringSubmatch(expr, -1) {
-				if value, err := strconv.ParseFloat(bound[1], 64); err == nil {
+				if value, err := strconv.ParseFloat(bound[1], 64); err == nil && value > 0 && !math.IsNaN(value) && !math.IsInf(value, 0) {
 					lengths = append(lengths, value, value+1)
 				}
 			}
@@ -142,6 +142,9 @@ func customChargesBelow(current, vendor string, schema map[string]jsplugin.Usage
 		// the same tier; subtracting the baseline `P = length` cost isolates the
 		// marginal rate of `variable` without adding input cost.
 		unitPerMillion := func(expr, variable string, length float64) (float64, bool) {
+			if length <= 0 {
+				return 0, false
+			}
 			if variable != "c" && !billingexpr.UsedVars(expr)[variable] {
 				variable = "p"
 			}

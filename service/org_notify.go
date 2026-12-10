@@ -26,6 +26,7 @@ const (
 	notifyOrgWalletInsufficient = "org_wallet_insufficient"
 	notifyOrgMemberBudget       = "org_member_budget"
 	notifyOrgWorkspaceBudget    = "org_workspace_budget"
+	notifyOrgLowBalance         = "org_low_balance"
 )
 
 // orgNotifyThrottle collapses a storm of blocked requests before any work is
@@ -102,5 +103,117 @@ func orgBudgetContent(notifyType, orgName, prompt string) (string, []interface{}
 		return "组织「{{value}}」{{value}}，请及时处理。", []interface{}{orgName, prompt}
 	default:
 		return "组织「{{value}}」{{value}}，为了不影响使用，请及时充值或调整预算。", []interface{}{orgName, prompt}
+	}
+}
+
+type orgLowBalanceState struct {
+	mu        sync.Mutex
+	lastCheck time.Time
+	alerted   bool
+}
+
+var (
+	orgLowBalanceStates        sync.Map // orgId (int) -> *orgLowBalanceState
+	orgLowBalanceCheckInterval = time.Minute
+)
+
+func getOrgLowBalanceState(orgId int) *orgLowBalanceState {
+	v, _ := orgLowBalanceStates.LoadOrStore(orgId, &orgLowBalanceState{})
+	return v.(*orgLowBalanceState)
+}
+
+// ResetOrgLowBalanceAlert clears the low-balance alerted flag for an org (e.g.
+// after its threshold is updated or funds are added).
+func ResetOrgLowBalanceAlert(orgId int) {
+	if v, ok := orgLowBalanceStates.Load(orgId); ok {
+		st := v.(*orgLowBalanceState)
+		st.mu.Lock()
+		st.alerted = false
+		st.lastCheck = time.Time{}
+		st.mu.Unlock()
+	}
+}
+
+// checkOrgLowBalanceAsync triggers an asynchronous low-balance check for an
+// organization after a debit, throttled per org so hot-path calls stay cheap.
+func checkOrgLowBalanceAsync(orgId int) {
+	if orgId <= 0 || model.EffectiveOrgLowBalanceThreshold(orgId) <= 0 {
+		return
+	}
+	st := getOrgLowBalanceState(orgId)
+	now := time.Now()
+	st.mu.Lock()
+	if orgLowBalanceCheckInterval > 0 && !st.lastCheck.IsZero() && now.Sub(st.lastCheck) < orgLowBalanceCheckInterval {
+		st.mu.Unlock()
+		return
+	}
+	st.lastCheck = now
+	st.mu.Unlock()
+	gopool.Go(func() {
+		checkOrgLowBalance(orgId, now)
+	})
+}
+
+func checkOrgLowBalance(orgId int, now time.Time) {
+	threshold := model.EffectiveOrgLowBalanceThreshold(orgId)
+	if threshold <= 0 {
+		return
+	}
+	org, err := model.GetOrganizationById(orgId)
+	if err != nil || org == nil || org.Status != model.OrgStatusActive {
+		return
+	}
+	st := getOrgLowBalanceState(orgId)
+	st.mu.Lock()
+	if org.WalletQuota >= threshold {
+		st.alerted = false
+		st.mu.Unlock()
+		return
+	}
+	if st.alerted {
+		st.mu.Unlock()
+		return
+	}
+	st.alerted = true
+	st.mu.Unlock()
+
+	thresholdStr := logger.FormatQuota(threshold)
+	remainingStr := logger.FormatQuota(max(org.WalletQuota, 0))
+	fields := map[string]any{
+		"org":       org.Name,
+		"threshold": thresholdStr,
+		"remaining": remainingStr,
+	}
+
+	var prompt, notice string
+	if org.Type == model.OrgTypeReseller {
+		prompt = fmt.Sprintf("分销商钱包余额已低于预警阈值 %s（剩余 %s）", thresholdStr, remainingStr)
+		notice = "The wallet balance of distributor {{org}} is below {{threshold}} (remaining: {{remaining}}). Please top up soon."
+	} else {
+		resellerId, _ := model.GetCustomerResellerOrgId(orgId)
+		if resellerId > 0 && org.FundingMode != model.OrgFundingDirect {
+			prompt = fmt.Sprintf("组织可用额度已低于预警阈值 %s（剩余 %s），请联系分销商补充额度", thresholdStr, remainingStr)
+			notice = "The available allowance of organization {{org}} is below {{threshold}} (remaining: {{remaining}}). Please contact your distributor to top up."
+			model.NotifyOrgAdminsOnce(resellerId, common.NewMessage(
+				"Customer {{org}} allowance is below {{threshold}} (remaining: {{remaining}}).",
+				fields,
+			))
+		} else {
+			prompt = fmt.Sprintf("组织钱包余额已低于预警阈值 %s（剩余 %s）", thresholdStr, remainingStr)
+			notice = "The wallet balance of organization {{org}} is below {{threshold}} (remaining: {{remaining}}). Please top up soon."
+		}
+	}
+
+	model.NotifyOrgAdminsOnce(orgId, common.NewMessage(notice, fields))
+	if org.OwnerUserId == 0 {
+		return
+	}
+	owner, err := model.GetUserById(org.OwnerUserId, false)
+	if err != nil || owner == nil {
+		return
+	}
+	content, values := orgBudgetContent(owner.GetSetting().NotifyType, org.Name, prompt)
+	if err := NotifyUser(owner.Id, owner.Email, owner.GetSetting(), dto.NewNotify(notifyOrgLowBalance, "余额不足预警", content, values)); err != nil {
+		logger.LogInfo(nil, fmt.Sprintf("org low-balance notify skipped for org %d: %s", orgId, err.Error()))
 	}
 }

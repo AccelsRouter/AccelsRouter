@@ -284,6 +284,12 @@ func (o *OrgWalletFunding) Settle(stdDelta int) error {
 			}
 		}
 	}
+	if o.consumed > 0 {
+		checkOrgLowBalanceAsync(o.orgId)
+	}
+	if o.debitsReseller() && o.resellerConsumed > 0 {
+		checkOrgLowBalanceAsync(o.resellerOrgId)
+	}
 	return nil
 }
 
