@@ -8338,5 +8338,9 @@
     "Markup +{{pct}}%": "Marge +{{pct}}%",
     "Full upstream sync started": "Synchro amont lancée",
     "Ratio must be within (0, 2].": "Le ratio doit être compris dans (0, 2]."
-  }
+  },
+  "Only an account or organization with zero balance and no prior platform payments can join a prepaid distributor": "Seul un compte ou une organisation avec un solde nul et sans paiement préalable sur la plateforme peut rejoindre un distributeur prépayé",
+  "Let new or zero-balance accounts with no prior platform payments join as your prepaid customers, by email invitation or with your join link.": "Permettez aux nouveaux comptes ou aux comptes à solde nul sans paiement préalable de vous rejoindre en tant que clients prépayés, par invitation par e-mail ou via votre lien.",
+  "The organization uses a spending allowance granted by {{reseller}}; online top-up, redemption codes, and subscriptions do not apply.": "L’organisation utilise un plafond de dépenses accordé par {{reseller}} ; la recharge en ligne, les codes de rachat et les abonnements ne s’appliquent pas.",
+  "Only {{reseller}} can grant or revoke its allowance and end the relationship.": "Seul {{reseller}} peut accorder ou révoquer son plafond et mettre fin à la relation."
 }

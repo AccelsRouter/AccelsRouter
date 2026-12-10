@@ -9898,5 +9898,9 @@
     "Available quantity": "可用量",
     "Official key": "官key",
     "{{count}} model rows": "共 {{count}} 条模型"
-  }
+  },
+  "Only an account or organization with zero balance and no prior platform payments can join a prepaid distributor": "仅余额为零且从未向平台充值过的账号或组织可加入预付分销商",
+  "Let new or zero-balance accounts with no prior platform payments join as your prepaid customers, by email invitation or with your join link.": "通过邮件邀请或加入链接，让新注册或零余额且未向平台充值过的账号加入成为您的预付客户。",
+  "The organization uses a spending allowance granted by {{reseller}}; online top-up, redemption codes, and subscriptions do not apply.": "该组织使用由 {{reseller}} 划拨的消费额度，不适用在线充值、兑换码和订阅。",
+  "Only {{reseller}} can grant or revoke its allowance and end the relationship.": "仅 {{reseller}} 可划拨或收回其额度并解除合作关系。"
 }

@@ -8338,5 +8338,9 @@
     "Markup +{{pct}}%": "Cộng thêm +{{pct}}%",
     "Full upstream sync started": "Đã bắt đầu đồng bộ nguồn",
     "Ratio must be within (0, 2].": "Tỷ lệ phải nằm trong (0, 2]."
-  }
+  },
+  "Only an account or organization with zero balance and no prior platform payments can join a prepaid distributor": "Chỉ tài khoản hoặc tổ chức có số dư bằng 0 và chưa từng thanh toán cho nền tảng mới có thể tham gia nhà phân phối trả trước",
+  "Let new or zero-balance accounts with no prior platform payments join as your prepaid customers, by email invitation or with your join link.": "Cho phép tài khoản mới hoặc số dư bằng 0 chưa từng thanh toán tham gia làm khách hàng trả trước qua lời mời email hoặc liên kết tham gia.",
+  "The organization uses a spending allowance granted by {{reseller}}; online top-up, redemption codes, and subscriptions do not apply.": "Tổ chức sử dụng hạn mức chi tiêu do {{reseller}} cấp; nạp tiền trực tuyến, mã quy đổi và gói đăng ký không áp dụng.",
+  "Only {{reseller}} can grant or revoke its allowance and end the relationship.": "Chỉ {{reseller}} mới có thể cấp hoặc thu hồi hạn mức và chấm dứt quan hệ."
 }

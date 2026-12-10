@@ -85,6 +85,7 @@ export type BindOutlook = {
   has_org: boolean
   org_name: string
   funding_changes: boolean
+  direct_pay: boolean
   needs_review: boolean
   members: number
   personal_keys: number
