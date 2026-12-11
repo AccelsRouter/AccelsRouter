@@ -41,6 +41,8 @@ func TestMioRouterPluginContractsAndPricingSchemas(t *testing.T) {
 	taskModels := []string{
 		"Berry1.0", "Berry1.0_SD", "Berry1.0_HD", "Berry1.0_FHD",
 		"Berry1.0_Turbo", "Berry1.0_SD_Turbo", "Berry1.0_HD_Turbo", "Berry1.0_FHD_Turbo",
+		"Strawberry1.0", "Strawberry1.0_SD", "Strawberry1.0_HD", "Strawberry1.0_FHD",
+		"Strawberry1.0_Turbo", "Strawberry1.0_SD_Turbo", "Strawberry1.0_HD_Turbo", "Strawberry1.0_FHD_Turbo",
 		"Berry0.2_i2v_pro", "Berry0.2_i2v_lora", "Berry0.7_i2v_pro",
 		"Blueberry1.1", "W_animate", "flashvsr",
 		"Zimage2.0_pro", "Zimage1.0_pro", "Quenepa_image_edit_pro", "Quenepa_image_edit2.1_pro",
@@ -51,7 +53,7 @@ func TestMioRouterPluginContractsAndPricingSchemas(t *testing.T) {
 	}
 	assert.ElementsMatch(t, taskModels, plugin.Meta.Models)
 
-	chatModels := []string{"Papaya1.0", "Quenepa_plus_character", "Quenepa3.8_max", "deepseek_v4_flash_0731"}
+	chatModels := []string{"Papaya1.0", "Quenepa_plus_character", "Quenepa3.8_max", "Quenepa3.8_flash", "deepseek_v4_flash_0731", "deepseek_v4.1_flash"}
 	for _, m := range chatModels {
 		assert.NotContains(t, plugin.Meta.Models, m)
 		assert.True(t, plugin.Meta.RelaysModel(m), "chat model %s must be served via meta.relay", m)
@@ -69,6 +71,14 @@ func TestMioRouterPluginContractsAndPricingSchemas(t *testing.T) {
 		"Berry1.0_SD_Turbo":         `u("resolution") == "720p" ? tier("720p", u("seconds") * 0.075) : u("resolution") == "1080p" ? tier("1080p", u("seconds") * 0.085) : u("resolution") == "2k" ? tier("2k", u("seconds") * 0.1) : tier("4k", u("seconds") * 0.12)`,
 		"Berry1.0_HD_Turbo":         `u("resolution") == "1080p" ? tier("1080p", u("seconds") * 0.14) : u("resolution") == "2k" ? tier("2k", u("seconds") * 0.15) : tier("4k", u("seconds") * 0.17)`,
 		"Berry1.0_FHD_Turbo":        `u("resolution") == "2k" ? tier("2k", u("seconds") * 0.28) : tier("4k", u("seconds") * 0.3)`,
+		"Strawberry1.0":             `u("resolution") == "480p" ? tier("480p", u("seconds") * 0.053) : u("resolution") == "720p" ? tier("720p", u("seconds") * 0.106) : tier("1080p", u("seconds") * 0.212)`,
+		"Strawberry1.0_SD":          `u("resolution") == "720p" ? tier("720p", u("seconds") * 0.06) : u("resolution") == "1080p" ? tier("1080p", u("seconds") * 0.07) : u("resolution") == "2k" ? tier("2k", u("seconds") * 0.075) : tier("4k", u("seconds") * 0.1)`,
+		"Strawberry1.0_HD":          `u("resolution") == "1080p" ? tier("1080p", u("seconds") * 0.12) : u("resolution") == "2k" ? tier("2k", u("seconds") * 0.13) : tier("4k", u("seconds") * 0.15)`,
+		"Strawberry1.0_FHD":         `u("resolution") == "2k" ? tier("2k", u("seconds") * 0.23) : tier("4k", u("seconds") * 0.25)`,
+		"Strawberry1.0_Turbo":       `u("resolution") == "480p" ? tier("480p", u("seconds") * 0.072 + u("input_seconds") * 0.043) : u("resolution") == "720p" ? tier("720p", u("seconds") * 0.148 + u("input_seconds") * 0.089) : tier("1080p", u("seconds") * 0.296 + u("input_seconds") * 0.178)`,
+		"Strawberry1.0_SD_Turbo":    `u("resolution") == "720p" ? tier("720p", u("seconds") * 0.075 + u("input_seconds") * 0.043) : u("resolution") == "1080p" ? tier("1080p", u("seconds") * 0.085 + u("input_seconds") * 0.043) : u("resolution") == "2k" ? tier("2k", u("seconds") * 0.1 + u("input_seconds") * 0.043) : tier("4k", u("seconds") * 0.12 + u("input_seconds") * 0.043)`,
+		"Strawberry1.0_HD_Turbo":    `u("resolution") == "1080p" ? tier("1080p", u("seconds") * 0.14 + u("input_seconds") * 0.089) : u("resolution") == "2k" ? tier("2k", u("seconds") * 0.15 + u("input_seconds") * 0.089) : tier("4k", u("seconds") * 0.17 + u("input_seconds") * 0.089)`,
+		"Strawberry1.0_FHD_Turbo":   `u("resolution") == "2k" ? tier("2k", u("seconds") * 0.28 + u("input_seconds") * 0.178) : tier("4k", u("seconds") * 0.3 + u("input_seconds") * 0.178)`,
 		"Berry0.2_i2v_pro":          `u("resolution") == "480p" ? tier("480p", u("seconds") * 0.02) : tier("720p", u("seconds") * 0.04)`,
 		"Berry0.2_i2v_lora":         `u("resolution") == "480p" ? tier("480p", u("seconds") * 0.02) : tier("720p", u("seconds") * 0.04)`,
 		"Berry0.7_i2v_pro":          `u("resolution") == "720p" ? tier("720p", u("seconds") * 0.13) : tier("1080p", u("seconds") * 0.2)`,
