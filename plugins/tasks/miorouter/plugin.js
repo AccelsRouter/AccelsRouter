@@ -323,7 +323,7 @@ export const meta = {
     en: "MioRouter (mtree) video generation, FlashVSR super-resolution, image generation/editing/swap, prompt optimization, and chat models",
     zh: "MioRouter（mtree）视频生成、FlashVSR 超分、图片生成/编辑/换脸换头、提示词优化与对话模型",
   },
-  version: "1.0.0",
+  version: "1.1.0",
   author: { name: "AccelsRouter" },
   website: "https://miorouter.com/guides/en/docs/models",
   baseUrl: "https://api.miorouter.com",
@@ -1218,10 +1218,15 @@ export function extractUsageOnComplete(task, _taskResult, body) {
       reportedOut = reportedNumber(usage.duration !== undefined ? usage.duration : usage.seconds);
     }
     if (reportedOut <= 0 || reportedOut > MAX_DURATION_SECONDS) return {};
-    if (reportedIn < 0 || reportedIn > MAX_DURATION_SECONDS) reportedIn = reservedIn;
+    const settledIn =
+      reservedIn > 0
+        ? reportedIn > 0 && reportedIn <= MAX_DURATION_SECONDS
+          ? Math.min(reportedIn, reservedIn)
+          : reservedIn
+        : 0;
     const settled = Object.assign({}, stateFacts, {
       seconds: Math.min(reportedOut, reservedOut),
-      input_seconds: reservedIn > 0 ? Math.min(reportedIn, reservedIn) : 0,
+      input_seconds: settledIn,
     });
     if (trimmed(usage.resolution)) {
       const res = parseVideoResolutionFromSize(usage.resolution);

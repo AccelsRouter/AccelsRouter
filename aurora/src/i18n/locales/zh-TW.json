@@ -9986,5 +9986,7 @@
   "Below wholesale floor ({{floor}})": "低於批發底價 ({{floor}})",
   "Invalid limit values": "限額數值無效",
   "Skipped / Errors": "略過 / 錯誤",
-  "Ready": "可匯入"
+  "Ready": "可匯入",
+  "Name must be 50 characters or fewer": "名稱不能超過 50 個字元",
+  "Name cannot contain control characters or < > \" ' ` \\": "名稱不能包含控制字元或 < > \" ' ` \\ 等特殊字元"
 }

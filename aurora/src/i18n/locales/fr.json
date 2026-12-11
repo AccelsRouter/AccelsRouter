@@ -8376,5 +8376,7 @@
   "Below wholesale floor ({{floor}})": "Inférieur au plancher ({{floor}})",
   "Invalid limit values": "Valeurs de limite invalides",
   "Skipped / Errors": "Ignorées / Erreurs",
-  "Ready": "Prêt"
+  "Ready": "Prêt",
+  "Name must be 50 characters or fewer": "Le nom doit comporter 50 caractères au maximum",
+  "Name cannot contain control characters or < > \" ' ` \\": "Le nom ne peut pas contenir de caractères de contrôle ni < > \" ' ` \\"
 }

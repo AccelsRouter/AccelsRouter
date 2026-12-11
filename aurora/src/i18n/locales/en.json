@@ -9913,5 +9913,7 @@
   "Below wholesale floor ({{floor}})": "Below wholesale floor ({{floor}})",
   "Invalid limit values": "Invalid limit values",
   "Skipped / Errors": "Skipped / Errors",
-  "Ready": "Ready"
+  "Ready": "Ready",
+  "Name must be 50 characters or fewer": "Name must be 50 characters or fewer",
+  "Name cannot contain control characters or < > \" ' ` \\": "Name cannot contain control characters or < > \" ' ` \\"
 }

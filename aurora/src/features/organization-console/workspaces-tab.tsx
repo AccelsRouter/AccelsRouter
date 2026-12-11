@@ -23,6 +23,10 @@ create/edit (name, monthly budget), delete, and binding an API token.
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Loader2, Plus } from 'lucide-react'
+import {
+  API_KEY_NAME_MAX_LENGTH,
+  getApiKeyNameError,
+} from '@/lib/api-key-name'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import {
@@ -463,7 +467,19 @@ function CreateKeyDialog(props: {
               </div>
             )}
             <Field label={t('New key name')}>
-              <Input value={name} onChange={(e) => setName(e.target.value)} />
+              <Input
+                value={name}
+                maxLength={API_KEY_NAME_MAX_LENGTH}
+                aria-invalid={
+                  name.length > 0 && getApiKeyNameError(name) !== null
+                }
+                onChange={(e) => setName(e.target.value)}
+              />
+              {name.length > 0 && getApiKeyNameError(name) && (
+                <p className='text-destructive text-xs'>
+                  {t(getApiKeyNameError(name)!)}
+                </p>
+              )}
             </Field>
             <DialogFooter className='gap-2'>
               <Button
@@ -475,7 +491,9 @@ function CreateKeyDialog(props: {
               </Button>
               <Button
                 onClick={() => mutation.mutate()}
-                disabled={name.trim().length === 0 || mutation.isPending}
+                disabled={
+                  getApiKeyNameError(name) !== null || mutation.isPending
+                }
                 className='gap-1.5'
               >
                 {mutation.isPending && (

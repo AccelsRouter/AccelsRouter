@@ -8376,5 +8376,7 @@
   "Below wholesale floor ({{floor}})": "Thấp hơn giá sàn bán buôn ({{floor}})",
   "Invalid limit values": "Giá trị giới hạn không hợp lệ",
   "Skipped / Errors": "Bỏ qua / Lỗi",
-  "Ready": "Sẵn sàng"
+  "Ready": "Sẵn sàng",
+  "Name must be 50 characters or fewer": "Tên không được vượt quá 50 ký tự",
+  "Name cannot contain control characters or < > \" ' ` \\": "Tên không được chứa ký tự điều khiển hoặc < > \" ' ` \\"
 }

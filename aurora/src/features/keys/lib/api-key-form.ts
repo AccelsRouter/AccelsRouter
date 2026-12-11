@@ -19,6 +19,11 @@ For commercial licensing, please contact support@quantumnous.com
 import type { TFunction } from 'i18next'
 import { z } from 'zod'
 
+import {
+  API_KEY_NAME_INVALID_CHARS_MSG,
+  API_KEY_NAME_MAX_LENGTH,
+  hasInvalidApiKeyNameChars,
+} from '@/lib/api-key-name'
 import { parseQuotaFromDollars, quotaUnitsToDollars } from '@/lib/format'
 
 import { DEFAULT_GROUP } from '../constants'
@@ -34,7 +39,16 @@ export function getApiKeyFormSchema(t: TFunction, maxAutoGroups = 5) {
 
   return z
     .object({
-      name: z.string().min(1, t('Please enter a name')),
+      name: z
+        .string()
+        .trim()
+        .min(1, t('Please enter a name'))
+        .refine((name) => [...name].length <= API_KEY_NAME_MAX_LENGTH, {
+          message: t('Name must be 50 characters or fewer'),
+        })
+        .refine((name) => !hasInvalidApiKeyNameChars(name), {
+          message: t(API_KEY_NAME_INVALID_CHARS_MSG),
+        }),
       remain_quota_dollars: z.number().optional(),
       expired_time: z.date().nullable(),
       unlimited_quota: z.boolean(),

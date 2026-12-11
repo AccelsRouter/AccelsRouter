@@ -8376,5 +8376,7 @@
   "Below wholesale floor ({{floor}})": "卸売下限 ({{floor}}) 未満",
   "Invalid limit values": "制限値が無効です",
   "Skipped / Errors": "スキップ / エラー",
-  "Ready": "準備完了"
+  "Ready": "準備完了",
+  "Name must be 50 characters or fewer": "名前は 50 文字以内で入力してください",
+  "Name cannot contain control characters or < > \" ' ` \\": "名前に制御文字や < > \" ' ` \\ は使用できません"
 }
