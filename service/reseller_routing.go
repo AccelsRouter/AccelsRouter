@@ -24,6 +24,7 @@ package service
 
 import (
 	"encoding/binary"
+	"errors"
 	"hash/fnv"
 	"math"
 	"math/rand"
@@ -34,6 +35,7 @@ import (
 	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/model"
 	"github.com/gin-gonic/gin"
+	"gorm.io/gorm"
 )
 
 // ResellerAffinityHash is the sticky-routing key for one customer org's use of
@@ -84,10 +86,7 @@ type resellerCandidate struct {
 func resellerTiers(param *RetryParam, cfg *model.ResellerRouting) [][]resellerCandidate {
 	group := param.TokenGroup
 	ids := model.FilterChannelIdsByRequestPathAndModel(cfg.ChannelIdList, param.RequestPath, param.ModelName)
-	exclusivePinned := activeExclusiveResellerRules(cfg.RuleList, param.ModelName, func(channelId int) bool {
-		ch, err := model.CacheGetChannel(channelId)
-		return err == nil && ch != nil
-	})
+	exclusivePinned := activeExclusiveResellerRules(cfg.RuleList, param.ModelName, model.CacheGetChannel, common.MemoryCacheEnabled)
 	candidates := make([]resellerCandidate, 0, len(ids))
 	for _, id := range ids {
 		if len(exclusivePinned) > 0 {
@@ -123,18 +122,27 @@ func resellerTiers(param *RetryParam, cfg *model.ResellerRouting) [][]resellerCa
 
 // activeExclusiveResellerRules returns the channel-id -> rule map when the
 // reseller configured exclusive exact-model rules for modelName AND at least
-// one pinned channel still exists (stale rules for deleted channels are
-// ignored so runtime stays consistent with AdminGetResellerRouting).
+// one pinned channel is not confirmed deleted (stale rules for deleted
+// channels are ignored so runtime stays consistent with
+// AdminGetResellerRouting, while transient DB lookup errors fail closed and
+// keep exclusive pinning active).
 // Legacy / matrix rules with Exclusive == false return nil, preserving their
 // "blank cell keeps channel default priority/weight" semantics.
-func activeExclusiveResellerRules(rules []model.ResellerRoutingRule, modelName string, channelExists func(int) bool) map[int]model.ResellerRoutingRule {
+func activeExclusiveResellerRules(rules []model.ResellerRoutingRule, modelName string, lookupChannel func(int) (*model.Channel, error), memoryCacheEnabled bool) map[int]model.ResellerRoutingRule {
 	var pinned map[int]model.ResellerRoutingRule
 	for _, r := range rules {
 		if !r.Exclusive || !strings.EqualFold(r.Model, modelName) {
 			continue
 		}
-		if channelExists != nil && !channelExists(r.ChannelId) {
-			continue
+		if lookupChannel != nil {
+			ch, err := lookupChannel(r.ChannelId)
+			if err == nil {
+				if ch == nil {
+					continue
+				}
+			} else if memoryCacheEnabled || errors.Is(err, gorm.ErrRecordNotFound) {
+				continue
+			}
 		}
 		if pinned == nil {
 			pinned = make(map[int]model.ResellerRoutingRule)

@@ -73,7 +73,7 @@ func AdminGetResellerRouting(c *gin.Context) {
 			cfg.RuleList = cleanRules
 		}
 	}
-	effective, uncovered, err := model.ResellerEffectiveModels(org, cfg.ChannelIdList)
+	effective, uncovered, err := model.ResellerEffectiveModels(org, cfg.ChannelIdList, cfg.RuleList)
 	if err != nil {
 		common.ApiError(c, err)
 		return
@@ -113,7 +113,7 @@ func AdminSetResellerRouting(c *gin.Context) {
 		common.ApiError(c, err)
 		return
 	}
-	effective, uncovered, err := model.ResellerEffectiveModels(org, cfg.ChannelIdList)
+	effective, uncovered, err := model.ResellerEffectiveModels(org, cfg.ChannelIdList, cfg.RuleList)
 	if err != nil {
 		common.ApiError(c, err)
 		return

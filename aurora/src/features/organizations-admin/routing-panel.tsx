@@ -44,7 +44,7 @@ import type {
 
 // One editable matrix cell. Strings so the inputs can be blank; a blank
 // priority means "no rule, keep the channel's own priority/weight".
-type Cell = { priority: string; weight: string }
+type Cell = { priority: string; weight: string; exclusive?: boolean }
 type Matrix = Record<string, Record<number, Cell>>
 
 function matrixFromRules(rules: ResellerRoutingRule[]): Matrix {
@@ -56,6 +56,7 @@ function matrixFromRules(rules: ResellerRoutingRule[]): Matrix {
     m[r.model][r.channel_id] = {
       priority: String(r.priority),
       weight: String(r.weight),
+      ...(r.exclusive ? { exclusive: true } : {}),
     }
   }
   return m
@@ -87,6 +88,7 @@ function rulesFromMatrix(
         channel_id: id,
         priority: clampPriority(priority),
         weight: clampWeight(weight),
+        ...(cell.exclusive ? { exclusive: true } : {}),
       })
     }
   }
@@ -177,6 +179,22 @@ export function RoutingPanel(props: {
   // offerable list splits against it. Case-insensitive; the server's own check
   // on save stays authoritative.
   const { covered, boundProviders } = useMemo(() => {
+    const exclusiveByModel = new Map<string, Set<number>>()
+    for (const [ruleModel, cells] of Object.entries(matrix)) {
+      const lower = ruleModel.trim().toLowerCase()
+      if (!lower) continue
+      for (const id of channelIds) {
+        const cell = cells[id]
+        if (cell?.exclusive && cell.priority.trim() !== '') {
+          let pinned = exclusiveByModel.get(lower)
+          if (!pinned) {
+            pinned = new Set<number>()
+            exclusiveByModel.set(lower, pinned)
+          }
+          pinned.add(id)
+        }
+      }
+    }
     const set = new Set<string>()
     const providers = new Map<string, string[]>()
     for (const id of channelIds) {
@@ -184,12 +202,14 @@ export function RoutingPanel(props: {
       if (!ch) continue
       const label = `${ch.name} · ${getChannelTypeConfig(ch.type).name}`
       for (const m of ch.models) {
+        const pinned = exclusiveByModel.get(m.trim().toLowerCase())
+        if (pinned && !pinned.has(id)) continue
         set.add(m)
         providers.set(m, [...(providers.get(m) ?? []), label])
       }
     }
     return { covered: [...set].sort(), boundProviders: providers }
-  }, [channelIds, channelById])
+  }, [channelIds, channelById, matrix])
   const coveredKey = covered.join('\n')
   // Report only once the channel catalog is in: before that the union is
   // empty while channels are already bound, which would read as "nothing

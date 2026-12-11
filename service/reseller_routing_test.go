@@ -1,11 +1,14 @@
 package service
 
 import (
+	"errors"
 	"testing"
 
+	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/model"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"gorm.io/gorm"
 )
 
 func TestResellerAffinityHashIsStableAndKeyed(t *testing.T) {
@@ -79,7 +82,9 @@ func TestGroupByPriorityOrdersTiersHighestFirst(t *testing.T) {
 }
 
 func TestActiveExclusiveResellerRules(t *testing.T) {
-	allExist := func(int) bool { return true }
+	allExist := func(id int) (*model.Channel, error) {
+		return &model.Channel{Id: id, Status: common.ChannelStatusEnabled}, nil
+	}
 	rules := []model.ResellerRoutingRule{
 		{Model: "abc", ChannelId: 1, Priority: 50, Exclusive: true},
 		{Model: "xyz", ChannelId: 2, Priority: 50, Exclusive: true},
@@ -89,21 +94,46 @@ func TestActiveExclusiveResellerRules(t *testing.T) {
 		{Model: "claude-", ChannelId: 2, Priority: 10, Exclusive: true},
 	}
 
-	pinnedABC := activeExclusiveResellerRules(rules, "ABC", allExist)
+	pinnedABC := activeExclusiveResellerRules(rules, "ABC", allExist, true)
 	require.Len(t, pinnedABC, 1)
 	assert.Contains(t, pinnedABC, 1)
 	assert.NotContains(t, pinnedABC, 2)
 	assert.NotContains(t, pinnedABC, 3)
 
-	// Deleting channel 1 drops its stale exclusive rule so runtime matches AdminGetResellerRouting.
-	assert.Empty(t, activeExclusiveResellerRules(rules, "abc", func(id int) bool { return id != 1 }))
+	// Deleting channel 1 drops its stale exclusive rule (both memory-cache and DB not-found paths).
+	assert.Empty(t, activeExclusiveResellerRules(rules, "abc", func(id int) (*model.Channel, error) {
+		if id == 1 {
+			return nil, errors.New("channel #1 no longer exists")
+		}
+		return &model.Channel{Id: id}, nil
+	}, true))
+	assert.Empty(t, activeExclusiveResellerRules(rules, "abc", func(id int) (*model.Channel, error) {
+		if id == 1 {
+			return nil, gorm.ErrRecordNotFound
+		}
+		return &model.Channel{Id: id}, nil
+	}, false))
 
-	pinnedXYZ := activeExclusiveResellerRules(rules, "xyz", allExist)
+	// Transient DB errors when memory cache is disabled must fail closed and keep exclusive pinning.
+	pinnedTransient := activeExclusiveResellerRules(rules, "abc", func(id int) (*model.Channel, error) {
+		return nil, errors.New("connection reset by peer")
+	}, false)
+	require.Len(t, pinnedTransient, 1)
+	assert.Contains(t, pinnedTransient, 1)
+
+	// Disabled pinned channel still exists and keeps its exclusive restriction.
+	pinnedDisabled := activeExclusiveResellerRules(rules, "abc", func(id int) (*model.Channel, error) {
+		return &model.Channel{Id: id, Status: common.ChannelStatusManuallyDisabled}, nil
+	}, false)
+	require.Len(t, pinnedDisabled, 1)
+	assert.Contains(t, pinnedDisabled, 1)
+
+	pinnedXYZ := activeExclusiveResellerRules(rules, "xyz", allExist, true)
 	require.Len(t, pinnedXYZ, 2)
 	assert.Contains(t, pinnedXYZ, 2)
 	assert.Contains(t, pinnedXYZ, 3)
 
 	// Non-exclusive exact rule and prefix-only match do not activate exclusive pinning.
-	assert.Empty(t, activeExclusiveResellerRules(rules, "legacy-model", allExist))
-	assert.Empty(t, activeExclusiveResellerRules(rules, "claude-opus-4-8", allExist))
+	assert.Empty(t, activeExclusiveResellerRules(rules, "legacy-model", allExist, true))
+	assert.Empty(t, activeExclusiveResellerRules(rules, "claude-opus-4-8", allExist, true))
 }

@@ -112,6 +112,7 @@ export type ResellerUpstreamOffer = {
   priority?: number
   weight?: number
   exclusive?: boolean
+  model_missing?: boolean
 }
 
 export type ResellerModelCatalogItem = {
