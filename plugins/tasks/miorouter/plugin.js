@@ -323,7 +323,7 @@ export const meta = {
     en: "MioRouter (mtree) video generation, FlashVSR super-resolution, image generation/editing/swap, prompt optimization, and chat models",
     zh: "MioRouter（mtree）视频生成、FlashVSR 超分、图片生成/编辑/换脸换头、提示词优化与对话模型",
   },
-  version: "1.1.0",
+  version: "1.1.1",
   author: { name: "AccelsRouter" },
   website: "https://miorouter.com/guides/en/docs/models",
   baseUrl: "https://api.miorouter.com",
@@ -1016,9 +1016,14 @@ function buildImagePayload(model, spec, merged, raw) {
 }
 
 function buildPromptPayload(merged) {
-  const prompt = typeof merged.prompt === "string" ? merged.prompt : "";
-  if (!trimmed(prompt)) throw new Error("prompt is required");
-  const payload = { prompt: prompt };
+  const text =
+    typeof merged.text === "string" && trimmed(merged.text)
+      ? merged.text
+      : typeof merged.prompt === "string"
+        ? merged.prompt
+        : "";
+  if (!trimmed(text)) throw new Error("text or prompt is required");
+  const payload = { text: text };
   applyCommonPayloadFields(payload, merged);
   return { payload: payload, action: "prompt_optimization", facts: { calls: 1 } };
 }
@@ -1062,16 +1067,77 @@ function formatMioError(body, fallback) {
   return msg || fallback;
 }
 
+function extractMediaValue(item) {
+  if (typeof item === "string") return trimmed(item);
+  if (!item || typeof item !== "object") return "";
+  const direct = trimmed(
+    item.url ||
+    item.image_url ||
+    item.img_url ||
+    item.image ||
+    item.video_url ||
+    item.video ||
+    item.b64_json ||
+    item.b64_image
+  );
+  if (direct) return direct;
+  if (item.image_url && typeof item.image_url === "object") {
+    return trimmed(item.image_url.url);
+  }
+  if (item.video_url && typeof item.video_url === "object") {
+    return trimmed(item.video_url.url);
+  }
+  return "";
+}
+
 function firstStringArray(value) {
   const out = [];
-  if (typeof value === "string" && trimmed(value)) {
-    out.push(trimmed(value));
-  } else if (Array.isArray(value)) {
+  if (typeof value === "string") {
+    if (trimmed(value)) out.push(trimmed(value));
+    return out;
+  }
+  if (Array.isArray(value)) {
     for (const item of value) {
-      if (typeof item === "string" && trimmed(item)) out.push(trimmed(item));
-      else if (item && typeof item === "object" && trimmed(item.url || item.b64_json)) {
-        out.push(trimmed(item.url || item.b64_json));
+      const s = extractMediaValue(item);
+      if (s) out.push(s);
+    }
+    return out;
+  }
+  if (value && typeof value === "object") {
+    const direct = extractMediaValue(value);
+    if (direct) {
+      out.push(direct);
+      return out;
+    }
+    for (const nested of [
+      value.image_urls,
+      value.image_url,
+      value.images,
+      value.video_urls,
+      value.video_url,
+      value.videos,
+      value.results,
+      value.data,
+      value.urls,
+    ]) {
+      if (nested !== undefined && nested !== null) {
+        const sub = firstStringArray(nested);
+        if (sub.length) return sub;
       }
+    }
+  }
+  return out;
+}
+
+function extractChoicesImages(choices) {
+  const out = [];
+  if (!Array.isArray(choices)) return out;
+  for (const choice of choices) {
+    const content = choice && choice.message && choice.message.content;
+    if (!Array.isArray(content)) continue;
+    for (const part of content) {
+      const s = extractMediaValue(part);
+      if (s) out.push(s);
     }
   }
   return out;
@@ -1080,7 +1146,27 @@ function firstStringArray(value) {
 function extractVideos(body) {
   const obj = plainObject(body);
   const output = plainObject(obj.output);
-  for (const cand of [output.video_url, output.videos, output.video, obj.videos, obj.video_url, output.url]) {
+  for (const cand of [
+    output.video_url,
+    output.video_urls,
+    output.videos,
+    output.video,
+    output.results,
+    output.result,
+    output.data,
+    output.media_url,
+    output.media_urls,
+    output.output_url,
+    output.output_urls,
+    output.urls,
+    output.url,
+    obj.videos,
+    obj.video_url,
+    obj.video_urls,
+    obj.data,
+    obj.results,
+    obj.result,
+  ]) {
     const urls = firstStringArray(cand);
     if (urls.length) return urls;
   }
@@ -1090,10 +1176,35 @@ function extractVideos(body) {
 function extractImages(body) {
   const obj = plainObject(body);
   const output = plainObject(obj.output);
-  for (const cand of [output.image_url, output.images, output.image, output.results, obj.images, obj.results, output.url]) {
+  for (const cand of [
+    output.image_url,
+    output.image_urls,
+    output.images,
+    output.image,
+    output.results,
+    output.result,
+    output.data,
+    output.artifacts,
+    output.media_url,
+    output.media_urls,
+    output.output_url,
+    output.output_urls,
+    output.urls,
+    output.url,
+    obj.image_url,
+    obj.image_urls,
+    obj.images,
+    obj.results,
+    obj.result,
+    obj.data,
+    obj.urls,
+    obj.url,
+  ]) {
     const urls = firstStringArray(cand);
     if (urls.length) return urls;
   }
+  const fromChoices = extractChoicesImages(output.choices || obj.choices);
+  if (fromChoices.length) return fromChoices;
   return [];
 }
 
