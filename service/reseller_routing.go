@@ -24,6 +24,7 @@ package service
 
 import (
 	"encoding/binary"
+	"errors"
 	"hash/fnv"
 	"math"
 	"math/rand"
@@ -34,6 +35,7 @@ import (
 	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/model"
 	"github.com/gin-gonic/gin"
+	"gorm.io/gorm"
 )
 
 // ResellerAffinityHash is the sticky-routing key for one customer org's use of
@@ -84,8 +86,14 @@ type resellerCandidate struct {
 func resellerTiers(param *RetryParam, cfg *model.ResellerRouting) [][]resellerCandidate {
 	group := param.TokenGroup
 	ids := model.FilterChannelIdsByRequestPathAndModel(cfg.ChannelIdList, param.RequestPath, param.ModelName)
+	exclusivePinned := activeExclusiveResellerRules(cfg.RuleList, param.ModelName, model.CacheGetChannel, common.MemoryCacheEnabled)
 	candidates := make([]resellerCandidate, 0, len(ids))
 	for _, id := range ids {
+		if len(exclusivePinned) > 0 {
+			if _, ok := exclusivePinned[id]; !ok {
+				continue
+			}
+		}
 		if !model.IsChannelEnabledForGroupModel(group, param.ModelName, id) {
 			continue
 		}
@@ -96,13 +104,52 @@ func resellerTiers(param *RetryParam, cfg *model.ResellerRouting) [][]resellerCa
 		if model.IsChannelOverDailyTokenBudget(ch) {
 			continue
 		}
-		priority, weight, matched := model.ResolveResellerRule(cfg.RuleList, param.ModelName, id)
-		if !matched {
-			priority, weight = ch.GetPriority(), uint(ch.GetWeight())
+		var priority int64
+		var weight uint
+		if rule, ok := exclusivePinned[id]; ok {
+			priority, weight = rule.Priority, rule.Weight
+		} else {
+			var matched bool
+			priority, weight, matched = model.ResolveResellerRule(cfg.RuleList, param.ModelName, id)
+			if !matched {
+				priority, weight = ch.GetPriority(), uint(ch.GetWeight())
+			}
 		}
 		candidates = append(candidates, resellerCandidate{channel: ch, priority: priority, weight: weight})
 	}
 	return groupByPriority(candidates)
+}
+
+// activeExclusiveResellerRules returns the channel-id -> rule map when the
+// reseller configured exclusive exact-model rules for modelName AND at least
+// one pinned channel is not confirmed deleted (stale rules for deleted
+// channels are ignored so runtime stays consistent with
+// AdminGetResellerRouting, while transient DB lookup errors fail closed and
+// keep exclusive pinning active).
+// Legacy / matrix rules with Exclusive == false return nil, preserving their
+// "blank cell keeps channel default priority/weight" semantics.
+func activeExclusiveResellerRules(rules []model.ResellerRoutingRule, modelName string, lookupChannel func(int) (*model.Channel, error), memoryCacheEnabled bool) map[int]model.ResellerRoutingRule {
+	var pinned map[int]model.ResellerRoutingRule
+	for _, r := range rules {
+		if !r.Exclusive || !strings.EqualFold(r.Model, modelName) {
+			continue
+		}
+		if lookupChannel != nil {
+			ch, err := lookupChannel(r.ChannelId)
+			if err == nil {
+				if ch == nil {
+					continue
+				}
+			} else if memoryCacheEnabled || errors.Is(err, gorm.ErrRecordNotFound) {
+				continue
+			}
+		}
+		if pinned == nil {
+			pinned = make(map[int]model.ResellerRoutingRule)
+		}
+		pinned[r.ChannelId] = r
+	}
+	return pinned
 }
 
 // ResellerAffinityPreferredAllowed guards the platform channel-affinity cache

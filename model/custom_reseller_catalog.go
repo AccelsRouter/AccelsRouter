@@ -30,6 +30,8 @@ type ResellerUpstreamOffer struct {
 	Bound           bool     `json:"bound"`
 	Priority        *int64   `json:"priority,omitempty"`
 	Weight          *uint    `json:"weight,omitempty"`
+	Exclusive       bool     `json:"exclusive,omitempty"`
+	ModelMissing    bool     `json:"model_missing,omitempty"`
 }
 
 // ResellerModelCatalogItem aggregates one model's vendor, billing/modality
@@ -80,6 +82,37 @@ func BuildResellerModelCatalog(org *Organization) (*ResellerModelCatalogResponse
 		}
 	}
 
+	// Include bound channels that are currently disabled (still present in DB)
+	// so exclusive pins on a disabled channel remain visible and are not
+	// silently rebound to another bound channel on save. Deleted channels are
+	// still omitted.
+	if len(routing.ChannelIdList) > 0 {
+		enabledIDs := make(map[int]bool, len(channels))
+		for _, ch := range channels {
+			enabledIDs[ch.Id] = true
+		}
+		missingBoundIDs := make([]int, 0)
+		for _, id := range routing.ChannelIdList {
+			if !enabledIDs[id] {
+				missingBoundIDs = append(missingBoundIDs, id)
+			}
+		}
+		if len(missingBoundIDs) > 0 {
+			var extra []Channel
+			if err := DB.Select("id", "name", "type", "status", "models", "priority", "weight").
+				Where("id IN ?", missingBoundIDs).
+				Order("id asc").Find(&extra).Error; err != nil {
+				return nil, err
+			}
+			for _, ch := range extra {
+				channels = append(channels, ResellerRoutingChannelSummary{
+					Id: ch.Id, Name: ch.Name, Type: ch.Type, Status: ch.Status, Models: splitModelList(ch.Models),
+					Priority: ch.GetPriority(), Weight: uint(ch.GetWeight()),
+				})
+			}
+		}
+	}
+
 	boundSet := make(map[int]bool, len(routing.ChannelIdList))
 	for _, id := range routing.ChannelIdList {
 		boundSet[id] = true
@@ -91,7 +124,7 @@ func BuildResellerModelCatalog(org *Organization) (*ResellerModelCatalogResponse
 	}
 	ruleMap := make(map[ruleKey]ResellerRoutingRule, len(routing.RuleList))
 	for _, r := range routing.RuleList {
-		ruleMap[ruleKey{model: r.Model, channelID: r.ChannelId}] = r
+		ruleMap[ruleKey{model: strings.ToLower(strings.TrimSpace(r.Model)), channelID: r.ChannelId}] = r
 	}
 
 	allowedSet := make(map[string]bool)
@@ -145,11 +178,12 @@ func BuildResellerModelCatalog(org *Organization) (*ResellerModelCatalogResponse
 					offer.Tpm = sm.Tpm
 				}
 			}
-			if r, ok := ruleMap[ruleKey{model: modelName, channelID: ch.Id}]; ok {
+			if r, ok := ruleMap[ruleKey{model: strings.ToLower(strings.TrimSpace(modelName)), channelID: ch.Id}]; ok {
 				p := r.Priority
 				w := r.Weight
 				offer.Priority = &p
 				offer.Weight = &w
+				offer.Exclusive = r.Exclusive
 			}
 			item.Upstreams = append(item.Upstreams, offer)
 		}
@@ -165,6 +199,71 @@ func BuildResellerModelCatalog(org *Organization) (*ResellerModelCatalogResponse
 	for modelName := range wholesaleMap {
 		if _, exists := byModel[modelName]; !exists {
 			byModel[modelName] = newCatalogItem(modelName, allowedSet, wholesaleMap, pricingByName, vendorByID, sortedPatterns)
+		}
+	}
+
+	// Preserve saved exclusive rules even when the pinned channel no longer
+	// lists the model in its own models column (e.g. model removed from the
+	// channel while the channel itself still exists). Runtime still enforces
+	// the exclusive pin, so the catalog must surface it instead of letting the
+	// editor fall back to another bound channel.
+	if len(routing.RuleList) > 0 {
+		channelByID := make(map[int]ResellerRoutingChannelSummary, len(channels))
+		for _, ch := range channels {
+			channelByID[ch.Id] = ch
+		}
+		byLowerModel := make(map[string][]*ResellerModelCatalogItem, len(byModel))
+		for modelName, item := range byModel {
+			lower := strings.ToLower(strings.TrimSpace(modelName))
+			byLowerModel[lower] = append(byLowerModel[lower], item)
+		}
+		for _, r := range routing.RuleList {
+			if !r.Exclusive || !boundSet[r.ChannelId] {
+				continue
+			}
+			ch, ok := channelByID[r.ChannelId]
+			if !ok {
+				continue
+			}
+			lower := strings.ToLower(strings.TrimSpace(r.Model))
+			if lower == "" {
+				continue
+			}
+			targets := byLowerModel[lower]
+			if len(targets) == 0 {
+				item := newCatalogItem(r.Model, allowedSet, wholesaleMap, pricingByName, vendorByID, sortedPatterns)
+				byModel[r.Model] = item
+				targets = []*ResellerModelCatalogItem{item}
+				byLowerModel[lower] = targets
+			}
+			for _, item := range targets {
+				if slices.ContainsFunc(item.Upstreams, func(o ResellerUpstreamOffer) bool {
+					return o.ChannelId == ch.Id
+				}) {
+					continue
+				}
+				p := r.Priority
+				w := r.Weight
+				offer := ResellerUpstreamOffer{
+					ChannelId:     ch.Id,
+					ChannelName:   ch.Name,
+					ChannelType:   ch.Type,
+					ChannelStatus: ch.Status,
+					Bound:         true,
+					Priority:      &p,
+					Weight:        &w,
+					Exclusive:     true,
+					ModelMissing:  true,
+				}
+				if term := supplierTerms.byChannel[ch.Id]; term != nil {
+					offer.SupplierId = term.supplier.Id
+					offer.SupplierName = term.supplierName
+					offer.SupplierGrade = term.supplier.Grade
+					offer.PromptRetention = term.supplier.PromptRetention
+					offer.DataRegion = term.supplier.DataRegion
+				}
+				item.Upstreams = append(item.Upstreams, offer)
+			}
 		}
 	}
 
@@ -420,6 +519,14 @@ func newCatalogItem(
 
 func sortUpstreamOffers(offers []ResellerUpstreamOffer) {
 	slices.SortStableFunc(offers, func(a, b ResellerUpstreamOffer) int {
+		aUsable := a.ChannelStatus == common.ChannelStatusEnabled && !a.ModelMissing
+		bUsable := b.ChannelStatus == common.ChannelStatusEnabled && !b.ModelMissing
+		if aUsable != bUsable {
+			if aUsable {
+				return -1
+			}
+			return 1
+		}
 		switch {
 		case a.DiscountPct != nil && b.DiscountPct != nil:
 			if c := cmp.Compare(*a.DiscountPct, *b.DiscountPct); c != 0 {
@@ -443,7 +550,7 @@ func sortUpstreamOffers(offers []ResellerUpstreamOffer) {
 func minUpstreamDiscount(offers []ResellerUpstreamOffer) *float64 {
 	var best *float64
 	for _, o := range offers {
-		if o.DiscountPct == nil {
+		if o.ChannelStatus != common.ChannelStatusEnabled || o.ModelMissing || o.DiscountPct == nil {
 			continue
 		}
 		if best == nil || *o.DiscountPct < *best {

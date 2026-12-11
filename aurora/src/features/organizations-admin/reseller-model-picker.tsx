@@ -54,10 +54,15 @@ type Props = {
 type NatureFilter = 'ALL' | 'TOKEN' | 'PER_CALL' | 'TASK_PLUGIN'
 type SelectionFilter = 'ALL' | 'SELECTED' | 'UNSELECTED'
 
+function isUpstreamUsable(u: ResellerUpstreamOffer): boolean {
+  return u.channel_status === 1 && !u.model_missing
+}
+
 function pickDefaultChannelForModel(item: ResellerModelCatalogItem): number[] {
-  const bound = item.upstreams.filter((u) => u.bound).map((u) => u.channel_id)
+  const usable = item.upstreams.filter(isUpstreamUsable)
+  const bound = usable.filter((u) => u.bound).map((u) => u.channel_id)
   if (bound.length > 0) return bound
-  if (item.upstreams.length > 0) return [item.upstreams[0].channel_id]
+  if (usable.length > 0) return [usable[0].channel_id]
   return []
 }
 
@@ -135,12 +140,17 @@ export function ResellerModelPicker(props: Props) {
       if (m.model_limit) {
         nextLimits[m.model_name] = limitToDraft(m.model_limit)
       }
-      const bound = m.upstreams
-        .filter((u) => u.bound)
-        .sort((a, b) => (a.priority ?? 999) - (b.priority ?? 999))
+      const exclusiveRuled = m.upstreams
+        .filter((u) => u.bound && u.exclusive)
+        .sort((a, b) => (b.priority ?? -1) - (a.priority ?? -1))
         .map((u) => u.channel_id)
-      if (bound.length > 0) {
-        nextChannels[m.model_name] = bound
+      const fallbackBound = m.upstreams
+        .filter((u) => u.bound)
+        .sort((a, b) => (b.priority ?? -1) - (a.priority ?? -1))
+        .map((u) => u.channel_id)
+      const chosen = exclusiveRuled.length > 0 ? exclusiveRuled : fallbackBound
+      if (chosen.length > 0) {
+        nextChannels[m.model_name] = chosen
       }
     }
 
@@ -224,16 +234,21 @@ export function ResellerModelPicker(props: Props) {
           }
         }
         const chosen = modelChannels[m.model_name] ?? []
-        if (chosen.length === 0) {
+        const usableIds = new Set(
+          m.upstreams.filter(isUpstreamUsable).map((u) => u.channel_id)
+        )
+        if (!chosen.some((chId) => usableIds.has(chId))) {
           uncoveredCount++
-        } else {
+        }
+        if (chosen.length > 0) {
           chosen.forEach((chId, index) => {
             channelSet.add(chId)
             rules.push({
               model: m.model_name,
               channel_id: chId,
-              priority: Math.min(50, index),
+              priority: Math.max(0, 50 - index),
               weight: 0,
+              exclusive: true,
             })
           })
         }
@@ -324,8 +339,9 @@ export function ResellerModelPicker(props: Props) {
       const next = { ...prev }
       for (const m of models) {
         if (!selectedModels[m.model_name]) continue
-        if (m.upstreams.length > 0) {
-          next[m.model_name] = [m.upstreams[0].channel_id]
+        const candidate = m.upstreams.find(isUpstreamUsable)
+        if (candidate) {
+          next[m.model_name] = [candidate.channel_id]
         }
       }
       return next
@@ -355,10 +371,11 @@ export function ResellerModelPicker(props: Props) {
       for (const m of filteredModels) {
         if (!selectedModels[m.model_name]) continue
         const chosen = modelChannels[m.model_name] ?? []
-        const chosenOffers = m.upstreams.filter((u) =>
+        const usable = m.upstreams.filter(isUpstreamUsable)
+        const chosenOffers = usable.filter((u) =>
           chosen.includes(u.channel_id)
         )
-        const pool = chosenOffers.length > 0 ? chosenOffers : m.upstreams
+        const pool = chosenOffers.length > 0 ? chosenOffers : usable
         const discounts = pool
           .map((u) => u.discount_pct)
           .filter((d): d is number => d != null)
@@ -805,11 +822,26 @@ export function ResellerModelPicker(props: Props) {
                         {t('No enabled upstream channel serves this model')}
                       </span>
                     ) : (
-                      item.upstreams.map((u, idx) => {
-                        const order = chosen.indexOf(u.channel_id)
-                        const checked = order >= 0
-                        const natures = upstreamNatureSummary(u)
-                        const isCheapest = idx === 0 && u.discount_pct != null
+                      [...item.upstreams]
+                        .sort((a, b) => {
+                          const oa = chosen.indexOf(a.channel_id)
+                          const ob = chosen.indexOf(b.channel_id)
+                          if (oa >= 0 && ob >= 0) return oa - ob
+                          if (oa >= 0) return -1
+                          if (ob >= 0) return 1
+                          return 0
+                        })
+                        .map((u) => {
+                          const order = chosen.indexOf(u.channel_id)
+                          const checked = order >= 0
+                          const isDisabled = u.channel_status !== 1
+                          const isUnavailable = !isUpstreamUsable(u)
+                          const natures = upstreamNatureSummary(u)
+                          const isCheapest =
+                            !isUnavailable &&
+                            u.discount_pct != null &&
+                            item.min_discount_pct != null &&
+                            u.discount_pct === item.min_discount_pct
                         return (
                           <button
                             key={u.channel_id}
@@ -819,14 +851,18 @@ export function ResellerModelPicker(props: Props) {
                             }
                             className={`flex items-center gap-1.5 rounded-md border px-2 py-1 text-left text-[11px] transition-colors ${
                               checked
-                                ? 'border-primary bg-primary/10 text-foreground font-medium'
+                                ? isUnavailable
+                                  ? 'border-amber-500/60 bg-amber-500/10 text-foreground border-dashed font-medium'
+                                  : 'border-primary bg-primary/10 text-foreground font-medium'
                                 : 'border-border bg-background text-muted-foreground hover:border-foreground/30'
-                            }`}
+                            } ${isUnavailable && !checked ? 'opacity-60' : ''}`}
                           >
                             <span
                               className={`inline-block h-2 w-2 rounded-full ${
                                 checked
-                                  ? 'bg-primary'
+                                  ? isUnavailable
+                                    ? 'bg-amber-500'
+                                    : 'bg-primary'
                                   : 'bg-muted-foreground/30'
                               }`}
                             />
@@ -836,6 +872,16 @@ export function ResellerModelPicker(props: Props) {
                               </span>
                             )}
                             <span>{u.channel_name}</span>
+                            {isDisabled && (
+                              <span className='rounded bg-amber-500/15 px-1 text-[10px] text-amber-700 dark:text-amber-400'>
+                                {t('Disabled')}
+                              </span>
+                            )}
+                            {u.model_missing && (
+                              <span className='rounded bg-amber-500/15 px-1 text-[10px] text-amber-700 dark:text-amber-400'>
+                                {t('Removed')}
+                              </span>
+                            )}
                             {u.supplier_name && (
                               <span className='opacity-75'>
                                 ({u.supplier_name})

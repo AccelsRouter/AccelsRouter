@@ -3,6 +3,7 @@ package model
 import (
 	"testing"
 
+	"github.com/QuantumNous/new-api/common"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -130,4 +131,29 @@ func TestSplitCoverageUsesExactOrPrefixSemantics(t *testing.T) {
 	assert.Equal(t, []string{"claude-opus-4-8", "deepseek-v3.2", "deepseek-v4-flash", "kimi-k3"}, effective,
 		"unrestricted allow-list => everything served is effective")
 	assert.Empty(t, uncovered)
+}
+
+func TestResellerServedModelsRespectsExclusiveAndStatus(t *testing.T) {
+	// Channel 1 is disabled and exclusively pinned for model-a.
+	// Channel 2 is enabled and serves model-a, model-b, model-c, model-d.
+	// Channel 3 is enabled, exclusively pinned for model-b, but model-b was removed from its models list.
+	// Channel 99 (deleted) was exclusively pinned for model-c.
+	channels := []Channel{
+		{Id: 1, Status: common.ChannelStatusManuallyDisabled, Models: "model-a"},
+		{Id: 2, Status: common.ChannelStatusEnabled, Models: "model-a,model-b,model-c,model-d"},
+		{Id: 3, Status: common.ChannelStatusEnabled, Models: "other-model"},
+	}
+	rules := []ResellerRoutingRule{
+		{Model: "model-a", ChannelId: 1, Priority: 50, Exclusive: true},
+		{Model: "model-b", ChannelId: 3, Priority: 50, Exclusive: true},
+		{Model: "model-c", ChannelId: 99, Priority: 50, Exclusive: true},
+		{Model: "model-d", ChannelId: 1, Priority: 50, Exclusive: false},
+	}
+
+	served := resellerServedModels(channels, rules)
+	assert.NotContains(t, served, "model-a", "disabled exclusive channel blocks channel 2 from covering model-a")
+	assert.NotContains(t, served, "model-b", "exclusive channel with model removed blocks channel 2 from covering model-b")
+	assert.Contains(t, served, "model-c", "deleted exclusive channel does not block channel 2")
+	assert.Contains(t, served, "model-d", "non-exclusive rule allows channel 2 to cover model-d")
+	assert.Contains(t, served, "other-model")
 }

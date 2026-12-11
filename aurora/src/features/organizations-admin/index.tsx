@@ -917,44 +917,6 @@ function EditOrgDialog(props: {
                           setCovered(c)
                           setBoundCount(n)
                           setBoundProviders(p)
-                          if (n === 0) return
-                          const served = (token: string) =>
-                            c.some((m) => modelMatchesToken(token, m))
-                          const droppedModels = offerableList.filter(
-                            (e) => !served(e)
-                          )
-                          const droppedRatios = Object.keys(
-                            wholesaleRatios
-                          ).filter((k) => !served(k))
-                          if (!droppedModels.length && !droppedRatios.length)
-                            return
-                          if (droppedModels.length) {
-                            setAllowedModels(
-                              offerableList.filter(served).join('\n')
-                            )
-                          }
-                          if (droppedRatios.length) {
-                            const next = Object.fromEntries(
-                              Object.entries(wholesaleRatios).filter(([k]) =>
-                                served(k)
-                              )
-                            )
-                            setWholesaleRatios(next)
-                            setRatioSeed((seed) => ({
-                              map: next,
-                              version: seed.version + 1,
-                            }))
-                          }
-                          toast.info(
-                            t(
-                              'Removed models no bound channel serves, with their wholesale ratios: {{models}}',
-                              {
-                                models: Array.from(
-                                  new Set([...droppedModels, ...droppedRatios])
-                                ).join(', '),
-                              }
-                            )
-                          )
                         }}
                         embedded
                         onSaveHandle={(fn) => {

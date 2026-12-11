@@ -66,6 +66,7 @@ export type ResellerRoutingRule = {
   channel_id: number
   priority: number
   weight: number
+  exclusive?: boolean
 }
 
 export type ResellerRouting = {
@@ -110,6 +111,8 @@ export type ResellerUpstreamOffer = {
   bound: boolean
   priority?: number
   weight?: number
+  exclusive?: boolean
+  model_missing?: boolean
 }
 
 export type ResellerModelCatalogItem = {
