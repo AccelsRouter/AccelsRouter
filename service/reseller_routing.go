@@ -84,11 +84,14 @@ type resellerCandidate struct {
 func resellerTiers(param *RetryParam, cfg *model.ResellerRouting) [][]resellerCandidate {
 	group := param.TokenGroup
 	ids := model.FilterChannelIdsByRequestPathAndModel(cfg.ChannelIdList, param.RequestPath, param.ModelName)
-	exactPinned := exactResellerRulesForModel(cfg.RuleList, param.ModelName)
+	exclusivePinned := activeExclusiveResellerRules(cfg.RuleList, param.ModelName, func(channelId int) bool {
+		ch, err := model.CacheGetChannel(channelId)
+		return err == nil && ch != nil
+	})
 	candidates := make([]resellerCandidate, 0, len(ids))
 	for _, id := range ids {
-		if len(exactPinned) > 0 {
-			if _, ok := exactPinned[id]; !ok {
+		if len(exclusivePinned) > 0 {
+			if _, ok := exclusivePinned[id]; !ok {
 				continue
 			}
 		}
@@ -104,7 +107,7 @@ func resellerTiers(param *RetryParam, cfg *model.ResellerRouting) [][]resellerCa
 		}
 		var priority int64
 		var weight uint
-		if rule, ok := exactPinned[id]; ok {
+		if rule, ok := exclusivePinned[id]; ok {
 			priority, weight = rule.Priority, rule.Weight
 		} else {
 			var matched bool
@@ -118,19 +121,25 @@ func resellerTiers(param *RetryParam, cfg *model.ResellerRouting) [][]resellerCa
 	return groupByPriority(candidates)
 }
 
-// exactResellerRulesForModel returns the channel-id -> rule map when the
-// reseller configured explicit exact-model rules for modelName. When non-empty,
-// only those pinned channels may serve modelName (channels bound for other
-// models are excluded).
-func exactResellerRulesForModel(rules []model.ResellerRoutingRule, modelName string) map[int]model.ResellerRoutingRule {
+// activeExclusiveResellerRules returns the channel-id -> rule map when the
+// reseller configured exclusive exact-model rules for modelName AND at least
+// one pinned channel still exists (stale rules for deleted channels are
+// ignored so runtime stays consistent with AdminGetResellerRouting).
+// Legacy / matrix rules with Exclusive == false return nil, preserving their
+// "blank cell keeps channel default priority/weight" semantics.
+func activeExclusiveResellerRules(rules []model.ResellerRoutingRule, modelName string, channelExists func(int) bool) map[int]model.ResellerRoutingRule {
 	var pinned map[int]model.ResellerRoutingRule
 	for _, r := range rules {
-		if strings.EqualFold(r.Model, modelName) {
-			if pinned == nil {
-				pinned = make(map[int]model.ResellerRoutingRule)
-			}
-			pinned[r.ChannelId] = r
+		if !r.Exclusive || !strings.EqualFold(r.Model, modelName) {
+			continue
 		}
+		if channelExists != nil && !channelExists(r.ChannelId) {
+			continue
+		}
+		if pinned == nil {
+			pinned = make(map[int]model.ResellerRoutingRule)
+		}
+		pinned[r.ChannelId] = r
 	}
 	return pinned
 }

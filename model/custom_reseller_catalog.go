@@ -30,6 +30,7 @@ type ResellerUpstreamOffer struct {
 	Bound           bool     `json:"bound"`
 	Priority        *int64   `json:"priority,omitempty"`
 	Weight          *uint    `json:"weight,omitempty"`
+	Exclusive       bool     `json:"exclusive,omitempty"`
 }
 
 // ResellerModelCatalogItem aggregates one model's vendor, billing/modality
@@ -91,7 +92,7 @@ func BuildResellerModelCatalog(org *Organization) (*ResellerModelCatalogResponse
 	}
 	ruleMap := make(map[ruleKey]ResellerRoutingRule, len(routing.RuleList))
 	for _, r := range routing.RuleList {
-		ruleMap[ruleKey{model: r.Model, channelID: r.ChannelId}] = r
+		ruleMap[ruleKey{model: strings.ToLower(strings.TrimSpace(r.Model)), channelID: r.ChannelId}] = r
 	}
 
 	allowedSet := make(map[string]bool)
@@ -145,11 +146,12 @@ func BuildResellerModelCatalog(org *Organization) (*ResellerModelCatalogResponse
 					offer.Tpm = sm.Tpm
 				}
 			}
-			if r, ok := ruleMap[ruleKey{model: modelName, channelID: ch.Id}]; ok {
+			if r, ok := ruleMap[ruleKey{model: strings.ToLower(strings.TrimSpace(modelName)), channelID: ch.Id}]; ok {
 				p := r.Priority
 				w := r.Weight
 				offer.Priority = &p
 				offer.Weight = &w
+				offer.Exclusive = r.Exclusive
 			}
 			item.Upstreams = append(item.Upstreams, offer)
 		}

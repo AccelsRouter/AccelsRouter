@@ -135,14 +135,15 @@ export function ResellerModelPicker(props: Props) {
       if (m.model_limit) {
         nextLimits[m.model_name] = limitToDraft(m.model_limit)
       }
-      const ruled = m.upstreams
-        .filter((u) => u.bound && u.priority != null)
+      const exclusiveRuled = m.upstreams
+        .filter((u) => u.bound && u.exclusive)
         .sort((a, b) => (b.priority ?? -1) - (a.priority ?? -1))
         .map((u) => u.channel_id)
       const fallbackBound = m.upstreams
         .filter((u) => u.bound)
+        .sort((a, b) => (b.priority ?? -1) - (a.priority ?? -1))
         .map((u) => u.channel_id)
-      const chosen = ruled.length > 0 ? ruled : fallbackBound
+      const chosen = exclusiveRuled.length > 0 ? exclusiveRuled : fallbackBound
       if (chosen.length > 0) {
         nextChannels[m.model_name] = chosen
       }
@@ -238,6 +239,7 @@ export function ResellerModelPicker(props: Props) {
               channel_id: chId,
               priority: Math.max(0, 50 - index),
               weight: 0,
+              exclusive: true,
             })
           })
         }

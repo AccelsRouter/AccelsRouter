@@ -78,25 +78,32 @@ func TestGroupByPriorityOrdersTiersHighestFirst(t *testing.T) {
 	assert.Nil(t, groupByPriority(nil))
 }
 
-func TestExactResellerRulesForModel(t *testing.T) {
+func TestActiveExclusiveResellerRules(t *testing.T) {
+	allExist := func(int) bool { return true }
 	rules := []model.ResellerRoutingRule{
-		{Model: "abc", ChannelId: 1, Priority: 50},
-		{Model: "xyz", ChannelId: 2, Priority: 50},
-		{Model: "xyz", ChannelId: 3, Priority: 49},
-		{Model: "claude-", ChannelId: 2, Priority: 10},
+		{Model: "abc", ChannelId: 1, Priority: 50, Exclusive: true},
+		{Model: "xyz", ChannelId: 2, Priority: 50, Exclusive: true},
+		{Model: "xyz", ChannelId: 3, Priority: 49, Exclusive: true},
+		// Legacy / matrix priority-only rule (Exclusive: false) must NOT exclude other bound channels.
+		{Model: "legacy-model", ChannelId: 2, Priority: 30, Exclusive: false},
+		{Model: "claude-", ChannelId: 2, Priority: 10, Exclusive: true},
 	}
 
-	pinnedABC := exactResellerRulesForModel(rules, "ABC")
+	pinnedABC := activeExclusiveResellerRules(rules, "ABC", allExist)
 	require.Len(t, pinnedABC, 1)
 	assert.Contains(t, pinnedABC, 1)
 	assert.NotContains(t, pinnedABC, 2)
 	assert.NotContains(t, pinnedABC, 3)
 
-	pinnedXYZ := exactResellerRulesForModel(rules, "xyz")
+	// Deleting channel 1 drops its stale exclusive rule so runtime matches AdminGetResellerRouting.
+	assert.Empty(t, activeExclusiveResellerRules(rules, "abc", func(id int) bool { return id != 1 }))
+
+	pinnedXYZ := activeExclusiveResellerRules(rules, "xyz", allExist)
 	require.Len(t, pinnedXYZ, 2)
 	assert.Contains(t, pinnedXYZ, 2)
 	assert.Contains(t, pinnedXYZ, 3)
 
-	// Prefix-only match does not activate exact pinning.
-	assert.Empty(t, exactResellerRulesForModel(rules, "claude-opus-4-8"))
+	// Non-exclusive exact rule and prefix-only match do not activate exclusive pinning.
+	assert.Empty(t, activeExclusiveResellerRules(rules, "legacy-model", allExist))
+	assert.Empty(t, activeExclusiveResellerRules(rules, "claude-opus-4-8", allExist))
 }

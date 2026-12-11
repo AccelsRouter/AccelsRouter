@@ -54,6 +54,10 @@ type ResellerRoutingRule struct {
 	ChannelId int    `json:"channel_id"`
 	Priority  int64  `json:"priority"`
 	Weight    uint   `json:"weight"`
+	// Exclusive restricts this exact model to only the channels with matching
+	// exact rules; other bound channels (bound for different models) are skipped.
+	// Legacy / matrix rules leave Exclusive false so blank cells keep channel defaults.
+	Exclusive bool `json:"exclusive,omitempty"`
 }
 
 // ResellerRouting is one reseller's upstream routing configuration.
@@ -235,7 +239,13 @@ func ValidateResellerRouting(r *ResellerRouting) error {
 			return errors.New("duplicate rule for model " + m)
 		}
 		seenRule[k] = struct{}{}
-		rules = append(rules, ResellerRoutingRule{Model: m, ChannelId: rule.ChannelId, Priority: rule.Priority, Weight: rule.Weight})
+		rules = append(rules, ResellerRoutingRule{
+			Model:     m,
+			ChannelId: rule.ChannelId,
+			Priority:  rule.Priority,
+			Weight:    rule.Weight,
+			Exclusive: rule.Exclusive,
+		})
 	}
 	sort.Slice(rules, func(i, j int) bool {
 		if rules[i].Model != rules[j].Model {

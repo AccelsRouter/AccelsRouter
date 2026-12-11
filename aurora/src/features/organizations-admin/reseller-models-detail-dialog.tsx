@@ -194,13 +194,15 @@ export function ResellerModelsDetailDialog(props: Props) {
             ) : (
               <div className='divide-y'>
                 {filteredModels.map((item) => {
-                  const ruledUpstreams = item.upstreams
-                    .filter((u) => u.bound && u.priority != null)
+                  const exclusiveUpstreams = item.upstreams
+                    .filter((u) => u.bound && u.exclusive)
                     .sort((a, b) => (b.priority ?? -1) - (a.priority ?? -1))
                   const boundUpstreams =
-                    ruledUpstreams.length > 0
-                      ? ruledUpstreams
-                      : item.upstreams.filter((u) => u.bound)
+                    exclusiveUpstreams.length > 0
+                      ? exclusiveUpstreams
+                      : item.upstreams
+                          .filter((u) => u.bound)
+                          .sort((a, b) => (b.priority ?? -1) - (a.priority ?? -1))
                   const natures = modelNatureBadges(item, t)
                   return (
                     <div
