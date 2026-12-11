@@ -456,7 +456,7 @@ func TestMioRouterCatalogSyncChannelRecordingAndReconciliation(t *testing.T) {
 	require.NoError(t, db.AutoMigrate(&model.CustomChannelPrice{}, &model.QuotaData{}))
 
 	prices := fetchCustomMioRouterVendorPrices()
-	require.Len(t, prices, 30)
+	require.Len(t, prices, 40)
 	for name, price := range prices {
 		expr, ok := customVendorSyncExpr(name, price)
 		require.True(t, ok, "sync expression for %s", name)
@@ -472,15 +472,27 @@ func TestMioRouterCatalogSyncChannelRecordingAndReconciliation(t *testing.T) {
 	})
 	require.True(t, handled)
 	require.NoError(t, err)
-	require.Len(t, syncData, 30)
+	require.Len(t, syncData, 40)
 
 	dsEntry := syncData["deepseek_v4_flash_0731"].(map[string]any)
 	assert.Contains(t, dsEntry["billing_expr"], `hour("Asia/Shanghai") >= 8 && hour("Asia/Shanghai") < 22`)
 	assert.Contains(t, dsEntry["billing_expr"], `p * 0.44 + cr * 0.044 + c * 1.32`)
 	assert.Contains(t, dsEntry["billing_expr"], `p * 0.22 + cr * 0.022 + c * 0.66`)
 
+	ds41Entry := syncData["deepseek_v4.1_flash"].(map[string]any)
+	assert.Contains(t, ds41Entry["billing_expr"], `hour("Asia/Shanghai") >= 8 && hour("Asia/Shanghai") < 22`)
+	assert.Contains(t, ds41Entry["billing_expr"], `p * 0.3 + cr * 0.006 + c * 1.2`)
+	assert.Contains(t, ds41Entry["billing_expr"], `p * 0.15 + cr * 0.003 + c * 0.6`)
+
 	q38Entry := syncData["Quenepa3.8_max"].(map[string]any)
 	assert.Equal(t, `tier("base", p * 2 + c * 6 + cr * 0.25 + cc * 2.5)`, q38Entry["billing_expr"])
+
+	q38FlashEntry := syncData["Quenepa3.8_flash"].(map[string]any)
+	assert.Equal(t, `tier("base", p * 0.15 + c * 0.47 + cr * 0.016 + cc * 0.2)`, q38FlashEntry["billing_expr"])
+
+	strawSDTurboEntry := syncData["Strawberry1.0_SD_Turbo"].(map[string]any)
+	assert.Contains(t, strawSDTurboEntry["billing_expr"], `u("seconds") * 0.085`)
+	assert.Contains(t, strawSDTurboEntry["billing_expr"], `u("input_seconds") * 0.043`)
 
 	berry07ProEntry := syncData["Berry0.7_i2v_pro"].(map[string]any)
 	assert.Contains(t, berry07ProEntry["billing_expr"], `u("seconds") * 0.13`)
@@ -561,12 +573,15 @@ func TestMioRouterCatalogSyncChannelRecordingAndReconciliation(t *testing.T) {
 	mioPluginCh.SetSetting(dto.ChannelSettings{TaskPluginKey: "miorouter"})
 	mioIDs, err := fetchChannelUpstreamModelIDs(mioPluginCh)
 	require.NoError(t, err)
-	assert.Len(t, mioIDs, 30)
+	assert.Len(t, mioIDs, 40)
 	assert.Contains(t, mioIDs, "Papaya1.0")
 	assert.Contains(t, mioIDs, "Quenepa_plus_character")
 	assert.Contains(t, mioIDs, "Quenepa3.8_max")
+	assert.Contains(t, mioIDs, "Quenepa3.8_flash")
 	assert.Contains(t, mioIDs, "deepseek_v4_flash_0731")
+	assert.Contains(t, mioIDs, "deepseek_v4.1_flash")
 	assert.Contains(t, mioIDs, "Berry1.0_SD_Turbo")
+	assert.Contains(t, mioIDs, "Strawberry1.0_SD_Turbo")
 
 	gin.SetMode(gin.TestMode)
 	rec := httptest.NewRecorder()
@@ -586,9 +601,11 @@ func TestMioRouterCatalogSyncChannelRecordingAndReconciliation(t *testing.T) {
 	for _, opt := range optResp.Data {
 		byKey[opt.Key] = opt.Models
 	}
-	assert.Len(t, byKey["miorouter"], 30)
+	assert.Len(t, byKey["miorouter"], 40)
 	assert.Contains(t, byKey["miorouter"], "Papaya1.0")
 	assert.Contains(t, byKey["miorouter"], "deepseek_v4_flash_0731")
+	assert.Contains(t, byKey["miorouter"], "deepseek_v4.1_flash")
+	assert.Contains(t, byKey["miorouter"], "Strawberry1.0_SD_Turbo")
 	assert.Len(t, byKey["mulerouter"], 15)
 	assert.Contains(t, byKey["mulerouter"], "carrothub-papaya-1.0")
 }

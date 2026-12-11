@@ -1,6 +1,6 @@
 // Fork: MioRouter (api.miorouter.com, vendor mtree) unified Type-61 hybrid plugin
-// covering 26 asynchronous video/super-resolution/image/prompt-optimization task
-// models and 4 synchronous/streaming chat models via meta.relay.
+// covering 34 asynchronous video/super-resolution/image/prompt-optimization task
+// models and 6 synchronous/streaming chat models via meta.relay.
 
 const MAX_INPUT_IMAGE_BYTES = 20 * 1024 * 1024;
 const MAX_LORA_ITEMS = 3;
@@ -90,6 +90,90 @@ const VIDEO_MODEL_SPECS = {
     allowsAutoDuration: true,
     referenceVideoMaxReserve: 15,
   },
+  "Strawberry1.0": {
+    kind: "berry",
+    resolutions: ["480p", "720p", "1080p"],
+    defaultResolution: "1080p",
+    minDuration: 2,
+    maxDuration: 30,
+    defaultDuration: 5,
+    allowsAutoDuration: true,
+    referenceVideoMaxReserve: 15,
+  },
+  "Strawberry1.0_SD": {
+    kind: "berry",
+    resolutions: ["720p", "1080p", "2k", "4k"],
+    defaultResolution: "1080p",
+    minDuration: 2,
+    maxDuration: 30,
+    defaultDuration: 5,
+    allowsAutoDuration: true,
+    referenceVideoMaxReserve: 15,
+  },
+  "Strawberry1.0_HD": {
+    kind: "berry",
+    resolutions: ["1080p", "2k", "4k"],
+    defaultResolution: "1080p",
+    minDuration: 2,
+    maxDuration: 30,
+    defaultDuration: 5,
+    allowsAutoDuration: true,
+    referenceVideoMaxReserve: 15,
+  },
+  "Strawberry1.0_FHD": {
+    kind: "berry",
+    resolutions: ["2k", "4k"],
+    defaultResolution: "2k",
+    minDuration: 2,
+    maxDuration: 30,
+    defaultDuration: 5,
+    allowsAutoDuration: true,
+    referenceVideoMaxReserve: 15,
+  },
+  "Strawberry1.0_Turbo": {
+    kind: "berry",
+    resolutions: ["480p", "720p", "1080p"],
+    defaultResolution: "1080p",
+    minDuration: 2,
+    maxDuration: 30,
+    defaultDuration: 5,
+    allowsAutoDuration: true,
+    referenceVideoMaxReserve: 15,
+    separateInputSeconds: true,
+  },
+  "Strawberry1.0_SD_Turbo": {
+    kind: "berry",
+    resolutions: ["720p", "1080p", "2k", "4k"],
+    defaultResolution: "1080p",
+    minDuration: 2,
+    maxDuration: 30,
+    defaultDuration: 5,
+    allowsAutoDuration: true,
+    referenceVideoMaxReserve: 15,
+    separateInputSeconds: true,
+  },
+  "Strawberry1.0_HD_Turbo": {
+    kind: "berry",
+    resolutions: ["1080p", "2k", "4k"],
+    defaultResolution: "1080p",
+    minDuration: 2,
+    maxDuration: 30,
+    defaultDuration: 5,
+    allowsAutoDuration: true,
+    referenceVideoMaxReserve: 15,
+    separateInputSeconds: true,
+  },
+  "Strawberry1.0_FHD_Turbo": {
+    kind: "berry",
+    resolutions: ["2k", "4k"],
+    defaultResolution: "2k",
+    minDuration: 2,
+    maxDuration: 30,
+    defaultDuration: 5,
+    allowsAutoDuration: true,
+    referenceVideoMaxReserve: 15,
+    separateInputSeconds: true,
+  },
   "Berry0.2_i2v_pro": {
     kind: "i2v_video",
     seedZeroRandom: true,
@@ -168,7 +252,13 @@ const IMAGE_MODELS = Object.keys(IMAGE_MODEL_SPECS);
 const PROMPT_MODELS = Object.keys(PROMPT_MODEL_SPECS);
 const TASK_MODELS = VIDEO_MODELS.concat(IMAGE_MODELS, PROMPT_MODELS);
 
-const CHAT_FULL_MODELS = ["Papaya1.0", "Quenepa3.8_max", "deepseek_v4_flash_0731"];
+const CHAT_FULL_MODELS = [
+  "Papaya1.0",
+  "Quenepa3.8_max",
+  "Quenepa3.8_flash",
+  "deepseek_v4_flash_0731",
+  "deepseek_v4.1_flash",
+];
 const CHAT_NO_RESPONSES_MODELS = ["Quenepa_plus_character"];
 
 const MODEL_BY_FOLD = {};
@@ -178,6 +268,11 @@ const SECONDS_FIELD = {
   type: "number",
   unit: "second",
   description: { en: "Video generation unit price", zh: "视频生成单价" },
+};
+const INPUT_VIDEO_SECONDS_FIELD = {
+  type: "number",
+  unit: "second",
+  description: { en: "Reference video input unit price", zh: "参考视频输入单价" },
 };
 const VSR_SECONDS_FIELD = {
   type: "number",
@@ -273,7 +368,7 @@ export const meta = {
   },
   usageProfiles: [
     {
-      models: ["Berry1.0", "Berry1.0_Turbo", "Blueberry1.1"],
+      models: ["Berry1.0", "Berry1.0_Turbo", "Strawberry1.0", "Blueberry1.1"],
       schema: { seconds: SECONDS_FIELD, resolution: resolutionField(["480p", "720p", "1080p"]) },
       examples: [
         { label: "480p · 5s", facts: { seconds: 5, resolution: "480p" } },
@@ -282,7 +377,7 @@ export const meta = {
       ],
     },
     {
-      models: ["Berry1.0_SD", "Berry1.0_SD_Turbo"],
+      models: ["Berry1.0_SD", "Berry1.0_SD_Turbo", "Strawberry1.0_SD"],
       schema: { seconds: SECONDS_FIELD, resolution: resolutionField(["720p", "1080p", "2k", "4k"]) },
       examples: [
         { label: "720p · 5s", facts: { seconds: 5, resolution: "720p" } },
@@ -292,7 +387,7 @@ export const meta = {
       ],
     },
     {
-      models: ["Berry1.0_HD", "Berry1.0_HD_Turbo"],
+      models: ["Berry1.0_HD", "Berry1.0_HD_Turbo", "Strawberry1.0_HD"],
       schema: { seconds: SECONDS_FIELD, resolution: resolutionField(["1080p", "2k", "4k"]) },
       examples: [
         { label: "1080p · 5s", facts: { seconds: 5, resolution: "1080p" } },
@@ -301,11 +396,63 @@ export const meta = {
       ],
     },
     {
-      models: ["Berry1.0_FHD", "Berry1.0_FHD_Turbo"],
+      models: ["Berry1.0_FHD", "Berry1.0_FHD_Turbo", "Strawberry1.0_FHD"],
       schema: { seconds: SECONDS_FIELD, resolution: resolutionField(["2k", "4k"]) },
       examples: [
         { label: "2k · 5s", facts: { seconds: 5, resolution: "2k" } },
         { label: "4k · 5s", facts: { seconds: 5, resolution: "4k" } },
+      ],
+    },
+    {
+      models: ["Strawberry1.0_Turbo"],
+      schema: {
+        seconds: SECONDS_FIELD,
+        input_seconds: INPUT_VIDEO_SECONDS_FIELD,
+        resolution: resolutionField(["480p", "720p", "1080p"]),
+      },
+      examples: [
+        { label: "480p · 5s (3s ref)", facts: { seconds: 5, input_seconds: 3, resolution: "480p" } },
+        { label: "720p · 5s (3s ref)", facts: { seconds: 5, input_seconds: 3, resolution: "720p" } },
+        { label: "1080p · 5s (3s ref)", facts: { seconds: 5, input_seconds: 3, resolution: "1080p" } },
+      ],
+    },
+    {
+      models: ["Strawberry1.0_SD_Turbo"],
+      schema: {
+        seconds: SECONDS_FIELD,
+        input_seconds: INPUT_VIDEO_SECONDS_FIELD,
+        resolution: resolutionField(["720p", "1080p", "2k", "4k"]),
+      },
+      examples: [
+        { label: "720p · 5s (3s ref)", facts: { seconds: 5, input_seconds: 3, resolution: "720p" } },
+        { label: "1080p · 5s (3s ref)", facts: { seconds: 5, input_seconds: 3, resolution: "1080p" } },
+        { label: "2k · 5s (3s ref)", facts: { seconds: 5, input_seconds: 3, resolution: "2k" } },
+        { label: "4k · 5s (3s ref)", facts: { seconds: 5, input_seconds: 3, resolution: "4k" } },
+      ],
+    },
+    {
+      models: ["Strawberry1.0_HD_Turbo"],
+      schema: {
+        seconds: SECONDS_FIELD,
+        input_seconds: INPUT_VIDEO_SECONDS_FIELD,
+        resolution: resolutionField(["1080p", "2k", "4k"]),
+      },
+      examples: [
+        { label: "1080p · 5s (3s ref)", facts: { seconds: 5, input_seconds: 3, resolution: "1080p" } },
+        { label: "2k · 5s (3s ref)", facts: { seconds: 5, input_seconds: 3, resolution: "2k" } },
+        { label: "4k · 5s (3s ref)", facts: { seconds: 5, input_seconds: 3, resolution: "4k" } },
+      ],
+    },
+    {
+      models: ["Strawberry1.0_FHD_Turbo"],
+      schema: {
+        seconds: SECONDS_FIELD,
+        input_seconds: INPUT_VIDEO_SECONDS_FIELD,
+        resolution: resolutionField(["2k", "4k"]),
+      },
+      examples: [
+        { label: "2k · 5s (3s ref)", facts: { seconds: 5, input_seconds: 3, resolution: "2k" } },
+        { label: "4k · 5s (3s ref)", facts: { seconds: 5, input_seconds: 3, resolution: "4k" } },
       ],
     },
     {
@@ -769,11 +916,18 @@ function buildVideoPayload(model, spec, merged, raw) {
   }
   applyCommonPayloadFields(payload, merged);
 
-  const billedDuration = Math.min(
-    MAX_DURATION_SECONDS,
-    (duration === -1 ? spec.maxDuration : duration) + (hasReferenceVideos ? spec.referenceVideoMaxReserve || 0 : 0)
-  );
-  const facts = { seconds: billedDuration, resolution: resolution };
+  const outputDuration = Math.min(MAX_DURATION_SECONDS, duration === -1 ? spec.maxDuration : duration);
+  let facts;
+  if (spec.separateInputSeconds) {
+    const inputReserve = hasReferenceVideos ? Math.min(MAX_DURATION_SECONDS, spec.referenceVideoMaxReserve || 15) : 0;
+    facts = { seconds: outputDuration, input_seconds: inputReserve, resolution: resolution };
+  } else {
+    const billedDuration = Math.min(
+      MAX_DURATION_SECONDS,
+      outputDuration + (hasReferenceVideos ? spec.referenceVideoMaxReserve || 0 : 0)
+    );
+    facts = { seconds: billedDuration, resolution: resolution };
+  }
 
   const action = hasReferenceVideos || (payload.reference_images && payload.reference_images.length) ? "reference_to_video" : payload.first_frame || payload.image ? "image_to_video" : "text_to_video";
   return { payload: payload, action: action, facts: facts, hasReferenceVideos: hasReferenceVideos };
@@ -1036,6 +1190,43 @@ export function extractUsageOnComplete(task, _taskResult, body) {
       if (spec.resolutionBilled && trimmed(usage.resolution)) {
         const res = parseImageResolutionFromSize(usage.resolution);
         if (res) settled.resolution = res;
+      }
+    }
+    return settled;
+  }
+
+  if (spec.separateInputSeconds) {
+    const reservedOut = Math.min(MAX_DURATION_SECONDS, reportedNumber(stateFacts.seconds) || spec.maxDuration || 30);
+    const reservedIn = Math.min(MAX_DURATION_SECONDS, reportedNumber(stateFacts.input_seconds));
+    let reportedIn = reportedNumber(
+      usage.input_video_duration !== undefined ? usage.input_video_duration : usage.input_seconds
+    );
+    let reportedOut = reportedNumber(
+      usage.output_video_duration !== undefined
+        ? usage.output_video_duration
+        : usage.output_seconds !== undefined
+          ? usage.output_seconds
+          : output.duration !== undefined
+            ? output.duration
+            : obj.duration
+    );
+    const reportedTotal = reportedNumber(usage.total_duration !== undefined ? usage.total_duration : usage.total_seconds);
+    if (reportedOut <= 0 && reportedTotal > 0) {
+      reportedOut = reportedIn > 0 && reportedTotal > reportedIn ? reportedTotal - reportedIn : reportedTotal;
+    }
+    if (reportedOut <= 0) {
+      reportedOut = reportedNumber(usage.duration !== undefined ? usage.duration : usage.seconds);
+    }
+    if (reportedOut <= 0 || reportedOut > MAX_DURATION_SECONDS) return {};
+    if (reportedIn < 0 || reportedIn > MAX_DURATION_SECONDS) reportedIn = reservedIn;
+    const settled = Object.assign({}, stateFacts, {
+      seconds: Math.min(reportedOut, reservedOut),
+      input_seconds: reservedIn > 0 ? Math.min(reportedIn, reservedIn) : 0,
+    });
+    if (trimmed(usage.resolution)) {
+      const res = parseVideoResolutionFromSize(usage.resolution);
+      if (res && Array.isArray(spec.resolutions) && spec.resolutions.includes(res)) {
+        settled.resolution = res;
       }
     }
     return settled;
