@@ -408,11 +408,14 @@ func bytePlusBillEntries(rows []bytePlusBillRow) ([]model.UpstreamBillEntry, err
 			}
 			tokens := int64(count*scale + 0.5)
 			code := strings.ToLower(r.ChargeItemCode)
+			product := strings.ToLower(strings.TrimSpace(r.Product))
 			switch {
 			case strings.Contains(code, "cache"):
 				e.CacheReadTokens = tokens
 				e.PromptTokens = tokens
 			case strings.Contains(code, "completion"), strings.Contains(code, "output"):
+				e.CompletionTokens = tokens
+			case product == "modelark_video_generation" && !strings.Contains(code, "input") && !strings.Contains(code, "prompt"):
 				e.CompletionTokens = tokens
 			default:
 				e.PromptTokens = tokens
