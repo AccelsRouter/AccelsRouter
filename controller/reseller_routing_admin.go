@@ -48,6 +48,30 @@ func AdminGetResellerRouting(c *gin.Context) {
 	}
 	if cfg == nil {
 		cfg = &model.ResellerRouting{ResellerOrgId: org.Id, ChannelIdList: []int{}, RuleList: []model.ResellerRoutingRule{}}
+	} else if len(cfg.ChannelIdList) > 0 {
+		// Prune channel IDs (and their rules) for channels that have been deleted,
+		// so the admin editor does not fail on save with "one or more bound channels do not exist".
+		var existingIDs []int
+		if err := model.DB.Model(&model.Channel{}).Where("id IN ?", cfg.ChannelIdList).Pluck("id", &existingIDs).Error; err == nil && len(existingIDs) < len(cfg.ChannelIdList) {
+			exists := make(map[int]bool, len(existingIDs))
+			for _, id := range existingIDs {
+				exists[id] = true
+			}
+			cleanIDs := make([]int, 0, len(existingIDs))
+			for _, id := range cfg.ChannelIdList {
+				if exists[id] {
+					cleanIDs = append(cleanIDs, id)
+				}
+			}
+			cleanRules := make([]model.ResellerRoutingRule, 0, len(cfg.RuleList))
+			for _, r := range cfg.RuleList {
+				if exists[r.ChannelId] {
+					cleanRules = append(cleanRules, r)
+				}
+			}
+			cfg.ChannelIdList = cleanIDs
+			cfg.RuleList = cleanRules
+		}
 	}
 	effective, uncovered, err := model.ResellerEffectiveModels(org, cfg.ChannelIdList)
 	if err != nil {

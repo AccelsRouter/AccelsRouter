@@ -77,3 +77,26 @@ func TestGroupByPriorityOrdersTiersHighestFirst(t *testing.T) {
 	assert.Equal(t, 7, tiers[2][0].channel.Id)
 	assert.Nil(t, groupByPriority(nil))
 }
+
+func TestExactResellerRulesForModel(t *testing.T) {
+	rules := []model.ResellerRoutingRule{
+		{Model: "abc", ChannelId: 1, Priority: 50},
+		{Model: "xyz", ChannelId: 2, Priority: 50},
+		{Model: "xyz", ChannelId: 3, Priority: 49},
+		{Model: "claude-", ChannelId: 2, Priority: 10},
+	}
+
+	pinnedABC := exactResellerRulesForModel(rules, "ABC")
+	require.Len(t, pinnedABC, 1)
+	assert.Contains(t, pinnedABC, 1)
+	assert.NotContains(t, pinnedABC, 2)
+	assert.NotContains(t, pinnedABC, 3)
+
+	pinnedXYZ := exactResellerRulesForModel(rules, "xyz")
+	require.Len(t, pinnedXYZ, 2)
+	assert.Contains(t, pinnedXYZ, 2)
+	assert.Contains(t, pinnedXYZ, 3)
+
+	// Prefix-only match does not activate exact pinning.
+	assert.Empty(t, exactResellerRulesForModel(rules, "claude-opus-4-8"))
+}

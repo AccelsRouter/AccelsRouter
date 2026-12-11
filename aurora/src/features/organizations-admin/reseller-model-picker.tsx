@@ -135,12 +135,16 @@ export function ResellerModelPicker(props: Props) {
       if (m.model_limit) {
         nextLimits[m.model_name] = limitToDraft(m.model_limit)
       }
-      const bound = m.upstreams
-        .filter((u) => u.bound)
-        .sort((a, b) => (a.priority ?? 999) - (b.priority ?? 999))
+      const ruled = m.upstreams
+        .filter((u) => u.bound && u.priority != null)
+        .sort((a, b) => (b.priority ?? -1) - (a.priority ?? -1))
         .map((u) => u.channel_id)
-      if (bound.length > 0) {
-        nextChannels[m.model_name] = bound
+      const fallbackBound = m.upstreams
+        .filter((u) => u.bound)
+        .map((u) => u.channel_id)
+      const chosen = ruled.length > 0 ? ruled : fallbackBound
+      if (chosen.length > 0) {
+        nextChannels[m.model_name] = chosen
       }
     }
 
@@ -232,7 +236,7 @@ export function ResellerModelPicker(props: Props) {
             rules.push({
               model: m.model_name,
               channel_id: chId,
-              priority: Math.min(50, index),
+              priority: Math.max(0, 50 - index),
               weight: 0,
             })
           })
@@ -805,11 +809,23 @@ export function ResellerModelPicker(props: Props) {
                         {t('No enabled upstream channel serves this model')}
                       </span>
                     ) : (
-                      item.upstreams.map((u, idx) => {
-                        const order = chosen.indexOf(u.channel_id)
-                        const checked = order >= 0
-                        const natures = upstreamNatureSummary(u)
-                        const isCheapest = idx === 0 && u.discount_pct != null
+                      [...item.upstreams]
+                        .sort((a, b) => {
+                          const oa = chosen.indexOf(a.channel_id)
+                          const ob = chosen.indexOf(b.channel_id)
+                          if (oa >= 0 && ob >= 0) return oa - ob
+                          if (oa >= 0) return -1
+                          if (ob >= 0) return 1
+                          return 0
+                        })
+                        .map((u) => {
+                          const order = chosen.indexOf(u.channel_id)
+                          const checked = order >= 0
+                          const natures = upstreamNatureSummary(u)
+                          const isCheapest =
+                            u.discount_pct != null &&
+                            item.min_discount_pct != null &&
+                            u.discount_pct === item.min_discount_pct
                         return (
                           <button
                             key={u.channel_id}

@@ -84,8 +84,14 @@ type resellerCandidate struct {
 func resellerTiers(param *RetryParam, cfg *model.ResellerRouting) [][]resellerCandidate {
 	group := param.TokenGroup
 	ids := model.FilterChannelIdsByRequestPathAndModel(cfg.ChannelIdList, param.RequestPath, param.ModelName)
+	exactPinned := exactResellerRulesForModel(cfg.RuleList, param.ModelName)
 	candidates := make([]resellerCandidate, 0, len(ids))
 	for _, id := range ids {
+		if len(exactPinned) > 0 {
+			if _, ok := exactPinned[id]; !ok {
+				continue
+			}
+		}
 		if !model.IsChannelEnabledForGroupModel(group, param.ModelName, id) {
 			continue
 		}
@@ -96,13 +102,37 @@ func resellerTiers(param *RetryParam, cfg *model.ResellerRouting) [][]resellerCa
 		if model.IsChannelOverDailyTokenBudget(ch) {
 			continue
 		}
-		priority, weight, matched := model.ResolveResellerRule(cfg.RuleList, param.ModelName, id)
-		if !matched {
-			priority, weight = ch.GetPriority(), uint(ch.GetWeight())
+		var priority int64
+		var weight uint
+		if rule, ok := exactPinned[id]; ok {
+			priority, weight = rule.Priority, rule.Weight
+		} else {
+			var matched bool
+			priority, weight, matched = model.ResolveResellerRule(cfg.RuleList, param.ModelName, id)
+			if !matched {
+				priority, weight = ch.GetPriority(), uint(ch.GetWeight())
+			}
 		}
 		candidates = append(candidates, resellerCandidate{channel: ch, priority: priority, weight: weight})
 	}
 	return groupByPriority(candidates)
+}
+
+// exactResellerRulesForModel returns the channel-id -> rule map when the
+// reseller configured explicit exact-model rules for modelName. When non-empty,
+// only those pinned channels may serve modelName (channels bound for other
+// models are excluded).
+func exactResellerRulesForModel(rules []model.ResellerRoutingRule, modelName string) map[int]model.ResellerRoutingRule {
+	var pinned map[int]model.ResellerRoutingRule
+	for _, r := range rules {
+		if strings.EqualFold(r.Model, modelName) {
+			if pinned == nil {
+				pinned = make(map[int]model.ResellerRoutingRule)
+			}
+			pinned[r.ChannelId] = r
+		}
+	}
+	return pinned
 }
 
 // ResellerAffinityPreferredAllowed guards the platform channel-affinity cache
