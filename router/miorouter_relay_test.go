@@ -2,6 +2,7 @@ package router
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"maps"
 	"net/http"
@@ -339,6 +340,7 @@ func TestMioRouterPluginServesChatAndAsyncTasksEndToEnd(t *testing.T) {
 			failed      string
 			reserved    float64
 			settled     float64
+			checkSubmit func(t *testing.T, submitBody string)
 			checkDone   func(t *testing.T, statusBody string)
 		}{
 			{
@@ -430,6 +432,10 @@ func TestMioRouterPluginServesChatAndAsyncTasksEndToEnd(t *testing.T) {
 				failed:      `{"code":"3005","message":"prompt fail","output":{"task_id":"mio-pr-1","task_status":"FAILED"}}`,
 				reserved:    0.001,
 				settled:     0.001,
+				checkSubmit: func(t *testing.T, submitBody string) {
+					assert.Equal(t, "cat", gjson.Get(submitBody, "input.payload.text").String())
+					assert.False(t, gjson.Get(submitBody, "input.payload.prompt").Exists())
+				},
 				checkDone: func(t *testing.T, statusBody string) {
 					assert.Equal(t, "A cinematic portrait of a calico cat", gjson.Get(statusBody, "output.text").String())
 				},
@@ -452,6 +458,9 @@ func TestMioRouterPluginServesChatAndAsyncTasksEndToEnd(t *testing.T) {
 				require.Equal(t, http.StatusOK, status, body)
 				reqs := harness.upstream.captured()
 				require.Len(t, reqs, 1)
+				if tc.checkSubmit != nil {
+					tc.checkSubmit(t, reqs[0].Body)
+				}
 				assert.Equal(t, tc.wantUpPath, reqs[0].URL)
 				assert.Equal(t, "Bearer "+mioKey, reqs[0].Header.Get("Authorization"))
 				assert.Equal(t, tc.wantUpModel, gjson.Get(reqs[0].Body, "model").String())
@@ -618,6 +627,63 @@ func TestMioRouterPluginServesChatAndAsyncTasksEndToEnd(t *testing.T) {
 		task = pollNext(t, ch)
 		assert.Equal(t, model.TaskStatus(model.TaskStatusSuccess), task.Status)
 		assert.Equal(t, quota(5*0.085+15*0.043), spent(t)-before2)
+	})
+
+	t.Run("Zimage2.0_pro parses alternate upstream image output shapes", func(t *testing.T) {
+		ch := installMioChannel(t)
+		var pollBody atomic.Pointer[string]
+		var taskSeq atomic.Int64
+		harness.upstream.respond = func(w http.ResponseWriter, _ int, req capturedRequest) {
+			w.Header().Set("Content-Type", "application/json")
+			if req.Method == http.MethodPost {
+				id := fmt.Sprintf("mio-zimg-%d", taskSeq.Add(1))
+				_, _ = io.WriteString(w, `{"code":"200","message":"Success","output":{"task_id":"`+id+`","task_status":"PENDING"}}`)
+				return
+			}
+			_, _ = io.WriteString(w, *pollBody.Load())
+		}
+
+		cases := []struct {
+			name    string
+			payload string
+			wantURL string
+		}{
+			{
+				name:    "output.choices[].message.content[].image",
+				payload: `{"code":"200","message":"Success","output":{"task_id":"mio-zimg-1","task_status":"SUCCEEDED","choices":[{"message":{"role":"assistant","content":[{"image":"https://cdn.example/z1.png"}]}}]}}`,
+				wantURL: "https://cdn.example/z1.png",
+			},
+			{
+				name:    "output.image_urls array",
+				payload: `{"code":"200","message":"Success","output":{"task_id":"mio-zimg-2","task_status":"SUCCEEDED","image_urls":["https://cdn.example/z2.png"]}}`,
+				wantURL: "https://cdn.example/z2.png",
+			},
+			{
+				name:    "output.results with image_url object",
+				payload: `{"code":"200","message":"Success","output":{"task_id":"mio-zimg-3","task_status":"SUCCEEDED","results":[{"image_url":"https://cdn.example/z3.png"}]}}`,
+				wantURL: "https://cdn.example/z3.png",
+			},
+			{
+				name:    "top-level data array",
+				payload: `{"code":"200","message":"Success","output":{"task_id":"mio-zimg-4","task_status":"SUCCEEDED"},"data":[{"url":"https://cdn.example/z4.png"}]}`,
+				wantURL: "https://cdn.example/z4.png",
+			},
+		}
+
+		for _, tc := range cases {
+			t.Run(tc.name, func(t *testing.T) {
+				p := tc.payload
+				pollBody.Store(&p)
+				status, body := callJSON(t, http.MethodPost, "/miorouter/vendors/mtree/Zimage2.0_pro/v1/generation", `{"prompt":"minimalist vase"}`)
+				require.Equal(t, http.StatusOK, status, body)
+				task := pollNext(t, ch)
+				assert.Equal(t, model.TaskStatus(model.TaskStatusSuccess), task.Status)
+				assert.Empty(t, task.FailReason)
+				qStatus, qBody := callJSON(t, http.MethodGet, "/miorouter/vendors/mtree/Zimage2.0_pro/v1/generation/"+task.TaskID, "")
+				require.Equal(t, http.StatusOK, qStatus, qBody)
+				assert.Contains(t, qBody, tc.wantURL)
+			})
+		}
 	})
 
 	t.Run("invalid requests are refused before reserving quota or calling upstream", func(t *testing.T) {
