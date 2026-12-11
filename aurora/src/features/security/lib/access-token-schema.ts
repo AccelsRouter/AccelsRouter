@@ -18,6 +18,10 @@ For commercial licensing, please contact support@quantumnous.com
 */
 import { z } from 'zod'
 
+import {
+  API_KEY_NAME_INVALID_CHARS_MSG,
+  hasInvalidApiKeyNameChars,
+} from '@/lib/api-key-name'
 import { permissionMatrixToScopes } from '@/lib/admin-permissions'
 
 // The server rejects expiry times earlier than one hour from now.
@@ -49,6 +53,9 @@ const accessTokenNameSchema = z
   // The server counts characters, not UTF-16 code units.
   .refine((name) => [...name].length <= 64, {
     message: 'Name must be 64 characters or fewer',
+  })
+  .refine((name) => !hasInvalidApiKeyNameChars(name), {
+    message: API_KEY_NAME_INVALID_CHARS_MSG,
   })
 
 const accessTokenPermissionsSchema = z.record(

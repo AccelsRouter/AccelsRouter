@@ -8376,5 +8376,7 @@
   "Below wholesale floor ({{floor}})": "Ниже оптового минимума ({{floor}})",
   "Invalid limit values": "Некорректные значения лимитов",
   "Skipped / Errors": "Пропущено / Ошибки",
-  "Ready": "Готово"
+  "Ready": "Готово",
+  "Name must be 50 characters or fewer": "Название не должно превышать 50 символов",
+  "Name cannot contain control characters or < > \" ' ` \\": "Название не может содержать управляющие символы или < > \" ' ` \\"
 }

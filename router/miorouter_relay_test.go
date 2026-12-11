@@ -173,6 +173,7 @@ func TestMioRouterPluginServesChatAndAsyncTasksEndToEnd(t *testing.T) {
 		"Quenepa_image_edit2.1_pro": `u("input_images") == "1" ? tier("1", u("image_count") * 0.05) : u("input_images") == "2" ? tier("2", u("image_count") * 0.053) : tier("3", u("image_count") * 0.056)`,
 		"Quenepa_image_3.0_pro":     `u("resolution") == "1k" ? tier("1k", u("image_count") * 0.04 + u("input_images") * 0.003) : tier("2k", u("image_count") * 0.075 + u("input_images") * 0.003)`,
 		"Zimage1.0_pro_prompt":      `tier("base", u("calls") * 0.001)`,
+		"Strawberry1.0_SD_Turbo":    `u("resolution") == "720p" ? tier("720p", u("seconds") * 0.075 + u("input_seconds") * 0.043) : u("resolution") == "1080p" ? tier("1080p", u("seconds") * 0.085 + u("input_seconds") * 0.043) : u("resolution") == "2k" ? tier("2k", u("seconds") * 0.1 + u("input_seconds") * 0.043) : tier("4k", u("seconds") * 0.12 + u("input_seconds") * 0.043)`,
 	}
 	modes := make(map[string]string, len(expressions))
 	for m := range expressions {
@@ -197,7 +198,7 @@ func TestMioRouterPluginServesChatAndAsyncTasksEndToEnd(t *testing.T) {
 
 	installMioChannel := func(t *testing.T) *model.Channel {
 		ch := harness.pluginChannel("miorouter", mioKey)
-		ch.Models = all30
+		ch.Models = all30 + ",Strawberry1.0_SD_Turbo"
 		return harness.install(t, ch)
 	}
 
@@ -580,6 +581,43 @@ func TestMioRouterPluginServesChatAndAsyncTasksEndToEnd(t *testing.T) {
 		reqs := harness.upstream.captured()
 		require.Len(t, reqs, 1)
 		assert.Equal(t, "/miorouter/vendors/mtree/Berry1.0_SD_Turbo/v1/generation", reqs[0].URL)
+	})
+
+	t.Run("Strawberry1.0_SD_Turbo separate input/output seconds settlement", func(t *testing.T) {
+		ch := installMioChannel(t)
+		var pollBody atomic.Pointer[string]
+		harness.upstream.respond = func(w http.ResponseWriter, _ int, req capturedRequest) {
+			w.Header().Set("Content-Type", "application/json")
+			if req.Method == http.MethodPost {
+				_, _ = io.WriteString(w, `{"code":"200","message":"Success","output":{"task_id":"mio-straw-1","task_status":"PENDING"}}`)
+				return
+			}
+			_, _ = io.WriteString(w, *pollBody.Load())
+		}
+
+		// Case 1: upstream reports both input_video_duration (3s) and output_video_duration (5s).
+		// Reserves 5*0.085 + 15*0.043 = $1.07; settles 5*0.085 + 3*0.043 = $0.554.
+		withIn := `{"code":"200","message":"Success","output":{"task_id":"mio-straw-1","task_status":"SUCCEEDED","video_url":["https://cdn.example/straw.mp4"]},"usage":{"input_video_duration":3,"output_video_duration":5,"resolution":"1080p"}}`
+		pollBody.Store(&withIn)
+		before := spent(t)
+		status, body := callJSON(t, http.MethodPost, "/miorouter/vendors/mtree/Strawberry1.0_SD_Turbo/v1/generation", `{"prompt":"ocean","resolution":"1080p","duration":5,"reference_videos":["https://cdn.example/ref.mp4"]}`)
+		require.Equal(t, http.StatusOK, status, body)
+		assert.Equal(t, quota(5*0.085+15*0.043), spent(t)-before)
+		task := pollNext(t, ch)
+		assert.Equal(t, model.TaskStatus(model.TaskStatusSuccess), task.Status)
+		assert.Equal(t, quota(5*0.085+3*0.043), spent(t)-before)
+
+		// Case 2: upstream omits input_video_duration (only returns duration: 5).
+		// Must keep reserved 15s input_seconds ($1.07) rather than refunding input fee to 0.
+		withoutIn := `{"code":"200","message":"Success","output":{"task_id":"mio-straw-1","task_status":"SUCCEEDED","video_url":["https://cdn.example/straw2.mp4"]},"usage":{"duration":5,"resolution":"1080p"}}`
+		pollBody.Store(&withoutIn)
+		before2 := spent(t)
+		status, body = callJSON(t, http.MethodPost, "/miorouter/vendors/mtree/Strawberry1.0_SD_Turbo/v1/generation", `{"prompt":"ocean","resolution":"1080p","duration":5,"reference_videos":["https://cdn.example/ref.mp4"]}`)
+		require.Equal(t, http.StatusOK, status, body)
+		assert.Equal(t, quota(5*0.085+15*0.043), spent(t)-before2)
+		task = pollNext(t, ch)
+		assert.Equal(t, model.TaskStatus(model.TaskStatusSuccess), task.Status)
+		assert.Equal(t, quota(5*0.085+15*0.043), spent(t)-before2)
 	})
 
 	t.Run("invalid requests are refused before reserving quota or calling upstream", func(t *testing.T) {
