@@ -67,10 +67,22 @@ func AdminListOrganizations(c *gin.Context) {
 		}
 	}
 	// Expose per-model wholesale as a parsed map for the admin UI (the raw JSON
-	// string field is not serialized).
+	// string field is not serialized), and attach bound channel names for
+	// resellers so the admin list shows bound channels instead of "All models".
+	resellerIds := make([]int, 0)
 	for _, o := range orgs {
-		if o.Type == model.OrgTypeReseller && o.WholesaleRatios != "" {
-			o.WholesaleRatioMap = model.ParseWholesaleRatios(o.WholesaleRatios)
+		if o.Type == model.OrgTypeReseller {
+			resellerIds = append(resellerIds, o.Id)
+			if o.WholesaleRatios != "" {
+				o.WholesaleRatioMap = model.ParseWholesaleRatios(o.WholesaleRatios)
+			}
+		}
+	}
+	if channelNames := model.BoundChannelNamesByOrgIds(resellerIds); len(channelNames) > 0 {
+		for _, o := range orgs {
+			if names := channelNames[o.Id]; len(names) > 0 {
+				o.BoundChannelNames = names
+			}
 		}
 	}
 	page.SetTotal(int(total))

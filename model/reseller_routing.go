@@ -466,6 +466,59 @@ func ListResellerRoutingChannelSummaries() ([]ResellerRoutingChannelSummary, err
 	return out, nil
 }
 
+// BoundChannelNamesByOrgIds batch-loads the bound upstream channel names for a
+// set of reseller orgs (admin list display only). Deleted channels are omitted.
+func BoundChannelNamesByOrgIds(resellerOrgIds []int) map[int][]string {
+	if len(resellerOrgIds) == 0 {
+		return nil
+	}
+	var rows []ResellerRouting
+	if err := DB.Select("reseller_org_id", "channel_ids").
+		Where("reseller_org_id IN ?", resellerOrgIds).Find(&rows).Error; err != nil || len(rows) == 0 {
+		return nil
+	}
+	orgChannelIDs := make(map[int][]int, len(rows))
+	seen := make(map[int]struct{})
+	allIDs := make([]int, 0)
+	for _, r := range rows {
+		var ids []int
+		if err := common.Unmarshal([]byte(r.ChannelIds), &ids); err != nil || len(ids) == 0 {
+			continue
+		}
+		orgChannelIDs[r.ResellerOrgId] = ids
+		for _, id := range ids {
+			if _, ok := seen[id]; !ok {
+				seen[id] = struct{}{}
+				allIDs = append(allIDs, id)
+			}
+		}
+	}
+	if len(allIDs) == 0 {
+		return nil
+	}
+	var channels []Channel
+	if err := DB.Select("id", "name").Where("id IN ?", allIDs).Find(&channels).Error; err != nil || len(channels) == 0 {
+		return nil
+	}
+	nameByID := make(map[int]string, len(channels))
+	for _, ch := range channels {
+		nameByID[ch.Id] = ch.Name
+	}
+	out := make(map[int][]string, len(orgChannelIDs))
+	for orgId, ids := range orgChannelIDs {
+		names := make([]string, 0, len(ids))
+		for _, id := range ids {
+			if name, ok := nameByID[id]; ok && name != "" {
+				names = append(names, name)
+			}
+		}
+		if len(names) > 0 {
+			out[orgId] = names
+		}
+	}
+	return out
+}
+
 // ResellerEffectiveModels is what a reseller's customers can actually reach:
 // the union of enabled bound channels' models (honouring active exclusive
 // per-model pins on existing bound channels, including disabled ones), capped

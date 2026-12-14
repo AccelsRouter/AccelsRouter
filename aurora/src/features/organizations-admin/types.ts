@@ -53,6 +53,7 @@ export type Organization = {
   funding_mode?: string
   is_customer?: boolean
   allowed_models?: string
+  bound_channel_names?: string[]
   owner_user_id: number
   owner_email?: string
   remark: string
