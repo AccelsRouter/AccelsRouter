@@ -323,7 +323,7 @@ export const meta = {
     en: "MioRouter (mtree) video generation, FlashVSR super-resolution, image generation/editing/swap, prompt optimization, and chat models",
     zh: "MioRouter（mtree）视频生成、FlashVSR 超分、图片生成/编辑/换脸换头、提示词优化与对话模型",
   },
-  version: "1.1.1",
+  version: "1.1.2",
   author: { name: "AccelsRouter" },
   website: "https://miorouter.com/guides/en/docs/models",
   baseUrl: "https://api.miorouter.com",
@@ -983,15 +983,33 @@ function buildImagePayload(model, spec, merged, raw) {
       payload.image = inputs[0];
       payload.reference_images = inputs.slice(1);
     }
-    const resInput = merged.resolution !== undefined ? merged.resolution : raw.size || merged.size;
+    const rawSize = raw.size || merged.size;
+    let resInput = merged.resolution !== undefined ? merged.resolution : rawSize;
+    if ((resInput === undefined || resInput === null || trimmed(resInput) === "") && (merged.width !== undefined || merged.height !== undefined)) {
+      const w = parseDimension(merged.width, 1024, 256, 4096, "width");
+      const h = parseDimension(merged.height, 1024, 256, 4096, "height");
+      resInput = w + "x" + h;
+    }
     const mappedRes = parseImageResolutionFromSize(resInput);
     if (resInput !== undefined && resInput !== null && trimmed(resInput) !== "" && !mappedRes) {
       throw new Error("resolution must be 1k or 2k");
     }
-    const res = mappedRes || spec.defaultResolution;
-    if (spec.resolutionBilled || mappedRes) {
-      payload.resolution = res.toUpperCase();
+    // Quenepa_image_3.0 / 3.0_pro do not accept input.payload.resolution upstream;
+    // 1k/2k is a billing tier derived from size/dimensions, while size/width/height
+    // are forwarded when explicitly supplied.
+    if (rawSize !== undefined && rawSize !== null && trimmed(rawSize) !== "") {
+      const s = trimmed(rawSize);
+      if (s.toLowerCase() !== "1k" && s.toLowerCase() !== "2k") {
+        payload.size = s;
+      }
     }
+    if (merged.width !== undefined && merged.width !== null && merged.width !== "") {
+      payload.width = parseDimension(merged.width, 1024, 256, 4096, "width");
+    }
+    if (merged.height !== undefined && merged.height !== null && merged.height !== "") {
+      payload.height = parseDimension(merged.height, 1024, 256, 4096, "height");
+    }
+    const res = mappedRes || spec.defaultResolution;
     applyCommonPayloadFields(payload, merged);
     const facts = { image_count: n, input_images: inputs.length };
     if (spec.resolutionBilled) facts.resolution = res;
@@ -1024,6 +1042,10 @@ function buildPromptPayload(merged) {
         : "";
   if (!trimmed(text)) throw new Error("text or prompt is required");
   const payload = { text: text };
+  const rawImage = firstImageCandidate(merged);
+  if (isNonEmptyMedia(rawImage)) {
+    payload.image = mediaValue(rawImage, "image");
+  }
   applyCommonPayloadFields(payload, merged);
   return { payload: payload, action: "prompt_optimization", facts: { calls: 1 } };
 }

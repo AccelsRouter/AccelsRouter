@@ -402,6 +402,9 @@ func TestMioRouterPluginServesChatAndAsyncTasksEndToEnd(t *testing.T) {
 				failed:      `{"code":"451","message":"safety block","output":{"task_id":"mio-q3p-1","task_status":"FAILED"}}`,
 				reserved:    0.075 + 2*0.003,
 				settled:     0.075 + 2*0.003,
+				checkSubmit: func(t *testing.T, submitBody string) {
+					assert.False(t, gjson.Get(submitBody, "input.payload.resolution").Exists())
+				},
 				checkDone: func(t *testing.T, statusBody string) {
 					assert.Equal(t, "SUCCEEDED", gjson.Get(statusBody, "output.task_status").String())
 					assert.NotEmpty(t, gjson.Get(statusBody, "output.image_url.0").String())
@@ -423,7 +426,7 @@ func TestMioRouterPluginServesChatAndAsyncTasksEndToEnd(t *testing.T) {
 			{
 				name:        "Zimage1.0_pro_prompt inline text result",
 				path:        "/miorouter/vendors/mtree/Zimage1.0_pro_prompt/v1/generation",
-				body:        `{"prompt":"cat"}`,
+				body:        `{"prompt":"cat","image":"https://cdn.example/cat.png"}`,
 				wantUpPath:  "/vendors/mtree/Zimage1.0_pro_prompt/v1/generation",
 				wantUpModel: "mtree/Zimage1.0_pro_prompt",
 				created:     `{"code":"200","message":"Success","output":{"task_id":"mio-pr-1","task_status":"PENDING"}}`,
@@ -434,6 +437,7 @@ func TestMioRouterPluginServesChatAndAsyncTasksEndToEnd(t *testing.T) {
 				settled:     0.001,
 				checkSubmit: func(t *testing.T, submitBody string) {
 					assert.Equal(t, "cat", gjson.Get(submitBody, "input.payload.text").String())
+					assert.Equal(t, "https://cdn.example/cat.png", gjson.Get(submitBody, "input.payload.image").String())
 					assert.False(t, gjson.Get(submitBody, "input.payload.prompt").Exists())
 				},
 				checkDone: func(t *testing.T, statusBody string) {
