@@ -133,14 +133,15 @@ export function SupplierModelsTable(props: {
             cell: (row: SupplierModel) => formatNumber(row.concurrency, locale),
           },
           {
-            id: 'rpm',
-            header: 'RPM',
-            cell: (row: SupplierModel) => formatNumber(row.rpm, locale),
-          },
-          {
-            id: 'tpm',
-            header: 'TPM',
-            cell: (row: SupplierModel) => formatNumber(row.tpm, locale),
+            id: 'tested',
+            header: t('Tested'),
+            cell: (row: SupplierModel) => (
+              <StatusBadge
+                label={row.tested ? t('Tested') : t('Not tested')}
+                variant={row.tested ? 'success' : 'neutral'}
+                copyable={false}
+              />
+            ),
           },
           {
             id: 'enabled',

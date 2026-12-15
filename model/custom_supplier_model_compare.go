@@ -35,8 +35,6 @@ type SupplierModelOffer struct {
 	Source         string   `json:"source"`
 	DiscountPct    *float64 `json:"discount_pct"`
 	Concurrency    *int     `json:"concurrency"`
-	Rpm            *int     `json:"rpm"`
-	Tpm            *int64   `json:"tpm"`
 	Remark         string   `json:"remark"`
 	Best           bool     `json:"best"`
 }
@@ -86,7 +84,7 @@ func supplierModelOffers() (map[string][]SupplierModelOffer, error) {
 		offers[m.ModelName] = append(offers[m.ModelName], SupplierModelOffer{
 			SupplierId: s.Id, SupplierCode: s.Code, SupplierName: name, SupplierStatus: s.Status,
 			Variant: m.Variant, Source: m.Source, DiscountPct: m.DiscountPct,
-			Concurrency: m.Concurrency, Rpm: m.Rpm, Tpm: m.Tpm, Remark: m.Remark,
+			Concurrency: m.Concurrency, Remark: m.Remark,
 		})
 	}
 	return offers, nil
@@ -153,9 +151,11 @@ func SupplierModelCatalog(keyword string, days, limit int) ([]SupplierModelCatal
 	return items, nil
 }
 
-// CompareSupplierModel lists the suppliers offering exactly modelName. sortBy
-// is "discount" (lowest first, unknown last), "rpm" or "tpm" (highest first).
-func CompareSupplierModel(modelName, sortBy string) ([]SupplierModelOffer, error) {
+// CompareSupplierModel lists the suppliers offering exactly modelName, lowest
+// discount first with unknown discounts last. The sort selector that used to
+// order by RPM or TPM is gone, so the second argument is accepted and ignored
+// to keep existing links working.
+func CompareSupplierModel(modelName, _ string) ([]SupplierModelOffer, error) {
 	offers, err := supplierModelOffers()
 	if err != nil {
 		return nil, err
@@ -169,14 +169,7 @@ func CompareSupplierModel(modelName, sortBy string) ([]SupplierModelOffer, error
 		rows[i].Best = best != nil && rows[i].DiscountPct != nil && *rows[i].DiscountPct == *best
 	}
 	slices.SortStableFunc(rows, func(a, b SupplierModelOffer) int {
-		switch sortBy {
-		case "rpm":
-			return cmp.Compare(derefOr(b.Rpm, -1), derefOr(a.Rpm, -1))
-		case "tpm":
-			return cmp.Compare(derefOr(b.Tpm, -1), derefOr(a.Tpm, -1))
-		default:
-			return cmp.Compare(derefOr(a.DiscountPct, 1e9), derefOr(b.DiscountPct, 1e9))
-		}
+		return cmp.Compare(derefOr(a.DiscountPct, 1e9), derefOr(b.DiscountPct, 1e9))
 	})
 	return rows, nil
 }

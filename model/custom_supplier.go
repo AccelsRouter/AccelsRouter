@@ -65,11 +65,12 @@ type SupplierModel struct {
 	Source      string   `json:"source" gorm:"type:varchar(24)"`
 	DiscountPct *float64 `json:"discount_pct" gorm:"type:decimal(6,2)"`
 	Concurrency *int     `json:"concurrency"`
-	Rpm         *int     `json:"rpm"`
-	Tpm         *int64   `json:"tpm" gorm:"type:bigint"`
 	Enabled     bool     `json:"enabled"`
-	Remark      string   `json:"remark" gorm:"type:varchar(255)"`
-	Sort        int      `json:"sort"`
+	// Tested is ticked by hand once the team has verified the model against
+	// the supplier. Nothing derives it from traffic.
+	Tested bool   `json:"tested" gorm:"not null;default:false"`
+	Remark string `json:"remark" gorm:"type:varchar(255)"`
+	Sort   int    `json:"sort"`
 	// ChannelId is the bound channel the row was pulled from, 0 when typed in.
 	ChannelId int `json:"channel_id" gorm:"index"`
 	// AvailableQuantity is how much of the model the supplier can still
@@ -169,7 +170,7 @@ func normalizeSupplierModels(models []SupplierModel) ([]SupplierModel, error) {
 		m.ModelName = strings.TrimSpace(m.ModelName)
 		m.Variant = strings.TrimSpace(m.Variant)
 		m.Remark = strings.TrimSpace(m.Remark)
-		blank := m.ModelName == "" && m.Variant == "" && m.Source == "" && m.DiscountPct == nil && m.Concurrency == nil && m.Rpm == nil && m.Tpm == nil && m.Remark == "" && m.AvailableQuantity == nil
+		blank := m.ModelName == "" && m.Variant == "" && m.Source == "" && m.DiscountPct == nil && m.Concurrency == nil && m.Remark == "" && m.AvailableQuantity == nil
 		if blank {
 			continue
 		}
@@ -186,7 +187,7 @@ func normalizeSupplierModels(models []SupplierModel) ([]SupplierModel, error) {
 			}
 			m.AvailableQuantity = roundHundredths(m.AvailableQuantity)
 		}
-		if (m.Concurrency != nil && *m.Concurrency < 0) || (m.Rpm != nil && *m.Rpm < 0) || (m.Tpm != nil && *m.Tpm < 0) {
+		if m.Concurrency != nil && *m.Concurrency < 0 {
 			return nil, supplierInvalid("Invalid value for {{field}}", map[string]any{"field": "limits"})
 		}
 		m.Sort = len(result)
@@ -449,7 +450,7 @@ func syncSupplierModels(tx *gorm.DB, supplierID int, models []SupplierModel) err
 		return err
 	}
 	kept := map[int]bool{}
-	editable := []string{"model_name", "variant", "source", "discount_pct", "concurrency", "rpm", "tpm", "enabled", "remark", "sort", "channel_id", "available_quantity"}
+	editable := []string{"model_name", "variant", "source", "discount_pct", "concurrency", "enabled", "tested", "remark", "sort", "channel_id", "available_quantity"}
 	for i := range models {
 		m := &models[i]
 		m.SupplierId = supplierID
@@ -501,9 +502,8 @@ type SupplierModelExportRow struct {
 	ChannelName       string   `json:"channel_name"`
 	DiscountPct       *float64 `json:"discount_pct"`
 	Concurrency       *int     `json:"concurrency"`
-	Rpm               *int     `json:"rpm"`
-	Tpm               *int64   `json:"tpm"`
 	Enabled           bool     `json:"enabled"`
+	Tested            bool     `json:"tested"`
 	Remark            string   `json:"remark"`
 }
 
@@ -553,9 +553,8 @@ func ExportSupplierModels(keyword, status string) ([]SupplierModelExportRow, err
 				ChannelName:       channelNames[m.ChannelId],
 				DiscountPct:       m.DiscountPct,
 				Concurrency:       m.Concurrency,
-				Rpm:               m.Rpm,
-				Tpm:               m.Tpm,
 				Enabled:           m.Enabled,
+				Tested:            m.Tested,
 				Remark:            m.Remark,
 			})
 		}

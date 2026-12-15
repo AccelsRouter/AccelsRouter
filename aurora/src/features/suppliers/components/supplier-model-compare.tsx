@@ -28,7 +28,6 @@ import { useDebounce } from '@/hooks/use-debounce'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { TitledCard } from '@/components/ui/titled-card'
-import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 import { StaticDataTable } from '@/components/data-table'
 import { EmptyState } from '@/components/empty-state'
 import { SectionPageLayout } from '@/components/layout'
@@ -49,15 +48,12 @@ import type { SupplierModelOffer } from '../types'
 
 const route = getRouteApi('/_authenticated/suppliers/models')
 
-type SortKey = 'discount' | 'rpm' | 'tpm'
-
 export function SupplierModelCompare() {
   const { t, i18n } = useTranslation()
   const locale = toIntlLocale(i18n.resolvedLanguage || i18n.language)
   const search = route.useSearch()
   const navigate = useNavigate()
   const [keyword, setKeyword] = useState('')
-  const [sort, setSort] = useState<SortKey>('discount')
   const debouncedKeyword = useDebounce(keyword.trim(), 300)
   const selected = search.model ?? ''
 
@@ -75,10 +71,9 @@ export function SupplierModelCompare() {
   })
 
   const offers = useQuery({
-    queryKey: ['suppliers', 'model-compare', selected, sort],
+    queryKey: ['suppliers', 'model-compare', selected],
     queryFn: async () =>
-      requireServerSuccess(await compareSupplierModel(selected, sort)).data ??
-      [],
+      requireServerSuccess(await compareSupplierModel(selected)).data ?? [],
     enabled: selected !== '',
   })
 
@@ -92,10 +87,6 @@ export function SupplierModelCompare() {
 
   const rows = offers.data ?? []
   const best = rows.find((row) => row.best)
-  const maxRpm = rows.reduce<SupplierModelOffer | undefined>(
-    (top, row) => ((row.rpm ?? -1) > (top?.rpm ?? -1) ? row : top),
-    undefined
-  )
   const discountText = (value: number | null) =>
     value === null ? '—' : `${formatNumber(value, locale)}%`
 
@@ -175,31 +166,9 @@ export function SupplierModelCompare() {
               description={t(
                 'Exact model name match. Terminated suppliers and disabled rows are excluded.'
               )}
-              action={
-                <ToggleGroup
-                  value={[sort]}
-                  onValueChange={(value) => {
-                    const next = value.find((item) => item !== sort)
-                    if (next) setSort(next as SortKey)
-                  }}
-                  aria-label={t('Sort by')}
-                  variant='outline'
-                  size='sm'
-                >
-                  <ToggleGroupItem value='discount'>
-                    {t('Lowest discount')}
-                  </ToggleGroupItem>
-                  <ToggleGroupItem value='rpm'>
-                    {t('Highest RPM')}
-                  </ToggleGroupItem>
-                  <ToggleGroupItem value='tpm'>
-                    {t('Highest TPM')}
-                  </ToggleGroupItem>
-                </ToggleGroup>
-              }
             >
               <div className='flex flex-col gap-4'>
-                <dl className='grid grid-cols-1 gap-3 sm:grid-cols-3'>
+                <dl className='grid grid-cols-1 gap-3 sm:grid-cols-2'>
                   <div className='rounded-lg border p-3'>
                     <dt className='text-muted-foreground text-xs'>
                       {t('Suppliers offering it')}
@@ -215,17 +184,6 @@ export function SupplierModelCompare() {
                     </dd>
                     <dd className='text-muted-foreground text-xs'>
                       {best?.supplier_name ?? '—'}
-                    </dd>
-                  </div>
-                  <div className='rounded-lg border p-3'>
-                    <dt className='text-muted-foreground text-xs'>
-                      {t('Highest RPM')}
-                    </dt>
-                    <dd className='text-xl font-semibold'>
-                      {formatNumber(maxRpm?.rpm, locale)}
-                    </dd>
-                    <dd className='text-muted-foreground text-xs'>
-                      {maxRpm?.supplier_name ?? '—'}
                     </dd>
                   </div>
                 </dl>
@@ -289,18 +247,6 @@ export function SupplierModelCompare() {
                         formatNumber(row.concurrency, locale),
                     },
                     {
-                      id: 'rpm',
-                      header: 'RPM',
-                      cell: (row: SupplierModelOffer) =>
-                        formatNumber(row.rpm, locale),
-                    },
-                    {
-                      id: 'tpm',
-                      header: 'TPM',
-                      cell: (row: SupplierModelOffer) =>
-                        formatNumber(row.tpm, locale),
-                    },
-                    {
                       id: 'status',
                       header: t('Supplier status'),
                       cell: (row: SupplierModelOffer) => {
@@ -333,7 +279,7 @@ export function SupplierModelCompare() {
             <EmptyState
               title={t('Pick a model')}
               description={t(
-                'Choose a model on the left to compare suppliers by discount, RPM and TPM.'
+                'Choose a model on the left to compare suppliers by discount.'
               )}
               bordered
             />

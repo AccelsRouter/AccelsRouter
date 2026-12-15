@@ -48,8 +48,6 @@ type ModelTextField =
   | 'variant'
   | 'discount_pct'
   | 'concurrency'
-  | 'rpm'
-  | 'tpm'
   | 'remark'
   | 'available_quantity'
 
@@ -104,8 +102,6 @@ export function SupplierModelsEditor(props: {
       numeric: true,
     },
     { key: 'concurrency', label: t('Concurrency'), numeric: true },
-    { key: 'rpm', label: 'RPM', numeric: true },
-    { key: 'tpm', label: 'TPM', numeric: true },
   ]
 
   return (
@@ -225,21 +221,38 @@ export function SupplierModelsEditor(props: {
               )}
             />
             <div className='col-span-2 flex items-end justify-between gap-2 md:col-span-4 xl:col-span-10'>
-              <FormField
-                control={props.control}
-                name={`models.${index}.enabled`}
-                render={({ field }) => (
-                  <FormItem className='flex flex-row items-center gap-2'>
-                    <FormControl>
-                      <Switch
-                        checked={field.value}
-                        onCheckedChange={field.onChange}
-                      />
-                    </FormControl>
-                    <FormLabel className='text-xs'>{t('Enabled')}</FormLabel>
-                  </FormItem>
-                )}
-              />
+              <div className='flex flex-wrap items-center gap-4'>
+                <FormField
+                  control={props.control}
+                  name={`models.${index}.enabled`}
+                  render={({ field }) => (
+                    <FormItem className='flex flex-row items-center gap-2'>
+                      <FormControl>
+                        <Switch
+                          checked={field.value}
+                          onCheckedChange={field.onChange}
+                        />
+                      </FormControl>
+                      <FormLabel className='text-xs'>{t('Enabled')}</FormLabel>
+                    </FormItem>
+                  )}
+                />
+                <FormField
+                  control={props.control}
+                  name={`models.${index}.tested`}
+                  render={({ field }) => (
+                    <FormItem className='flex flex-row items-center gap-2'>
+                      <FormControl>
+                        <Switch
+                          checked={field.value}
+                          onCheckedChange={field.onChange}
+                        />
+                      </FormControl>
+                      <FormLabel className='text-xs'>{t('Tested')}</FormLabel>
+                    </FormItem>
+                  )}
+                />
+              </div>
               <Button
                 type='button'
                 variant='ghost'

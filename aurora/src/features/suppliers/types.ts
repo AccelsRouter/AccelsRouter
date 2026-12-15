@@ -65,9 +65,9 @@ export interface SupplierModel {
   source: string
   discount_pct: number | null
   concurrency: number | null
-  rpm: number | null
-  tpm: number | null
   enabled: boolean
+  /** Ticked by hand once the team has verified the model with the supplier. */
+  tested: boolean
   remark: string
   /** How much of the model the supplier can still deliver; null when unknown. */
   available_quantity: number | null
@@ -135,9 +135,8 @@ export interface SupplierModelExportItem {
   channel_name: string
   discount_pct: number | null
   concurrency: number | null
-  rpm: number | null
-  tpm: number | null
   enabled: boolean
+  tested: boolean
   remark: string
 }
 
@@ -236,8 +235,6 @@ export interface SupplierModelOffer {
   source: string
   discount_pct: number | null
   concurrency: number | null
-  rpm: number | null
-  tpm: number | null
   remark: string
   best: boolean
 }

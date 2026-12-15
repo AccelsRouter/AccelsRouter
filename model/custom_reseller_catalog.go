@@ -23,8 +23,6 @@ type ResellerUpstreamOffer struct {
 	Source          string   `json:"source,omitempty"`
 	Variant         string   `json:"variant,omitempty"`
 	Concurrency     *int     `json:"concurrency,omitempty"`
-	Rpm             *int     `json:"rpm,omitempty"`
-	Tpm             *int64   `json:"tpm,omitempty"`
 	PromptRetention string   `json:"prompt_retention,omitempty"`
 	DataRegion      string   `json:"data_region,omitempty"`
 	Bound           bool     `json:"bound"`
@@ -141,8 +139,6 @@ func BuildResellerModelCatalog(org *Organization) (*ResellerModelCatalogResponse
 					offer.Source = sm.Source
 					offer.Variant = sm.Variant
 					offer.Concurrency = sm.Concurrency
-					offer.Rpm = sm.Rpm
-					offer.Tpm = sm.Tpm
 				}
 			}
 			if r, ok := ruleMap[ruleKey{model: modelName, channelID: ch.Id}]; ok {
