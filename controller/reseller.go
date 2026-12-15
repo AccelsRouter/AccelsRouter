@@ -16,6 +16,7 @@ import (
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/service"
+	"github.com/QuantumNous/new-api/setting"
 	"github.com/gin-gonic/gin"
 	"github.com/xuri/excelize/v2"
 )
@@ -581,6 +582,13 @@ func RevokeMyCustomerInvitation(c *gin.Context) {
 // the reseller's own admin-configured offerable set (empty = unrestricted).
 // Only model NAMES are returned — never any channel/upstream information.
 func resellerOfferableModels(reseller *model.Organization, group string) []string {
+	if setting.ResellerRoutingEnabled {
+		if cfg := model.GetResellerRoutingCached(reseller.Id); cfg != nil && len(cfg.ChannelIdList) > 0 && !cfg.Fallback {
+			if effective, _, err := model.ResellerEffectiveModels(reseller, cfg.ChannelIdList, cfg.RuleList); err == nil {
+				return effective
+			}
+		}
+	}
 	if group == "" {
 		group = "default"
 	}
