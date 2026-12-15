@@ -228,7 +228,9 @@ export function CustomPricingPreview() {
             const offPeak = band('off_peak')
             const usage = price.tiers?.find((tier) => tier.usage)?.usage
             let usageKind: VendorPrice['usage'] = 'image'
-            if (usage && 'tokens' in usage) usageKind = 'token'
+            if (usage && ('tokens' in usage || 'characters' in usage)) {
+              usageKind = 'token'
+            }
             if (usage && 'generated_3d_files' in usage) usageKind = '3d-file'
             const lengthTiers = price.tiers?.filter(
               (tier) => !tier.band && !tier.usage
