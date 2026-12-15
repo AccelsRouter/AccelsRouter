@@ -12,6 +12,7 @@ import (
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/logger"
 	"github.com/QuantumNous/new-api/model"
+	"github.com/QuantumNous/new-api/service"
 	"github.com/gin-gonic/gin"
 )
 
@@ -54,15 +55,43 @@ func GetMyOrganization(c *gin.Context) {
 		return
 	}
 	common.ApiSuccess(c, gin.H{
-		"id":           org.Id,
-		"name":         org.Name,
-		"type":         org.Type,
-		"status":       org.Status,
-		"wallet_quota": org.WalletQuota,
-		"price_group":  org.PriceGroup,
-		"funding_mode": org.FundingMode,
-		"is_owner":     acc.Role == model.OrgRoleOwner,
-		"role":         acc.Role,
+		"id":                              org.Id,
+		"name":                            org.Name,
+		"type":                            org.Type,
+		"status":                          org.Status,
+		"wallet_quota":                    org.WalletQuota,
+		"price_group":                     org.PriceGroup,
+		"funding_mode":                    org.FundingMode,
+		"is_owner":                        acc.Role == model.OrgRoleOwner,
+		"role":                            acc.Role,
+		"low_balance_threshold":           model.GetOrgLowBalanceThreshold(org.Id),
+		"effective_low_balance_threshold": model.EffectiveOrgLowBalanceThreshold(org.Id),
+	})
+}
+
+// UpdateMyOrgLowBalanceThreshold — PUT /api/organization/low-balance-threshold {threshold}
+// threshold > 0 sets a custom quota threshold, 0 inherits global default, -1 disables.
+func UpdateMyOrgLowBalanceThreshold(c *gin.Context) {
+	org, _, ok := callerOrg(c)
+	if !ok {
+		return
+	}
+	var req struct {
+		Threshold int `json:"threshold"`
+	}
+	if err := c.ShouldBindJSON(&req); err != nil {
+		common.ApiError(c, err)
+		return
+	}
+	if err := model.SetOrgLowBalanceThreshold(org.Id, req.Threshold); err != nil {
+		common.ApiErrorMsg(c, err.Error())
+		return
+	}
+	service.ResetOrgLowBalanceAlert(org.Id)
+	model.RecordOrgAudit(org.Id, c.GetInt("id"), "org.low_balance_threshold", fmt.Sprintf("org:%d", org.Id), fmt.Sprintf("threshold=%d", req.Threshold))
+	common.ApiSuccess(c, gin.H{
+		"low_balance_threshold":           model.GetOrgLowBalanceThreshold(org.Id),
+		"effective_low_balance_threshold": model.EffectiveOrgLowBalanceThreshold(org.Id),
 	})
 }
 

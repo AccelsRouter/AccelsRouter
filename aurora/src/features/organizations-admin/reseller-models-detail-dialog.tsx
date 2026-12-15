@@ -194,7 +194,15 @@ export function ResellerModelsDetailDialog(props: Props) {
             ) : (
               <div className='divide-y'>
                 {filteredModels.map((item) => {
-                  const boundUpstreams = item.upstreams.filter((u) => u.bound)
+                  const exclusiveUpstreams = item.upstreams
+                    .filter((u) => u.bound && u.exclusive)
+                    .sort((a, b) => (b.priority ?? -1) - (a.priority ?? -1))
+                  const boundUpstreams =
+                    exclusiveUpstreams.length > 0
+                      ? exclusiveUpstreams
+                      : item.upstreams
+                          .filter((u) => u.bound)
+                          .sort((a, b) => (b.priority ?? -1) - (a.priority ?? -1))
                   const natures = modelNatureBadges(item, t)
                   return (
                     <div
@@ -223,11 +231,17 @@ export function ResellerModelsDetailDialog(props: Props) {
                         </div>
                         <div className='flex flex-wrap gap-1.5'>
                           {boundUpstreams.length > 0 ? (
-                            boundUpstreams.map((u) => (
+                            boundUpstreams.map((u, idx) => (
                               <span
                                 key={u.channel_id}
-                                className='bg-muted/60 text-foreground inline-flex items-center rounded border px-2 py-0.5 text-[11px]'
+                                className='bg-muted/60 text-foreground inline-flex items-center gap-1.5 rounded border px-2 py-0.5 text-[11px]'
                               >
+                                <span className='bg-primary/15 text-primary rounded px-1 font-semibold tabular-nums'>
+                                  #{idx + 1}
+                                  {u.priority != null
+                                    ? ` · P${u.priority}`
+                                    : ''}
+                                </span>
                                 {formatUpstreamLabel(u)}
                               </span>
                             ))

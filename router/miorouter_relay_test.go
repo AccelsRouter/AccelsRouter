@@ -2,6 +2,7 @@ package router
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"maps"
 	"net/http"
@@ -41,6 +42,8 @@ func TestMioRouterPluginContractsAndPricingSchemas(t *testing.T) {
 	taskModels := []string{
 		"Berry1.0", "Berry1.0_SD", "Berry1.0_HD", "Berry1.0_FHD",
 		"Berry1.0_Turbo", "Berry1.0_SD_Turbo", "Berry1.0_HD_Turbo", "Berry1.0_FHD_Turbo",
+		"Strawberry1.0", "Strawberry1.0_SD", "Strawberry1.0_HD", "Strawberry1.0_FHD",
+		"Strawberry1.0_Turbo", "Strawberry1.0_SD_Turbo", "Strawberry1.0_HD_Turbo", "Strawberry1.0_FHD_Turbo",
 		"Berry0.2_i2v_pro", "Berry0.2_i2v_lora", "Berry0.7_i2v_pro",
 		"Blueberry1.1", "W_animate", "flashvsr",
 		"Zimage2.0_pro", "Zimage1.0_pro", "Quenepa_image_edit_pro", "Quenepa_image_edit2.1_pro",
@@ -51,7 +54,7 @@ func TestMioRouterPluginContractsAndPricingSchemas(t *testing.T) {
 	}
 	assert.ElementsMatch(t, taskModels, plugin.Meta.Models)
 
-	chatModels := []string{"Papaya1.0", "Quenepa_plus_character", "Quenepa3.8_max", "deepseek_v4_flash_0731"}
+	chatModels := []string{"Papaya1.0", "Quenepa_plus_character", "Quenepa3.8_max", "Quenepa3.8_flash", "deepseek_v4_flash_0731", "deepseek_v4.1_flash"}
 	for _, m := range chatModels {
 		assert.NotContains(t, plugin.Meta.Models, m)
 		assert.True(t, plugin.Meta.RelaysModel(m), "chat model %s must be served via meta.relay", m)
@@ -69,6 +72,14 @@ func TestMioRouterPluginContractsAndPricingSchemas(t *testing.T) {
 		"Berry1.0_SD_Turbo":         `u("resolution") == "720p" ? tier("720p", u("seconds") * 0.075) : u("resolution") == "1080p" ? tier("1080p", u("seconds") * 0.085) : u("resolution") == "2k" ? tier("2k", u("seconds") * 0.1) : tier("4k", u("seconds") * 0.12)`,
 		"Berry1.0_HD_Turbo":         `u("resolution") == "1080p" ? tier("1080p", u("seconds") * 0.14) : u("resolution") == "2k" ? tier("2k", u("seconds") * 0.15) : tier("4k", u("seconds") * 0.17)`,
 		"Berry1.0_FHD_Turbo":        `u("resolution") == "2k" ? tier("2k", u("seconds") * 0.28) : tier("4k", u("seconds") * 0.3)`,
+		"Strawberry1.0":             `u("resolution") == "480p" ? tier("480p", u("seconds") * 0.053) : u("resolution") == "720p" ? tier("720p", u("seconds") * 0.106) : tier("1080p", u("seconds") * 0.212)`,
+		"Strawberry1.0_SD":          `u("resolution") == "720p" ? tier("720p", u("seconds") * 0.06) : u("resolution") == "1080p" ? tier("1080p", u("seconds") * 0.07) : u("resolution") == "2k" ? tier("2k", u("seconds") * 0.075) : tier("4k", u("seconds") * 0.1)`,
+		"Strawberry1.0_HD":          `u("resolution") == "1080p" ? tier("1080p", u("seconds") * 0.12) : u("resolution") == "2k" ? tier("2k", u("seconds") * 0.13) : tier("4k", u("seconds") * 0.15)`,
+		"Strawberry1.0_FHD":         `u("resolution") == "2k" ? tier("2k", u("seconds") * 0.23) : tier("4k", u("seconds") * 0.25)`,
+		"Strawberry1.0_Turbo":       `u("resolution") == "480p" ? tier("480p", u("seconds") * 0.072 + u("input_seconds") * 0.043) : u("resolution") == "720p" ? tier("720p", u("seconds") * 0.148 + u("input_seconds") * 0.089) : tier("1080p", u("seconds") * 0.296 + u("input_seconds") * 0.178)`,
+		"Strawberry1.0_SD_Turbo":    `u("resolution") == "720p" ? tier("720p", u("seconds") * 0.075 + u("input_seconds") * 0.043) : u("resolution") == "1080p" ? tier("1080p", u("seconds") * 0.085 + u("input_seconds") * 0.043) : u("resolution") == "2k" ? tier("2k", u("seconds") * 0.1 + u("input_seconds") * 0.043) : tier("4k", u("seconds") * 0.12 + u("input_seconds") * 0.043)`,
+		"Strawberry1.0_HD_Turbo":    `u("resolution") == "1080p" ? tier("1080p", u("seconds") * 0.14 + u("input_seconds") * 0.089) : u("resolution") == "2k" ? tier("2k", u("seconds") * 0.15 + u("input_seconds") * 0.089) : tier("4k", u("seconds") * 0.17 + u("input_seconds") * 0.089)`,
+		"Strawberry1.0_FHD_Turbo":   `u("resolution") == "2k" ? tier("2k", u("seconds") * 0.28 + u("input_seconds") * 0.178) : tier("4k", u("seconds") * 0.3 + u("input_seconds") * 0.178)`,
 		"Berry0.2_i2v_pro":          `u("resolution") == "480p" ? tier("480p", u("seconds") * 0.02) : tier("720p", u("seconds") * 0.04)`,
 		"Berry0.2_i2v_lora":         `u("resolution") == "480p" ? tier("480p", u("seconds") * 0.02) : tier("720p", u("seconds") * 0.04)`,
 		"Berry0.7_i2v_pro":          `u("resolution") == "720p" ? tier("720p", u("seconds") * 0.13) : tier("1080p", u("seconds") * 0.2)`,
@@ -163,6 +174,7 @@ func TestMioRouterPluginServesChatAndAsyncTasksEndToEnd(t *testing.T) {
 		"Quenepa_image_edit2.1_pro": `u("input_images") == "1" ? tier("1", u("image_count") * 0.05) : u("input_images") == "2" ? tier("2", u("image_count") * 0.053) : tier("3", u("image_count") * 0.056)`,
 		"Quenepa_image_3.0_pro":     `u("resolution") == "1k" ? tier("1k", u("image_count") * 0.04 + u("input_images") * 0.003) : tier("2k", u("image_count") * 0.075 + u("input_images") * 0.003)`,
 		"Zimage1.0_pro_prompt":      `tier("base", u("calls") * 0.001)`,
+		"Strawberry1.0_SD_Turbo":    `u("resolution") == "720p" ? tier("720p", u("seconds") * 0.075 + u("input_seconds") * 0.043) : u("resolution") == "1080p" ? tier("1080p", u("seconds") * 0.085 + u("input_seconds") * 0.043) : u("resolution") == "2k" ? tier("2k", u("seconds") * 0.1 + u("input_seconds") * 0.043) : tier("4k", u("seconds") * 0.12 + u("input_seconds") * 0.043)`,
 	}
 	modes := make(map[string]string, len(expressions))
 	for m := range expressions {
@@ -187,7 +199,7 @@ func TestMioRouterPluginServesChatAndAsyncTasksEndToEnd(t *testing.T) {
 
 	installMioChannel := func(t *testing.T) *model.Channel {
 		ch := harness.pluginChannel("miorouter", mioKey)
-		ch.Models = all30
+		ch.Models = all30 + ",Strawberry1.0_SD_Turbo"
 		return harness.install(t, ch)
 	}
 
@@ -328,6 +340,7 @@ func TestMioRouterPluginServesChatAndAsyncTasksEndToEnd(t *testing.T) {
 			failed      string
 			reserved    float64
 			settled     float64
+			checkSubmit func(t *testing.T, submitBody string)
 			checkDone   func(t *testing.T, statusBody string)
 		}{
 			{
@@ -389,6 +402,9 @@ func TestMioRouterPluginServesChatAndAsyncTasksEndToEnd(t *testing.T) {
 				failed:      `{"code":"451","message":"safety block","output":{"task_id":"mio-q3p-1","task_status":"FAILED"}}`,
 				reserved:    0.075 + 2*0.003,
 				settled:     0.075 + 2*0.003,
+				checkSubmit: func(t *testing.T, submitBody string) {
+					assert.False(t, gjson.Get(submitBody, "input.payload.resolution").Exists())
+				},
 				checkDone: func(t *testing.T, statusBody string) {
 					assert.Equal(t, "SUCCEEDED", gjson.Get(statusBody, "output.task_status").String())
 					assert.NotEmpty(t, gjson.Get(statusBody, "output.image_url.0").String())
@@ -410,7 +426,7 @@ func TestMioRouterPluginServesChatAndAsyncTasksEndToEnd(t *testing.T) {
 			{
 				name:        "Zimage1.0_pro_prompt inline text result",
 				path:        "/miorouter/vendors/mtree/Zimage1.0_pro_prompt/v1/generation",
-				body:        `{"prompt":"cat"}`,
+				body:        `{"prompt":"cat","image":"https://cdn.example/cat.png"}`,
 				wantUpPath:  "/vendors/mtree/Zimage1.0_pro_prompt/v1/generation",
 				wantUpModel: "mtree/Zimage1.0_pro_prompt",
 				created:     `{"code":"200","message":"Success","output":{"task_id":"mio-pr-1","task_status":"PENDING"}}`,
@@ -419,6 +435,11 @@ func TestMioRouterPluginServesChatAndAsyncTasksEndToEnd(t *testing.T) {
 				failed:      `{"code":"3005","message":"prompt fail","output":{"task_id":"mio-pr-1","task_status":"FAILED"}}`,
 				reserved:    0.001,
 				settled:     0.001,
+				checkSubmit: func(t *testing.T, submitBody string) {
+					assert.Equal(t, "cat", gjson.Get(submitBody, "input.payload.text").String())
+					assert.Equal(t, "https://cdn.example/cat.png", gjson.Get(submitBody, "input.payload.image").String())
+					assert.False(t, gjson.Get(submitBody, "input.payload.prompt").Exists())
+				},
 				checkDone: func(t *testing.T, statusBody string) {
 					assert.Equal(t, "A cinematic portrait of a calico cat", gjson.Get(statusBody, "output.text").String())
 				},
@@ -441,6 +462,9 @@ func TestMioRouterPluginServesChatAndAsyncTasksEndToEnd(t *testing.T) {
 				require.Equal(t, http.StatusOK, status, body)
 				reqs := harness.upstream.captured()
 				require.Len(t, reqs, 1)
+				if tc.checkSubmit != nil {
+					tc.checkSubmit(t, reqs[0].Body)
+				}
 				assert.Equal(t, tc.wantUpPath, reqs[0].URL)
 				assert.Equal(t, "Bearer "+mioKey, reqs[0].Header.Get("Authorization"))
 				assert.Equal(t, tc.wantUpModel, gjson.Get(reqs[0].Body, "model").String())
@@ -570,6 +594,100 @@ func TestMioRouterPluginServesChatAndAsyncTasksEndToEnd(t *testing.T) {
 		reqs := harness.upstream.captured()
 		require.Len(t, reqs, 1)
 		assert.Equal(t, "/miorouter/vendors/mtree/Berry1.0_SD_Turbo/v1/generation", reqs[0].URL)
+	})
+
+	t.Run("Strawberry1.0_SD_Turbo separate input/output seconds settlement", func(t *testing.T) {
+		ch := installMioChannel(t)
+		var pollBody atomic.Pointer[string]
+		harness.upstream.respond = func(w http.ResponseWriter, _ int, req capturedRequest) {
+			w.Header().Set("Content-Type", "application/json")
+			if req.Method == http.MethodPost {
+				_, _ = io.WriteString(w, `{"code":"200","message":"Success","output":{"task_id":"mio-straw-1","task_status":"PENDING"}}`)
+				return
+			}
+			_, _ = io.WriteString(w, *pollBody.Load())
+		}
+
+		// Case 1: upstream reports both input_video_duration (3s) and output_video_duration (5s).
+		// Reserves 5*0.085 + 15*0.043 = $1.07; settles 5*0.085 + 3*0.043 = $0.554.
+		withIn := `{"code":"200","message":"Success","output":{"task_id":"mio-straw-1","task_status":"SUCCEEDED","video_url":["https://cdn.example/straw.mp4"]},"usage":{"input_video_duration":3,"output_video_duration":5,"resolution":"1080p"}}`
+		pollBody.Store(&withIn)
+		before := spent(t)
+		status, body := callJSON(t, http.MethodPost, "/miorouter/vendors/mtree/Strawberry1.0_SD_Turbo/v1/generation", `{"prompt":"ocean","resolution":"1080p","duration":5,"reference_videos":["https://cdn.example/ref.mp4"]}`)
+		require.Equal(t, http.StatusOK, status, body)
+		assert.Equal(t, quota(5*0.085+15*0.043), spent(t)-before)
+		task := pollNext(t, ch)
+		assert.Equal(t, model.TaskStatus(model.TaskStatusSuccess), task.Status)
+		assert.Equal(t, quota(5*0.085+3*0.043), spent(t)-before)
+
+		// Case 2: upstream omits input_video_duration (only returns duration: 5).
+		// Must keep reserved 15s input_seconds ($1.07) rather than refunding input fee to 0.
+		withoutIn := `{"code":"200","message":"Success","output":{"task_id":"mio-straw-1","task_status":"SUCCEEDED","video_url":["https://cdn.example/straw2.mp4"]},"usage":{"duration":5,"resolution":"1080p"}}`
+		pollBody.Store(&withoutIn)
+		before2 := spent(t)
+		status, body = callJSON(t, http.MethodPost, "/miorouter/vendors/mtree/Strawberry1.0_SD_Turbo/v1/generation", `{"prompt":"ocean","resolution":"1080p","duration":5,"reference_videos":["https://cdn.example/ref.mp4"]}`)
+		require.Equal(t, http.StatusOK, status, body)
+		assert.Equal(t, quota(5*0.085+15*0.043), spent(t)-before2)
+		task = pollNext(t, ch)
+		assert.Equal(t, model.TaskStatus(model.TaskStatusSuccess), task.Status)
+		assert.Equal(t, quota(5*0.085+15*0.043), spent(t)-before2)
+	})
+
+	t.Run("Zimage2.0_pro parses alternate upstream image output shapes", func(t *testing.T) {
+		ch := installMioChannel(t)
+		var pollBody atomic.Pointer[string]
+		var taskSeq atomic.Int64
+		harness.upstream.respond = func(w http.ResponseWriter, _ int, req capturedRequest) {
+			w.Header().Set("Content-Type", "application/json")
+			if req.Method == http.MethodPost {
+				id := fmt.Sprintf("mio-zimg-%d", taskSeq.Add(1))
+				_, _ = io.WriteString(w, `{"code":"200","message":"Success","output":{"task_id":"`+id+`","task_status":"PENDING"}}`)
+				return
+			}
+			_, _ = io.WriteString(w, *pollBody.Load())
+		}
+
+		cases := []struct {
+			name    string
+			payload string
+			wantURL string
+		}{
+			{
+				name:    "output.choices[].message.content[].image",
+				payload: `{"code":"200","message":"Success","output":{"task_id":"mio-zimg-1","task_status":"SUCCEEDED","choices":[{"message":{"role":"assistant","content":[{"image":"https://cdn.example/z1.png"}]}}]}}`,
+				wantURL: "https://cdn.example/z1.png",
+			},
+			{
+				name:    "output.image_urls array",
+				payload: `{"code":"200","message":"Success","output":{"task_id":"mio-zimg-2","task_status":"SUCCEEDED","image_urls":["https://cdn.example/z2.png"]}}`,
+				wantURL: "https://cdn.example/z2.png",
+			},
+			{
+				name:    "output.results with image_url object",
+				payload: `{"code":"200","message":"Success","output":{"task_id":"mio-zimg-3","task_status":"SUCCEEDED","results":[{"image_url":"https://cdn.example/z3.png"}]}}`,
+				wantURL: "https://cdn.example/z3.png",
+			},
+			{
+				name:    "top-level data array",
+				payload: `{"code":"200","message":"Success","output":{"task_id":"mio-zimg-4","task_status":"SUCCEEDED"},"data":[{"url":"https://cdn.example/z4.png"}]}`,
+				wantURL: "https://cdn.example/z4.png",
+			},
+		}
+
+		for _, tc := range cases {
+			t.Run(tc.name, func(t *testing.T) {
+				p := tc.payload
+				pollBody.Store(&p)
+				status, body := callJSON(t, http.MethodPost, "/miorouter/vendors/mtree/Zimage2.0_pro/v1/generation", `{"prompt":"minimalist vase"}`)
+				require.Equal(t, http.StatusOK, status, body)
+				task := pollNext(t, ch)
+				assert.Equal(t, model.TaskStatus(model.TaskStatusSuccess), task.Status)
+				assert.Empty(t, task.FailReason)
+				qStatus, qBody := callJSON(t, http.MethodGet, "/miorouter/vendors/mtree/Zimage2.0_pro/v1/generation/"+task.TaskID, "")
+				require.Equal(t, http.StatusOK, qStatus, qBody)
+				assert.Contains(t, qBody, tc.wantURL)
+			})
+		}
 	})
 
 	t.Run("invalid requests are refused before reserving quota or calling upstream", func(t *testing.T) {

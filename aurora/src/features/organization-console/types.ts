@@ -45,6 +45,8 @@ export type OrgSelf = {
   is_owner: boolean
   // owner | admin | member — management tabs are owner/admin only.
   role?: string
+  low_balance_threshold?: number
+  effective_low_balance_threshold?: number
 }
 
 export type OrgAccount = {

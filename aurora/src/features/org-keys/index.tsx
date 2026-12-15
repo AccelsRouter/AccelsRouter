@@ -37,6 +37,10 @@ import {
 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
+import {
+  API_KEY_NAME_MAX_LENGTH,
+  getApiKeyNameError,
+} from '@/lib/api-key-name'
 import { formatQuotaWithCurrency, getCurrencyLabel } from '@/lib/currency'
 import { parseQuotaFromDollars, quotaUnitsToDollars } from '@/lib/format'
 import { Alert, AlertDescription } from '@/components/ui/alert'
@@ -157,7 +161,12 @@ export function OrgKeysPanel({
   const invalidate = () =>
     queryClient.invalidateQueries({ queryKey: [queryKey] })
 
+  const nameError =
+    form.name.length > 0 ? getApiKeyNameError(form.name) : null
+
   const toPatch = (): OrgKeyPatch | string => {
+    const err = getApiKeyNameError(form.name)
+    if (err) return t(err)
     const patch: OrgKeyPatch = {
       name: form.name.trim(),
       unlimited_quota: form.unlimited,
@@ -482,10 +491,14 @@ export function OrgKeysPanel({
                 <Label>{t('Name')}</Label>
                 <Input
                   value={form.name}
-                  maxLength={64}
+                  maxLength={API_KEY_NAME_MAX_LENGTH}
                   placeholder={t('e.g. Production')}
+                  aria-invalid={Boolean(nameError)}
                   onChange={(e) => setForm({ ...form, name: e.target.value })}
                 />
+                {nameError && (
+                  <p className='text-destructive text-xs'>{t(nameError)}</p>
+                )}
               </div>
 
               <div className='grid gap-1.5'>

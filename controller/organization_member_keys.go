@@ -36,15 +36,23 @@ type orgKeyRequest struct {
 // reseller customer) and by the org's own allow-list — exact-or-prefix, the
 // request-time rule. A key's model limits must stay inside this catalog.
 func orgCallableModels(org *model.Organization) []string {
+	if org.Type == model.OrgTypeReseller {
+		catalog := resellerOfferableModels(org, org.PriceGroup)
+		sort.Strings(catalog)
+		return catalog
+	}
 	group := org.PriceGroup
 	if group == "" {
 		group = "default"
 	}
-	catalog := model.GetGroupEnabledModels(group)
+	var catalog []string
 	if resellerId, ok := model.ResellerOrgIdForCustomer(org.Id); ok && resellerId > 0 {
 		if reseller, err := model.GetOrganizationById(resellerId); err == nil && reseller != nil {
-			catalog = model.OfferableCatalog(catalog, reseller.AllowedModelSet())
+			catalog = resellerOfferableModels(reseller, group)
 		}
+	}
+	if catalog == nil {
+		catalog = model.GetGroupEnabledModels(group)
 	}
 	catalog = model.OfferableCatalog(catalog, org.AllowedModelSet())
 	sort.Strings(catalog)

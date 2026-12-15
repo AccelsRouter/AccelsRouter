@@ -27,6 +27,7 @@ func init() {
 		"carrothub-":             "MuleRouter",
 		"flashvsr":               "MuleRouter",
 		"berry1.0":               "MioRouter",
+		"strawberry1.0":          "MioRouter",
 		"berry0.":                "MioRouter",
 		"blueberry1.":            "MioRouter",
 		"w_animate":              "MioRouter",
@@ -36,5 +37,6 @@ func init() {
 		"head_swap":              "MioRouter",
 		"papaya1.0":              "MioRouter",
 		"deepseek_v4_flash_0731": "MioRouter",
+		"deepseek_v4.1_flash":    "MioRouter",
 	})
 }

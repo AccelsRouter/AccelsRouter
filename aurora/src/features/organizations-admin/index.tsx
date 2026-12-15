@@ -404,7 +404,52 @@ function ResellerModelsSummaryCell(props: {
   const allowed = parseModelsField(org.allowed_models)
   const ratios = org.wholesale_ratios ?? {}
   const ratioValues = Object.values(ratios)
+  const boundChannels = org.bound_channel_names ?? []
   const totalModels = Math.max(allowed.length, ratioValues.length)
+
+  let rangeText = ''
+  if (ratioValues.length > 0) {
+    const min = Math.min(...ratioValues)
+    const max = Math.max(...ratioValues)
+    rangeText =
+      min === max
+        ? min.toFixed(2)
+        : `${min.toFixed(2)}–${max.toFixed(2)}`
+  }
+
+  if (allowed.length === 0 && boundChannels.length > 0) {
+    const visible = boundChannels.slice(0, 2)
+    const rest = boundChannels.length - visible.length
+    return (
+      <button
+        type='button'
+        onClick={props.onOpenDetail}
+        title={boundChannels.join(', ')}
+        className='bg-muted/50 hover:bg-muted inline-flex max-w-[240px] flex-wrap items-center gap-1 rounded-md border px-2 py-1 text-left text-xs transition-colors'
+      >
+        {visible.map((ch) => (
+          <Badge
+            key={ch}
+            variant='secondary'
+            className='max-w-[140px] truncate px-1.5 py-0 text-[11px] font-normal'
+          >
+            {ch}
+          </Badge>
+        ))}
+        {rest > 0 && (
+          <span className='text-muted-foreground text-[11px] tabular-nums'>
+            +{rest}
+          </span>
+        )}
+        {rangeText && (
+          <span className='rounded bg-amber-500/15 px-1.5 py-0.5 text-[11px] font-semibold text-amber-600 tabular-nums dark:text-amber-400'>
+            {rangeText}
+          </span>
+        )}
+      </button>
+    )
+  }
+
   if (totalModels === 0) {
     return (
       <Button
@@ -417,16 +462,6 @@ function ResellerModelsSummaryCell(props: {
         {t('All models')}
       </Button>
     )
-  }
-
-  let rangeText = ''
-  if (ratioValues.length > 0) {
-    const min = Math.min(...ratioValues)
-    const max = Math.max(...ratioValues)
-    rangeText =
-      min === max
-        ? min.toFixed(2)
-        : `${min.toFixed(2)}–${max.toFixed(2)}`
   }
 
   return (
@@ -458,6 +493,7 @@ function EditOrgDialog(props: {
   const [resellerMode, setResellerMode] = useState<'model' | 'channel'>('model')
   const [pickerDraft, setPickerDraft] =
     useState<ResellerModelPickerDraft | null>(null)
+  const [offerableDialogOpen, setOfferableDialogOpen] = useState(false)
   const [name, setName] = useState('')
   const [priceGroup, setPriceGroup] = useState('')
   const [status, setStatus] = useState<OrgStatus>('active')
@@ -691,14 +727,73 @@ function EditOrgDialog(props: {
   const pricingFields = (
     <>
       <Field label={t('2. Offerable models (blank = all)')}>
-        <ModelMultiPicker
-          value={offerableList}
-          onChange={(next) => setAllowedModels(next.join('\n'))}
-          catalog={boundCount > 0 ? covered : modelCatalog.list}
-          providers={boundCount > 0 ? boundProviders : modelCatalog.providers}
-          loading={summariesQuery.isLoading}
-          allowCustom
-        />
+        <div className='bg-muted/30 flex flex-wrap items-center justify-between gap-2 rounded-md border px-3 py-2'>
+          <div className='flex min-w-0 flex-1 flex-wrap items-center gap-1.5'>
+            {offerableList.length === 0 ? (
+              <span className='text-muted-foreground text-xs'>
+                {t('All models')}
+              </span>
+            ) : (
+              <>
+                <span className='text-xs font-medium tabular-nums'>
+                  {t('{{count}} models', { count: offerableList.length })}
+                </span>
+                {offerableList.slice(0, 5).map((m) => (
+                  <Badge
+                    key={m}
+                    variant='secondary'
+                    className='font-mono text-[11px]'
+                  >
+                    {m}
+                  </Badge>
+                ))}
+                {offerableList.length > 5 && (
+                  <span className='text-muted-foreground text-xs'>
+                    +{offerableList.length - 5}
+                  </span>
+                )}
+              </>
+            )}
+          </div>
+          <Button
+            type='button'
+            size='sm'
+            variant='outline'
+            onClick={() => setOfferableDialogOpen(true)}
+          >
+            {t('Select offerable models')}
+          </Button>
+        </div>
+        <Dialog
+          open={offerableDialogOpen}
+          onOpenChange={setOfferableDialogOpen}
+        >
+          <DialogContent className='flex max-h-[85vh] w-[95vw] max-w-3xl flex-col overflow-hidden'>
+            <DialogHeader>
+              <DialogTitle>{t('2. Offerable models (blank = all)')}</DialogTitle>
+            </DialogHeader>
+            <div className='min-h-0 flex-1 overflow-y-auto py-1'>
+              <ModelMultiPicker
+                value={offerableList}
+                onChange={(next) => setAllowedModels(next.join('\n'))}
+                catalog={boundCount > 0 ? covered : modelCatalog.list}
+                providers={
+                  boundCount > 0 ? boundProviders : modelCatalog.providers
+                }
+                loading={summariesQuery.isLoading}
+                allowCustom
+              />
+            </div>
+            <DialogFooter>
+              <Button
+                type='button'
+                onClick={() => setOfferableDialogOpen(false)}
+              >
+                {t('Done')}
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
         {/* Live coverage against the bound channels above. */}
         {offerableList.length > 0 &&
           (boundCount === 0 ? (
@@ -857,44 +952,6 @@ function EditOrgDialog(props: {
                           setCovered(c)
                           setBoundCount(n)
                           setBoundProviders(p)
-                          if (n === 0) return
-                          const served = (token: string) =>
-                            c.some((m) => modelMatchesToken(token, m))
-                          const droppedModels = offerableList.filter(
-                            (e) => !served(e)
-                          )
-                          const droppedRatios = Object.keys(
-                            wholesaleRatios
-                          ).filter((k) => !served(k))
-                          if (!droppedModels.length && !droppedRatios.length)
-                            return
-                          if (droppedModels.length) {
-                            setAllowedModels(
-                              offerableList.filter(served).join('\n')
-                            )
-                          }
-                          if (droppedRatios.length) {
-                            const next = Object.fromEntries(
-                              Object.entries(wholesaleRatios).filter(([k]) =>
-                                served(k)
-                              )
-                            )
-                            setWholesaleRatios(next)
-                            setRatioSeed((seed) => ({
-                              map: next,
-                              version: seed.version + 1,
-                            }))
-                          }
-                          toast.info(
-                            t(
-                              'Removed models no bound channel serves, with their wholesale ratios: {{models}}',
-                              {
-                                models: Array.from(
-                                  new Set([...droppedModels, ...droppedRatios])
-                                ).join(', '),
-                              }
-                            )
-                          )
                         }}
                         embedded
                         onSaveHandle={(fn) => {

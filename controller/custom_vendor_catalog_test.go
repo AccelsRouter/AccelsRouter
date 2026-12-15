@@ -375,6 +375,7 @@ func TestCustomChargesBelowVendorListPrice(t *testing.T) {
 		{name: "one price where the vendor has two", current: `tier("base", p * 0.03 + c * 0.13)`, vendor: tieredQwen, what: "input", length: 32001, charged: 0.03, listed: 0.1},
 		{name: "a price per request against a token price", current: `tier("request", fixed(0.001))`, vendor: tieredQwen},
 		{name: "a token price against a task price", current: `tier("base", p * 1 + c * 1)`, vendor: listed},
+		{name: "zero length bound does not divide by zero", current: `len <= 0 ? tier("base", p * 0.5 + c * 1) : tier("main", p * 1 + c * 2)`, vendor: `tier("base", p * 1 + c * 2)`},
 	}
 	for _, c := range cases {
 		schema := map[string]jsplugin.UsageFieldSchema(nil)

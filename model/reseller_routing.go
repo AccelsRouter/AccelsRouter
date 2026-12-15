@@ -54,6 +54,10 @@ type ResellerRoutingRule struct {
 	ChannelId int    `json:"channel_id"`
 	Priority  int64  `json:"priority"`
 	Weight    uint   `json:"weight"`
+	// Exclusive restricts this exact model to only the channels with matching
+	// exact rules; other bound channels (bound for different models) are skipped.
+	// Legacy / matrix rules leave Exclusive false so blank cells keep channel defaults.
+	Exclusive bool `json:"exclusive,omitempty"`
 }
 
 // ResellerRouting is one reseller's upstream routing configuration.
@@ -235,7 +239,13 @@ func ValidateResellerRouting(r *ResellerRouting) error {
 			return errors.New("duplicate rule for model " + m)
 		}
 		seenRule[k] = struct{}{}
-		rules = append(rules, ResellerRoutingRule{Model: m, ChannelId: rule.ChannelId, Priority: rule.Priority, Weight: rule.Weight})
+		rules = append(rules, ResellerRoutingRule{
+			Model:     m,
+			ChannelId: rule.ChannelId,
+			Priority:  rule.Priority,
+			Weight:    rule.Weight,
+			Exclusive: rule.Exclusive,
+		})
 	}
 	sort.Slice(rules, func(i, j int) bool {
 		if rules[i].Model != rules[j].Model {
@@ -456,22 +466,73 @@ func ListResellerRoutingChannelSummaries() ([]ResellerRoutingChannelSummary, err
 	return out, nil
 }
 
+// BoundChannelNamesByOrgIds batch-loads the bound upstream channel names for a
+// set of reseller orgs (admin list display only). Deleted channels are omitted.
+func BoundChannelNamesByOrgIds(resellerOrgIds []int) map[int][]string {
+	if len(resellerOrgIds) == 0 {
+		return nil
+	}
+	var rows []ResellerRouting
+	if err := DB.Select("reseller_org_id", "channel_ids").
+		Where("reseller_org_id IN ?", resellerOrgIds).Find(&rows).Error; err != nil || len(rows) == 0 {
+		return nil
+	}
+	orgChannelIDs := make(map[int][]int, len(rows))
+	seen := make(map[int]struct{})
+	allIDs := make([]int, 0)
+	for _, r := range rows {
+		var ids []int
+		if err := common.Unmarshal([]byte(r.ChannelIds), &ids); err != nil || len(ids) == 0 {
+			continue
+		}
+		orgChannelIDs[r.ResellerOrgId] = ids
+		for _, id := range ids {
+			if _, ok := seen[id]; !ok {
+				seen[id] = struct{}{}
+				allIDs = append(allIDs, id)
+			}
+		}
+	}
+	if len(allIDs) == 0 {
+		return nil
+	}
+	var channels []Channel
+	if err := DB.Select("id", "name").Where("id IN ?", allIDs).Find(&channels).Error; err != nil || len(channels) == 0 {
+		return nil
+	}
+	nameByID := make(map[int]string, len(channels))
+	for _, ch := range channels {
+		nameByID[ch.Id] = ch.Name
+	}
+	out := make(map[int][]string, len(orgChannelIDs))
+	for orgId, ids := range orgChannelIDs {
+		names := make([]string, 0, len(ids))
+		for _, id := range ids {
+			if name, ok := nameByID[id]; ok && name != "" {
+				names = append(names, name)
+			}
+		}
+		if len(names) > 0 {
+			out[orgId] = names
+		}
+	}
+	return out
+}
+
 // ResellerEffectiveModels is what a reseller's customers can actually reach:
-// the union of the bound channels' models, capped by the reseller's offerable
-// allow-list when one is set. uncovered lists offerable models no bound channel
-// serves — the admin warning that prevents "offered but unroutable" models.
-func ResellerEffectiveModels(reseller *Organization, boundChannelIds []int) (effective []string, uncovered []string, err error) {
+// the union of enabled bound channels' models (honouring active exclusive
+// per-model pins on existing bound channels, including disabled ones), capped
+// by the reseller's offerable allow-list when one is set. uncovered lists
+// offerable models no routable bound channel serves — the admin warning that
+// prevents "offered but unroutable" models.
+func ResellerEffectiveModels(reseller *Organization, boundChannelIds []int, rules []ResellerRoutingRule) (effective []string, uncovered []string, err error) {
 	served := map[string]struct{}{}
 	if len(boundChannelIds) > 0 {
 		var rows []Channel
-		if err := DB.Select("id", "models").Where("id IN ?", boundChannelIds).Find(&rows).Error; err != nil {
+		if err := DB.Select("id", "status", "models").Where("id IN ?", boundChannelIds).Find(&rows).Error; err != nil {
 			return nil, nil, err
 		}
-		for _, ch := range rows {
-			for _, m := range splitModelList(ch.Models) {
-				served[m] = struct{}{}
-			}
-		}
+		served = resellerServedModels(rows, rules)
 	}
 	servedList := make([]string, 0, len(served))
 	for m := range served {
@@ -479,6 +540,40 @@ func ResellerEffectiveModels(reseller *Organization, boundChannelIds []int) (eff
 	}
 	effective, uncovered = splitCoverage(servedList, parseAllowedModels(reseller.AllowedModels))
 	return effective, uncovered, nil
+}
+
+func resellerServedModels(boundChannels []Channel, rules []ResellerRoutingRule) map[string]struct{} {
+	existingIDs := make(map[int]bool, len(boundChannels))
+	for _, ch := range boundChannels {
+		existingIDs[ch.Id] = true
+	}
+	exclusiveByModel := make(map[string]map[int]bool)
+	for _, r := range rules {
+		if !r.Exclusive || !existingIDs[r.ChannelId] {
+			continue
+		}
+		lower := strings.ToLower(strings.TrimSpace(r.Model))
+		if lower == "" {
+			continue
+		}
+		if exclusiveByModel[lower] == nil {
+			exclusiveByModel[lower] = make(map[int]bool)
+		}
+		exclusiveByModel[lower][r.ChannelId] = true
+	}
+	served := make(map[string]struct{})
+	for _, ch := range boundChannels {
+		if ch.Status != common.ChannelStatusEnabled {
+			continue
+		}
+		for _, m := range splitModelList(ch.Models) {
+			if pinned := exclusiveByModel[strings.ToLower(strings.TrimSpace(m))]; len(pinned) > 0 && !pinned[ch.Id] {
+				continue
+			}
+			served[m] = struct{}{}
+		}
+	}
+	return served
 }
 
 // splitCoverage judges coverage with the same rule the request path enforces

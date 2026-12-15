@@ -53,6 +53,7 @@ export type Organization = {
   funding_mode?: string
   is_customer?: boolean
   allowed_models?: string
+  bound_channel_names?: string[]
   owner_user_id: number
   owner_email?: string
   remark: string
@@ -66,6 +67,7 @@ export type ResellerRoutingRule = {
   channel_id: number
   priority: number
   weight: number
+  exclusive?: boolean
 }
 
 export type ResellerRouting = {
@@ -110,6 +112,8 @@ export type ResellerUpstreamOffer = {
   bound: boolean
   priority?: number
   weight?: number
+  exclusive?: boolean
+  model_missing?: boolean
 }
 
 export type ResellerModelCatalogItem = {

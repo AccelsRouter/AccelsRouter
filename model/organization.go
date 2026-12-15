@@ -130,6 +130,11 @@ type Organization struct {
 	// org is returned to the admin UI (see AdminListOrganizations).
 	WholesaleRatioMap map[string]float64       `json:"wholesale_ratios,omitempty" gorm:"-"`
 	ModelLimitMap     map[string]OrgModelLimit `json:"model_limits,omitempty" gorm:"-"`
+	// BoundChannelNames is the computed, non-persisted list of upstream channel
+	// names bound to a reseller org. Populated ONLY in admin list endpoints so
+	// the admin UI shows bound channel names instead of a misleading "All models"
+	// label when allowed_models is empty.
+	BoundChannelNames []string `json:"bound_channel_names,omitempty" gorm:"-"`
 }
 
 // OrgAccount binds a user to the organization that pays for it. UserId is
