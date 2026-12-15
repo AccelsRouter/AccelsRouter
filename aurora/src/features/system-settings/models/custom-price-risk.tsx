@@ -17,7 +17,12 @@ const VENDOR_LIST_SOURCE = `${VENDOR_PRICE_PRESET_NAME}(${VENDOR_PRICE_PRESET_ID
 
 // USD per 1M tokens, before group or recharge adjustments. A null output means
 // the completion ratio is unknown, so only the input side can be compared.
-export type UnitPrice = { input: number; output: number | null }
+export type UnitPrice = {
+  input: number
+  output: number | null
+  cacheRead?: number | null
+  cacheWrite?: number | null
+}
 
 type PriceRow = PricingSyncModels[string]
 
@@ -45,9 +50,13 @@ function getTierUnitPrices(values?: PricingSyncValues): UnitPrice[] | null {
     return readLooseTiers(expr)?.map((tier) => tier.price) ?? null
   }
   if (config.tiers.some((tier) => tier.billing_unit === 'request')) return null
+  const hasCacheRead = /\bcr\b/.test(expr)
+  const hasCacheWrite = /\bcc\b/.test(expr)
   return config.tiers.map((tier) => ({
     input: tier.input_unit_cost,
     output: tier.output_unit_cost,
+    cacheRead: hasCacheRead ? (tier.cache_read_unit_cost ?? 0) : null,
+    cacheWrite: hasCacheWrite ? (tier.cache_create_unit_cost ?? 0) : null,
   }))
 }
 
@@ -283,8 +292,15 @@ export type TimeBandPrices = { peak: UnitPrice; offPeak: UnitPrice }
 function bandLeafPrice(body: string): UnitPrice | null {
   const input = body.match(/\bp\s*\*\s*([\d.eE+-]+)/)
   const output = body.match(/\bc\s*\*\s*([\d.eE+-]+)/)
+  const cacheRead = body.match(/\bcr\s*\*\s*([\d.eE+-]+)/)
+  const cacheWrite = body.match(/\bcc\s*\*\s*([\d.eE+-]+)/)
   if (!input) return null
-  return { input: Number(input[1]), output: output ? Number(output[1]) : null }
+  return {
+    input: Number(input[1]),
+    output: output ? Number(output[1]) : null,
+    cacheRead: cacheRead ? Number(cacheRead[1]) : null,
+    cacheWrite: cacheWrite ? Number(cacheWrite[1]) : null,
+  }
 }
 
 // Peak and off-peak unit prices of an expression that prices by time of day,
@@ -550,9 +566,83 @@ function sameUnit(a: number | null, b: number | null): boolean {
   return Math.abs(a - b) <= 1e-6 * Math.max(1, Math.abs(a), Math.abs(b))
 }
 
-// Whether the current price charges the vendor's list price for input and
-// output in every input-length range. null when the current price cannot be
-// read as per-token tiers (per-request prices, conditions other than length).
+function sameTierPrice(ours: UnitPrice, theirs: UnitPrice): boolean {
+  if (
+    !sameUnit(ours.input, theirs.input) ||
+    !sameUnit(ours.output, theirs.output)
+  ) {
+    return false
+  }
+  if (theirs.cacheRead != null) {
+    const ourCacheRead = ours.cacheRead ?? ours.input
+    if (!sameUnit(ourCacheRead, theirs.cacheRead)) return false
+  }
+  if (theirs.cacheWrite != null) {
+    const ourCacheWrite = ours.cacheWrite ?? ours.input
+    if (!sameUnit(ourCacheWrite, theirs.cacheWrite)) return false
+  }
+  return true
+}
+
+export type VendorCacheDiff = {
+  currentCacheRead?: number
+  vendorCacheRead?: number
+  currentCacheWrite?: number
+  vendorCacheWrite?: number
+}
+
+// Returns the first differing cache read/write pair between current and vendor
+// list price, so the audit table can show why a row is flagged when input and
+// output match.
+export function getVendorCacheDiff(
+  current: PricingSyncValues | undefined,
+  vendor: VendorListPrice
+): VendorCacheDiff | null {
+  const pairs: Array<[UnitPrice, UnitPrice]> = []
+  const bands = getTimeBandPrices(current)
+  if (bands && vendor.bands) {
+    pairs.push([bands.peak, vendor.bands.peak])
+    pairs.push([bands.offPeak, vendor.bands.offPeak])
+  } else if (!bands && !vendor.bands) {
+    const sell = getPriceTiers(current)
+    if (!sell) return null
+    const list: PriceTier[] = vendor.tiers?.length
+      ? vendor.tiers.map((tier) => ({
+          upper: tier.upper > 0 ? tier.upper : Infinity,
+          price: tier.price,
+        }))
+      : [{ upper: Infinity, price: vendor.price }]
+    for (const seg of alignSegments(sell, list)) {
+      pairs.push([seg.sell, seg.cost])
+    }
+  }
+  const diff: VendorCacheDiff = {}
+  for (const [ours, theirs] of pairs) {
+    if (theirs.cacheRead != null && diff.vendorCacheRead === undefined) {
+      const ourVal = ours.cacheRead ?? ours.input
+      if (!sameUnit(ourVal, theirs.cacheRead)) {
+        diff.currentCacheRead = ourVal
+        diff.vendorCacheRead = theirs.cacheRead
+      }
+    }
+    if (theirs.cacheWrite != null && diff.vendorCacheWrite === undefined) {
+      const ourVal = ours.cacheWrite ?? ours.input
+      if (!sameUnit(ourVal, theirs.cacheWrite)) {
+        diff.currentCacheWrite = ourVal
+        diff.vendorCacheWrite = theirs.cacheWrite
+      }
+    }
+  }
+  return diff.vendorCacheRead !== undefined ||
+    diff.vendorCacheWrite !== undefined
+    ? diff
+    : null
+}
+
+// Whether the current price charges the vendor's list price for input, output,
+// and cache read/write in every input-length range. null when the current price
+// cannot be read as per-token tiers (per-request prices, conditions other than
+// length).
 export function matchesVendorPrice(
   current: PricingSyncValues | undefined,
   vendor: VendorListPrice
@@ -562,11 +652,7 @@ export function matchesVendorPrice(
     return [
       [bands.peak, vendor.bands.peak],
       [bands.offPeak, vendor.bands.offPeak],
-    ].every(
-      ([ours, theirs]) =>
-        sameUnit(ours.input, theirs.input) &&
-        sameUnit(ours.output, theirs.output)
-    )
+    ].every(([ours, theirs]) => sameTierPrice(ours, theirs))
   }
   if (bands) return null
   const sell = getPriceTiers(current)
@@ -579,10 +665,8 @@ export function matchesVendorPrice(
         price: tier.price,
       }))
     : [{ upper: Infinity, price: vendor.price }]
-  return alignSegments(sell, list).every(
-    (segment) =>
-      sameUnit(segment.sell.input, segment.cost.input) &&
-      sameUnit(segment.sell.output, segment.cost.output)
+  return alignSegments(sell, list).every((segment) =>
+    sameTierPrice(segment.sell, segment.cost)
   )
 }
 
