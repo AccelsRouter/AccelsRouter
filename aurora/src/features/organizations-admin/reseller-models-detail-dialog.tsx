@@ -68,7 +68,19 @@ export function ResellerModelsDetailDialog(props: Props) {
 
   const configuredModels = useMemo(() => {
     const models = catalogQuery.data?.models ?? []
-    return models.filter((m) => m.allowed || m.wholesale_ratio != null)
+    const hasExplicitAllowed = models.some((m) => m.allowed)
+    if (hasExplicitAllowed) {
+      return models.filter((m) => m.allowed || m.wholesale_ratio != null)
+    }
+    const hasBoundChannels = (catalogQuery.data?.bound_channels?.length ?? 0) > 0
+    if (hasBoundChannels) {
+      return models.filter(
+        (m) =>
+          m.wholesale_ratio != null ||
+          m.upstreams.some((u) => u.bound && !u.model_missing)
+      )
+    }
+    return models.filter((m) => m.wholesale_ratio != null)
   }, [catalogQuery.data])
 
   const vendorCounts = useMemo(() => {
