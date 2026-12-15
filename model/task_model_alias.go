@@ -2,11 +2,13 @@ package model
 
 import (
 	"slices"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
 
 	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/pkg/jsplugin"
 )
 
@@ -20,9 +22,10 @@ type TaskAliasTarget struct {
 }
 
 type taskAliasView struct {
-	generation uint64
-	expiresAt  time.Time
-	byFold     map[string]TaskAliasTarget
+	generation  uint64
+	expiresAt   time.Time
+	byFold      map[string]TaskAliasTarget
+	crossByFold map[string][]TaskAliasTarget
 }
 
 const taskAliasViewTTL = 60 * time.Second
@@ -45,6 +48,20 @@ func ResolveTaskModelAlias(g *jsplugin.RoutingGeneration, name string) (TaskAlia
 	}
 	target, ok := view.byFold[jsplugin.ASCIIFold(name)]
 	return target, ok
+}
+
+// ResolveTaskModelAliasTargets returns every enabled-channel (PluginKey, Declared)
+// mapping target for name, including when name is already declared by another
+// task plugin (e.g. a miorouter channel mapping wan3.0-video -> Berry1.0).
+func ResolveTaskModelAliasTargets(g *jsplugin.RoutingGeneration, name string) []TaskAliasTarget {
+	if g == nil || name == "" {
+		return nil
+	}
+	view := loadFreshTaskAliasView(g)
+	if view == nil {
+		return nil
+	}
+	return view.crossByFold[jsplugin.ASCIIFold(name)]
 }
 
 // ResolveTaskPluginModel matches a client model name against a plugin's
@@ -105,16 +122,17 @@ func buildTaskAliasView(generation *jsplugin.RoutingGeneration) *taskAliasView {
 		genNum = generation.Number
 	}
 	view := &taskAliasView{
-		generation: genNum,
-		expiresAt:  time.Now().Add(taskAliasViewTTL),
-		byFold:     make(map[string]TaskAliasTarget),
+		generation:  genNum,
+		expiresAt:   time.Now().Add(taskAliasViewTTL),
+		byFold:      make(map[string]TaskAliasTarget),
+		crossByFold: make(map[string][]TaskAliasTarget),
 	}
 	if DB == nil {
 		return view
 	}
 
 	var channels []Channel
-	err := DB.Select("id", "type", "models", "model_mapping").
+	err := DB.Select("id", "type", "models", "model_mapping", "setting").
 		Where("status = ?", common.ChannelStatusEnabled).
 		Find(&channels).Error
 	if err != nil {
@@ -123,6 +141,11 @@ func buildTaskAliasView(generation *jsplugin.RoutingGeneration) *taskAliasView {
 	}
 
 	drafts := make(map[string]*taskAliasDraft)
+	type crossKey struct {
+		pluginKey string
+		declared  string
+	}
+	crossDrafts := make(map[string]map[crossKey]TaskAliasTarget)
 	for i := range channels {
 		channel := &channels[i]
 		mappingJSON := channel.GetModelMapping()
@@ -138,14 +161,15 @@ func buildTaskAliasView(generation *jsplugin.RoutingGeneration) *taskAliasView {
 		for _, modelName := range channel.GetModels() {
 			inModels[modelName] = struct{}{}
 		}
+		channelPluginKey := ""
+		if channel.Type == constant.ChannelTypeTaskPlugin {
+			channelPluginKey = strings.TrimSpace(channel.GetSetting().TaskPluginKey)
+		}
 		for alias, mapped := range modelMap {
 			if mapped == "" {
 				continue
 			}
 			if _, exposed := inModels[alias]; !exposed {
-				continue
-			}
-			if _, declared := generation.CanonicalModel(alias); declared {
 				continue
 			}
 			tail, cyclic := followChannelModelMapping(modelMap, alias)
@@ -157,11 +181,33 @@ func buildTaskAliasView(generation *jsplugin.RoutingGeneration) *taskAliasView {
 			if !ok {
 				continue
 			}
+			fold := jsplugin.ASCIIFold(alias)
+			for _, candidate := range generation.PluginsByModel(declared) {
+				if candidate == nil {
+					continue
+				}
+				if channelPluginKey != "" && candidate.Meta.Key != channelPluginKey {
+					continue
+				}
+				if crossDrafts[fold] == nil {
+					crossDrafts[fold] = make(map[crossKey]TaskAliasTarget)
+				}
+				k := crossKey{pluginKey: candidate.Meta.Key, declared: declared}
+				if _, exists := crossDrafts[fold][k]; !exists {
+					crossDrafts[fold][k] = TaskAliasTarget{
+						Alias:     alias,
+						Declared:  declared,
+						PluginKey: candidate.Meta.Key,
+					}
+				}
+			}
+			if _, aliasDeclared := generation.CanonicalModel(alias); aliasDeclared {
+				continue
+			}
 			plugin, ok := generation.GetByModel(declared)
 			if !ok {
 				continue
 			}
-			fold := jsplugin.ASCIIFold(alias)
 			draft := drafts[fold]
 			if draft == nil {
 				draft = &taskAliasDraft{byPlugin: make(map[string]map[string]struct{})}
@@ -175,6 +221,20 @@ func buildTaskAliasView(generation *jsplugin.RoutingGeneration) *taskAliasView {
 			}
 			declareds[declared] = struct{}{}
 		}
+	}
+
+	for fold, targets := range crossDrafts {
+		list := make([]TaskAliasTarget, 0, len(targets))
+		for _, target := range targets {
+			list = append(list, target)
+		}
+		slices.SortFunc(list, func(a, b TaskAliasTarget) int {
+			if c := strings.Compare(a.PluginKey, b.PluginKey); c != 0 {
+				return c
+			}
+			return strings.Compare(a.Declared, b.Declared)
+		})
+		view.crossByFold[fold] = list
 	}
 
 	for _, draft := range drafts {

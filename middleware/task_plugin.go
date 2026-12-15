@@ -588,11 +588,34 @@ func lookupTaskPluginEndpoint(generation *pluginruntime.RoutingGeneration, metho
 		}
 		lookupModel, pinModel, mappedModel = target.Declared, target.Alias, target.Declared
 	}
-	candidates := generation.LookupEndpointCandidates(method, path, lookupModel)
+	candidates := slices.Clone(generation.LookupEndpointCandidates(method, path, lookupModel))
+	// Also include plugins reachable via enabled channels' model_mapping even
+	// when modelName is already declared by another plugin (e.g. a miorouter
+	// channel mapping wan3.0-video -> Berry1.0).
+	for _, target := range model.ResolveTaskModelAliasTargets(generation, modelName) {
+		for _, candidate := range generation.LookupEndpointCandidates(method, path, target.Declared) {
+			if candidate.Plugin == nil || candidate.Plugin.Meta.Key != target.PluginKey {
+				continue
+			}
+			if slices.ContainsFunc(candidates, func(existing pluginruntime.ProtocolBinding) bool {
+				return existing.Plugin == candidate.Plugin
+			}) {
+				continue
+			}
+			candidate.Model = target.Declared
+			candidates = append(candidates, candidate)
+		}
+	}
 	if len(candidates) == 0 {
 		return pluginruntime.PinnedEndpoint{}, false
 	}
+	slices.SortFunc(candidates, func(a, b pluginruntime.ProtocolBinding) int {
+		return strings.Compare(a.Plugin.Meta.Key, b.Plugin.Meta.Key)
+	})
 	binding := candidates[0]
+	if mappedModel == "" && binding.Model != "" && binding.Model != pinModel {
+		mappedModel = binding.Model
+	}
 	return pluginruntime.PinnedEndpoint{
 		Generation: generation, Plugin: binding.Plugin, Protocol: binding.Protocol,
 		Operation: binding.Operation, Model: pinModel, MappedModel: mappedModel, Candidates: candidates,
@@ -894,6 +917,10 @@ func PrepareTaskPluginEndpoint() gin.HandlerFunc {
 			candidateContext := protocolContext
 			candidateContext.Protocol = candidate.Protocol
 			candidateContext.Operation = candidate.Operation.Name
+			candidateMapped := candidate.Model != "" && candidate.Model != pinned.Model
+			if candidateMapped {
+				candidateContext.UpstreamModel = candidate.Model
+			}
 			// Parsing belongs to durable submission; disconnecting only stops
 			// the later Responses observation.
 			decoded, callErr := candidate.Plugin.CallProtocolDecode(context.WithoutCancel(c.Request.Context()), pluginruntime.DefaultCallTimeout, candidate.Protocol, candidateContext)
@@ -915,7 +942,7 @@ func PrepareTaskPluginEndpoint() gin.HandlerFunc {
 			} else if model, _ := result["model"].(string); strings.TrimSpace(model) == "" {
 				reason = "invalid_model"
 				detail = "decoded request is missing a model"
-			} else if model != pinned.Model || (pinned.MappedModel == "" && !candidate.Gateway && !slices.Contains(candidate.Plugin.Meta.Models, model)) {
+			} else if model != pinned.Model || (pinned.MappedModel == "" && !candidateMapped && !candidate.Gateway && !slices.Contains(candidate.Plugin.Meta.Models, model)) {
 				reason = "resolved_model_not_owned"
 				detail = fmt.Sprintf("model %q is not served by this plugin", model)
 			}

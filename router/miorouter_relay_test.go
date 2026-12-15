@@ -175,6 +175,7 @@ func TestMioRouterPluginServesChatAndAsyncTasksEndToEnd(t *testing.T) {
 		"Quenepa_image_3.0_pro":     `u("resolution") == "1k" ? tier("1k", u("image_count") * 0.04 + u("input_images") * 0.003) : tier("2k", u("image_count") * 0.075 + u("input_images") * 0.003)`,
 		"Zimage1.0_pro_prompt":      `tier("base", u("calls") * 0.001)`,
 		"Strawberry1.0_SD_Turbo":    `u("resolution") == "720p" ? tier("720p", u("seconds") * 0.075 + u("input_seconds") * 0.043) : u("resolution") == "1080p" ? tier("1080p", u("seconds") * 0.085 + u("input_seconds") * 0.043) : u("resolution") == "2k" ? tier("2k", u("seconds") * 0.1 + u("input_seconds") * 0.043) : tier("4k", u("seconds") * 0.12 + u("input_seconds") * 0.043)`,
+		"wan3.0-video":              `u("resolution") == "480p" ? tier("480p", u("seconds") * 0.1) : u("resolution") == "720p" ? tier("720p", u("seconds") * 0.15) : tier("1080p", u("seconds") * 0.2)`,
 	}
 	modes := make(map[string]string, len(expressions))
 	for m := range expressions {
@@ -688,6 +689,35 @@ func TestMioRouterPluginServesChatAndAsyncTasksEndToEnd(t *testing.T) {
 				assert.Contains(t, qBody, tc.wantURL)
 			})
 		}
+	})
+
+	t.Run("cross-plugin model_mapping routes wan3.0-video to miorouter Berry1.0", func(t *testing.T) {
+		ch := harness.pluginChannel("miorouter", mioKey)
+		ch.Models = "wan3.0-video,Berry1.0"
+		mapping := `{"wan3.0-video":"Berry1.0"}`
+		ch.ModelMapping = &mapping
+		installed := harness.install(t, ch)
+
+		harness.upstream.respond = func(w http.ResponseWriter, _ int, req capturedRequest) {
+			w.Header().Set("Content-Type", "application/json")
+			if req.Method == http.MethodPost {
+				_, _ = io.WriteString(w, `{"code":"200","message":"Success","output":{"task_id":"mio-wan3-map-1","task_status":"PENDING"}}`)
+				return
+			}
+			_, _ = io.WriteString(w, `{"code":"200","message":"Success","output":{"task_id":"mio-wan3-map-1","task_status":"SUCCEEDED","video_url":["https://cdn.example/wan3-mapped.mp4"]},"usage":{"duration":5,"resolution":"1080p"}}`)
+		}
+		harness.upstream.reset()
+
+		status, body := callJSON(t, http.MethodPost, "/v1/videos", `{"model":"wan3.0-video","prompt":"aerial coastal cliffs","seconds":"5"}`)
+		require.Equal(t, http.StatusOK, status, body)
+		reqs := harness.upstream.captured()
+		require.Len(t, reqs, 1)
+		assert.Equal(t, "/vendors/mtree/Berry1.0/v1/generation", reqs[0].URL)
+		assert.Equal(t, "mtree/Berry1.0", gjson.Get(reqs[0].Body, "model").String())
+
+		task := pollNext(t, installed)
+		assert.Equal(t, model.TaskStatus(model.TaskStatusSuccess), task.Status)
+		assert.Empty(t, task.FailReason)
 	})
 
 	t.Run("invalid requests are refused before reserving quota or calling upstream", func(t *testing.T) {
