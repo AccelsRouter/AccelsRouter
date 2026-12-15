@@ -856,6 +856,12 @@ func TestParseCustomMiniMaxPricing(t *testing.T) {
 	assert.Equal(t, 0.0035, prices["image-01-live"].Input)
 	assert.Equal(t, 100.0, prices["speech-2.8-hd"].Input)
 	assert.Equal(t, 60.0, prices["speech-2.8-turbo"].Input)
+	speechHDExpr, ok := customVendorSyncExpr("speech-2.8-hd", prices["speech-2.8-hd"])
+	require.True(t, ok)
+	assert.Equal(t, `tier("base", u("characters") * 100 / 1000000)`, speechHDExpr)
+	speechTurboExpr, ok := customVendorSyncExpr("speech-2.8-turbo", prices["speech-2.8-turbo"])
+	require.True(t, ok)
+	assert.Equal(t, `tier("base", u("characters") * 60 / 1000000)`, speechTurboExpr)
 
 	expr, ok := customVendorSyncExpr("minimax-m4", m4)
 	require.True(t, ok)

@@ -121,9 +121,12 @@ func parseCustomMiniMaxPricing(page []byte) (map[string]customVendorPrice, error
 				}
 				if m := customMiniMaxPerChar.FindStringSubmatch(cell); m != nil {
 					if v, err := strconv.ParseFloat(m[1], 64); err == nil && v > 0 {
-						zero := 0.0
 						if _, exists := prices[name]; !exists {
-							prices[name] = customVendorPrice{Provider: customMiniMaxProvider, Input: v, Output: &zero}
+							prices[name] = customVendorPrice{
+								Provider: customMiniMaxProvider,
+								Input:    v,
+								Tiers:    []customVendorTier{{Usage: map[string]float64{"characters": v}}},
+							}
 						}
 					}
 				}
