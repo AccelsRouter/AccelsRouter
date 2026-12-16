@@ -485,42 +485,59 @@ func parseCustomVolcenginePricing(page []byte) (map[string]customVendorPrice, er
 		switch {
 		case !chat && customColumn(table.Header, "模型名称") >= 0 && customColumn(table.Header, "输出") >= 0 && customColumn(table.Header, "条件") >= 0:
 			chat = true
-			rows := readCustomArkTable(table, map[string]string{"model": "模型名称", "condition": "条件", "input": "输入(非音频)", "audio": "输入(音频)", "cache": "缓存命中(非音频)", "output": "输出"})
+			// Ark now places the modality on a separate line without parentheses.
+			parentheses := strings.NewReplacer("(", "", ")", "", "（", "", "）", "")
+			for i, label := range table.Header {
+				label = strings.Join(strings.Fields(label), "")
+				table.Header[i] = parentheses.Replace(label)
+			}
+			rows := readCustomArkTable(table, map[string]string{"model": "模型名称", "condition": "条件", "input": "输入非音频", "audio": "输入音频", "cache": "缓存命中非音频", "output": "输出"})
 			maps.Copy(found, customArkVendorPrices(provider, rows, rate, false))
 		case customColumn(table.Header, "在线推理") >= 0:
 			resCol := customColumn(table.Header, "输出视频分辨率")
-			if resCol >= 0 && len(table.Rows) > 1 {
-				noneCol := customColumn(table.Rows[0], "输入不含视频")
-				videoCol := customColumn(table.Rows[0], "输入包含视频")
-				if noneCol >= 0 || videoCol >= 0 {
-					var currentModel string
-					videoTiers := make(map[string][]customVendorTier)
-					for _, row := range table.Rows[1:] {
-						if name := customArkModelName(customCell(row, 0)); name != "" {
-							currentModel = name
-						}
-						if currentModel == "" {
-							continue
-						}
-						resolutions := customArkResolution.FindAllString(customCell(row, resCol), -1)
-						if noneCol >= 0 {
-							if amounts := customArkAmounts(customCell(row, noneCol)); len(amounts) == 1 {
-								videoTiers[currentModel] = append(videoTiers[currentModel], customArkVideoTiers(resolutions, "none", amounts[0])...)
-							}
-						}
-						if videoCol >= 0 {
-							if amounts := customArkAmounts(customCell(row, videoCol)); len(amounts) == 1 {
-								videoTiers[currentModel] = append(videoTiers[currentModel], customArkVideoTiers(resolutions, "video", amounts[0])...)
-							}
-						}
-					}
-					for name, tiers := range videoTiers {
-						if price, ok := customArkUsagePrice(provider, tiers, rate, "tokens"); ok {
-							found[name] = price
-						}
-					}
+			if resCol >= 0 && len(table.Rows) > 0 {
+				// The two online prices can be labelled in the header itself
+				// or in a second header row above the first model.
+				rows := table.Rows
+				noneCol := customColumn(table.Header, "输入不含视频")
+				videoCol := customColumn(table.Header, "输入包含视频")
+				if noneCol < 0 && videoCol < 0 {
+					noneCol = customColumn(rows[0], "输入不含视频")
+					videoCol = customColumn(rows[0], "输入包含视频")
+					rows = rows[1:]
+				}
+				if noneCol < 0 || videoCol < 0 || noneCol == videoCol {
 					continue
 				}
+				var currentModel string
+				incomplete := make(map[string]bool)
+				videoTiers := make(map[string][]customVendorTier)
+				for _, row := range rows {
+					if name := customArkModelName(customCell(row, 0)); name != "" {
+						currentModel = name
+					}
+					if currentModel == "" {
+						continue
+					}
+					resolutions := customArkResolution.FindAllString(customCell(row, resCol), -1)
+					none := customArkAmounts(customCell(row, noneCol))
+					video := customArkAmounts(customCell(row, videoCol))
+					if len(none) != 1 || len(video) != 1 || len(resolutions) == 0 {
+						incomplete[currentModel] = true
+						continue
+					}
+					videoTiers[currentModel] = append(videoTiers[currentModel], customArkVideoTiers(resolutions, "none", none[0])...)
+					videoTiers[currentModel] = append(videoTiers[currentModel], customArkVideoTiers(resolutions, "video", video[0])...)
+				}
+				for name, tiers := range videoTiers {
+					if incomplete[name] {
+						continue
+					}
+					if price, ok := customArkUsagePrice(provider, tiers, rate, "tokens"); ok {
+						found[name] = price
+					}
+				}
+				continue
 			}
 			for _, row := range table.Rows {
 				online := customCell(row, customColumn(table.Header, "在线推理"))
