@@ -1,5 +1,8 @@
 {
   "translation": {
+    "360": "360",
+    "1000": "1000",
+    "10000": "10000",
     "A channel belongs to one supplier. Unbinding keeps the pulled models but drops their channel link.": "A channel belongs to one supplier. Unbinding keeps the pulled models but drops their channel link.",
     "A supplier with this name already exists. Open it instead of creating a duplicate:": "A supplier with this name already exists. Open it instead of creating a duplicate:",
     "Add models under Models and discounts first, then pick the ones this contract covers.": "Add models under Models and discounts first, then pick the ones this contract covers.",
@@ -4882,9 +4885,6 @@
     "When enabled, keep the affinity entry even if the affinity channel is disabled or no longer usable for the current group/model. Leave it off to delete the entry and select another channel.": "When enabled, keep the affinity entry even if the affinity channel is disabled or no longer usable for the current group/model. Leave it off to delete the entry and select another channel.",
     "When enabled, MjProxy callbacks are accepted (reveals server IP).": "When enabled, MjProxy callbacks are accepted (reveals server IP).",
     "Worker instances do not run master-only background tasks.": "Worker instances do not run master-only background tasks.",
-    "360": "360",
-    "1000": "1000",
-    "10000": "10000",
     "_copy": "_copy",
     "，": ", ",
     ", and": ", and",
@@ -9873,7 +9873,15 @@
     "Ratio must be within (0, 2].": "Ratio must be within (0, 2].",
     "Available quantity": "Available quantity",
     "Official key": "Official key",
-    "{{count}} model rows": "{{count}} model rows"
+    "{{count}} model rows": "{{count}} model rows",
+    "Email, Username, or User ID": "Email, Username, or User ID",
+    "Invitation created and join link copied to your clipboard.": "Invitation created and join link copied to your clipboard.",
+    "Invite a customer by email, username, or user ID to join this reseller organization.": "Invite a customer by email, username, or user ID to join this reseller organization.",
+    "Invite a member by email, username, or user ID. A new email opens an account with a 7-day activation link; an existing user receives a join invitation to accept after signing in.": "Invite a member by email, username, or user ID. A new email opens an account with a 7-day activation link; an existing user receives a join invitation to accept after signing in.",
+    "Invited user": "Invited user",
+    "Invitee": "Invitee",
+    "You are signed in as {{current}}, but this invitation is for {{invited}}. Sign in with the invited account to accept.": "You are signed in as {{current}}, but this invitation is for {{invited}}. Sign in with the invited account to accept.",
+    "e.g. alice@example.com, alice, or 1024": "e.g. alice@example.com, alice, or 1024"
   },
   "Only an account or organization with zero balance and no prior platform payments can join a prepaid distributor": "Only an account or organization with zero balance and no prior platform payments can join a prepaid distributor",
   "Let new or zero-balance accounts with no prior platform payments join as your prepaid customers, by email invitation or with your join link.": "Let new or zero-balance accounts with no prior platform payments join as your prepaid customers, by email invitation or with your join link.",

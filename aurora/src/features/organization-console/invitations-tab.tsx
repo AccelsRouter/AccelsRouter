@@ -165,7 +165,7 @@ export function InvitationsTab({ orgType }: { orgType: OrgType }) {
             <thead className='bg-muted/40 text-muted-foreground text-xs'>
               <tr>
                 <Th>{t('Role')}</Th>
-                <Th>{t('Invited Email')}</Th>
+                <Th>{t('Invitee')}</Th>
                 <Th className='text-right'>{t('Monthly Budget')}</Th>
                 <Th>{t('Status')}</Th>
                 <Th>{t('Expires')}</Th>
@@ -177,7 +177,16 @@ export function InvitationsTab({ orgType }: { orgType: OrgType }) {
                 <tr key={inv.id} className='hover:bg-muted/30'>
                   <Td className='text-muted-foreground'>{inv.role || '-'}</Td>
                   <Td className='text-muted-foreground'>
-                    {inv.invited_email || t('Anyone with the link')}
+                    {inv.invited_user_id ? (
+                      <span>
+                        {inv.invited_username
+                          ? `${inv.invited_username} (#${inv.invited_user_id})`
+                          : `#${inv.invited_user_id}`}
+                        {inv.invited_email ? ` · ${inv.invited_email}` : ''}
+                      </span>
+                    ) : (
+                      inv.invited_email || t('Anyone with the link')
+                    )}
                   </Td>
                   <Td className='text-right tabular-nums'>
                     {inv.monthly_budget > 0
@@ -270,17 +279,20 @@ function NewInvitationDialog(props: {
   const relation = isReseller ? 'customer' : 'member'
   const [role, setRole] = useState('member')
   const [budget, setBudget] = useState('')
-  const [email, setEmail] = useState('')
+  const [invitee, setInvitee] = useState('')
   const [wasOpen, setWasOpen] = useState(false)
 
-  const emailValid = /.+@.+\..+/.test(email.trim())
+  const trimmedInvitee = invitee.trim()
+  const isEmailInput = trimmedInvitee.includes('@')
+  const emailInvalid = isEmailInput && !/.+@.+\..+/.test(trimmedInvitee)
+  const inviteeValid = trimmedInvitee.length > 0 && !emailInvalid
 
   // Reset the form each time the dialog opens.
   if (props.open && !wasOpen) {
     setWasOpen(true)
     setRole('member')
     setBudget('')
-    setEmail('')
+    setInvitee('')
   } else if (!props.open && wasOpen) {
     setWasOpen(false)
   }
@@ -291,11 +303,13 @@ function NewInvitationDialog(props: {
         relation,
         role,
         monthly_budget: quotaFromUSD(Number(budget) || 0),
-        invited_email: email.trim(),
+        invitee: trimmedInvitee,
       }),
     onSuccess: (res) => {
-      if (res.provisioned && !res.emailed && res.code) {
-        void navigator.clipboard?.writeText(activateLink(res.code))
+      if (!res.emailed && res.code) {
+        void navigator.clipboard?.writeText(
+          res.provisioned ? activateLink(res.code) : joinLink(res.code)
+        )
       }
       toast.success(
         res.provisioned
@@ -308,7 +322,9 @@ function NewInvitationDialog(props: {
               )
           : res.emailed
             ? t('Invitation email sent')
-            : t('Invitation created')
+            : res.code
+              ? t('Invitation created and join link copied to your clipboard.')
+              : t('Invitation created')
       )
       props.onSaved()
       props.onClose()
@@ -323,9 +339,11 @@ function NewInvitationDialog(props: {
           <DialogTitle>{t('New Invitation')}</DialogTitle>
           <DialogDescription>
             {isReseller
-              ? t('Invite a customer to join this reseller organization.')
+              ? t(
+                  'Invite a customer by email, username, or user ID to join this reseller organization.'
+                )
               : t(
-                  'Invite a member by email. A new email gets an account opened right away plus an activation link to set a password (valid 7 days); a registered email gets a join invitation to accept after signing in.'
+                  'Invite a member by email, username, or user ID. A new email opens an account with a 7-day activation link; an existing user receives a join invitation to accept after signing in.'
                 )}
           </DialogDescription>
         </DialogHeader>
@@ -351,13 +369,14 @@ function NewInvitationDialog(props: {
               onChange={(e) => setBudget(e.target.value)}
             />
           </Field>
-          <Field label={`${t('Invited Email')} *`}>
+          <Field label={`${t('Email, Username, or User ID')} *`}>
             <Input
-              type='email'
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
+              type='text'
+              value={invitee}
+              placeholder={t('e.g. alice@example.com, alice, or 1024')}
+              onChange={(e) => setInvitee(e.target.value)}
             />
-            {email.trim().length > 0 && !emailValid && (
+            {emailInvalid && (
               <p className='text-destructive text-xs'>
                 {t('Please enter a valid email address')}
               </p>
@@ -374,7 +393,7 @@ function NewInvitationDialog(props: {
           </Button>
           <Button
             onClick={() => mutation.mutate()}
-            disabled={!emailValid || mutation.isPending}
+            disabled={!inviteeValid || mutation.isPending}
             className='gap-1.5'
           >
             {mutation.isPending && <Loader2 className='h-4 w-4 animate-spin' />}

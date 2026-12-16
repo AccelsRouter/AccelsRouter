@@ -1,5 +1,8 @@
 {
   "translation": {
+    "360": "360",
+    "1000": "1000",
+    "10000": "10000",
     "Messages": "Сообщения",
     "An administrator added {{quota}} to your balance": "Администратор добавил {{quota}} на ваш баланс",
     "An administrator deducted {{quota}} from your balance": "Администратор списал {{quota}} с вашего баланса",
@@ -910,9 +913,6 @@
     "Use Vertex AI v1beta1 endpoint": "Использовать эндпоинт Vertex AI v1beta1",
     "Vendor path": "Путь поставщика",
     "Vertex AI API version must be v1 or v1beta1": "Версия API Vertex AI должна быть v1 или v1beta1",
-    "360": "360",
-    "1000": "1000",
-    "10000": "10000",
     "_copy": "_копировать",
     "，": ", ",
     ", and": ", и",
@@ -8338,7 +8338,15 @@
     "Per-model spend, concurrency & rate limits": "Лимиты расходов, параллелизма и скорости по моделям",
     "Markup +{{pct}}%": "Наценка +{{pct}}%",
     "Full upstream sync started": "Полная синхронизация запущена",
-    "Ratio must be within (0, 2].": "Коэффициент должен быть в пределах (0, 2]."
+    "Ratio must be within (0, 2].": "Коэффициент должен быть в пределах (0, 2].",
+    "Email, Username, or User ID": "Эл. почта, имя пользователя или ID пользователя",
+    "Invitation created and join link copied to your clipboard.": "Приглашение создано, ссылка для присоединения скопирована в буфер обмена.",
+    "Invite a customer by email, username, or user ID to join this reseller organization.": "Пригласите клиента по эл. почте, имени пользователя или ID пользователя в эту организацию реселлера.",
+    "Invite a member by email, username, or user ID. A new email opens an account with a 7-day activation link; an existing user receives a join invitation to accept after signing in.": "Пригласите участника по эл. почте, имени пользователя или ID пользователя. Для нового адреса сразу создаётся аккаунт со ссылкой активации на 7 дней; существующий пользователь получает приглашение для подтверждения после входа.",
+    "Invited user": "Приглашённый пользователь",
+    "Invitee": "Приглашённый",
+    "You are signed in as {{current}}, but this invitation is for {{invited}}. Sign in with the invited account to accept.": "Вы вошли как {{current}}, но это приглашение предназначено для {{invited}}. Войдите в приглашённый аккаунт, чтобы принять его.",
+    "e.g. alice@example.com, alice, or 1024": "напр. alice@example.com, alice или 1024"
   },
   "Only an account or organization with zero balance and no prior platform payments can join a prepaid distributor": "К предоплатному дистрибьютору может присоединиться только аккаунт или организация с нулевым балансом и без прошлых платежей платформе",
   "Let new or zero-balance accounts with no prior platform payments join as your prepaid customers, by email invitation or with your join link.": "Приглашайте новые аккаунты или аккаунты с нулевым балансом без прошлых платежей стать вашими предоплатными клиентами по e-mail или ссылке для вступления.",

@@ -274,10 +274,12 @@ export async function listCustomerLogs(
 export type CustomerInviteResult = {
   code: string
   invited_email: string
+  invited_user_id?: number
+  invited_username?: string
   expires_at: number
   emailed: boolean
   // true = the account was opened on the spot and `code` is an activation
-  // link; false = a registered email got a consent (join) invitation.
+  // link; false = a registered account got a consent (join) invitation.
   provisioned: boolean
 }
 
@@ -750,6 +752,9 @@ export async function createInvitation(payload: {
   role?: string
   monthly_budget?: number
   invited_email?: string
+  invited_username?: string
+  invited_user_id?: number
+  invitee?: string
 }): Promise<CustomerInviteResult> {
   const res = await api.post<ApiResp<CustomerInviteResult>>(
     '/api/organization/invitations',

@@ -11,6 +11,7 @@ package model
 import (
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
 
@@ -67,18 +68,20 @@ type OrgApplication struct {
 // OrgInvitation is a consent token: a target user must accept it before being
 // attached to the org, so no one is billed to an org without opting in.
 type OrgInvitation struct {
-	Id             int    `json:"id" gorm:"primarykey"`
-	OrgId          int    `json:"org_id" gorm:"index;not null"`
-	Code           string `json:"code" gorm:"type:varchar(64);uniqueIndex"`
-	Relation       string `json:"relation" gorm:"type:varchar(16)"`
-	Role           string `json:"role" gorm:"type:varchar(16)"`
-	MonthlyBudget  int    `json:"monthly_budget"`
-	InvitedEmail   string `json:"invited_email" gorm:"type:varchar(128)"`
-	Status         string `json:"status" gorm:"type:varchar(16);index"`
-	CreatedBy      int    `json:"created_by"`
-	AcceptedUserId int    `json:"accepted_user_id"`
-	ExpiresAt      int64  `json:"expires_at"`
-	CreatedTime    int64  `json:"created_time"`
+	Id              int    `json:"id" gorm:"primarykey"`
+	OrgId           int    `json:"org_id" gorm:"index;not null"`
+	Code            string `json:"code" gorm:"type:varchar(64);uniqueIndex"`
+	Relation        string `json:"relation" gorm:"type:varchar(16)"`
+	Role            string `json:"role" gorm:"type:varchar(16)"`
+	MonthlyBudget   int    `json:"monthly_budget"`
+	InvitedEmail    string `json:"invited_email" gorm:"type:varchar(128)"`
+	InvitedUserId   int    `json:"invited_user_id,omitempty" gorm:"index"`
+	InvitedUsername string `json:"invited_username,omitempty" gorm:"type:varchar(64)"`
+	Status          string `json:"status" gorm:"type:varchar(16);index"`
+	CreatedBy       int    `json:"created_by"`
+	AcceptedUserId  int    `json:"accepted_user_id"`
+	ExpiresAt       int64  `json:"expires_at"`
+	CreatedTime     int64  `json:"created_time"`
 }
 
 // ---------------------------------------------------------------------------
@@ -395,11 +398,11 @@ func CreateOrgInvitation(inv *OrgInvitation) error {
 	if inv.MonthlyBudget < 0 {
 		return errors.New("budget cannot be negative")
 	}
-	// The invited email is required and scopes the invite to one person: only a
-	// user whose account email matches may accept it (enforced in Accept). An
-	// unenforced, optional email would be meaningless.
+	// An invitation must be scoped to a target: either an existing user ID
+	// (invited by username or ID) or an email address.
 	inv.InvitedEmail = NormalizeEmail(strings.TrimSpace(inv.InvitedEmail))
-	if inv.InvitedEmail == "" || !strings.Contains(inv.InvitedEmail, "@") {
+	inv.InvitedUsername = strings.TrimSpace(inv.InvitedUsername)
+	if inv.InvitedUserId <= 0 && (inv.InvitedEmail == "" || !strings.Contains(inv.InvitedEmail, "@")) {
 		return errors.New("受邀邮箱必填")
 	}
 	inv.Code = common.GetUUID()
@@ -407,6 +410,46 @@ func CreateOrgInvitation(inv *OrgInvitation) error {
 	inv.ExpiresAt = time.Now().Add(orgInvitationTTL).Unix()
 	inv.CreatedTime = common.GetTimestamp()
 	return DB.Create(inv).Error
+}
+
+// FindInviteeUser resolves an existing user for org invitation by explicit user ID,
+// explicit username, or a free-form identifier (positive numeric ID with optional
+// leading '#', falling back to exact username match).
+func FindInviteeUser(userId int, username, raw string) (*User, error) {
+	queryById := func(id int) (*User, error) {
+		var u User
+		err := DB.Select("id", "username", "email", "status").Where("id = ?", id).First(&u).Error
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, nil
+		}
+		return &u, err
+	}
+	queryByUsername := func(name string) (*User, error) {
+		var u User
+		err := DB.Select("id", "username", "email", "status").Where("username = ?", name).First(&u).Error
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, nil
+		}
+		return &u, err
+	}
+	if userId > 0 {
+		return queryById(userId)
+	}
+	if name := strings.TrimSpace(username); name != "" {
+		return queryByUsername(name)
+	}
+	target := strings.TrimSpace(raw)
+	if target == "" {
+		return nil, nil
+	}
+	idCandidate, hasHash := strings.CutPrefix(target, "#")
+	if parsedId, err := strconv.Atoi(idCandidate); err == nil && parsedId > 0 && strconv.Itoa(parsedId) == idCandidate {
+		u, err := queryById(parsedId)
+		if err != nil || u != nil || hasHash {
+			return u, err
+		}
+	}
+	return queryByUsername(target)
 }
 
 func ListOrgInvitations(orgId int) ([]*OrgInvitation, error) {
@@ -462,9 +505,18 @@ func AcceptOrgInvitation(code string, userId int) (*OrgInvitation, error) {
 		if managed > 0 {
 			return errors.New("你已归属某个组织，请先解绑")
 		}
-		// Enforce the invite's email scope: only the invited address may accept.
-		// (Legacy invitations with an empty email are unscoped for compatibility.)
-		if inv.InvitedEmail != "" {
+		// Enforce the invite's scope on the server:
+		// - User-scoped invites (by username or user ID) may only be accepted by that user ID.
+		// - Email-scoped invites may only be accepted by a user with that email address.
+		// (Legacy invitations with neither user ID nor email are unscoped for compatibility.)
+		if inv.InvitedUserId > 0 {
+			if userId != inv.InvitedUserId {
+				if inv.InvitedUsername != "" {
+					return fmt.Errorf("该邀请指定用户为 %s (#%d)，请使用该账号登录后再接受", inv.InvitedUsername, inv.InvitedUserId)
+				}
+				return fmt.Errorf("该邀请指定用户 ID 为 #%d，请使用该账号登录后再接受", inv.InvitedUserId)
+			}
+		} else if inv.InvitedEmail != "" {
 			var u User
 			if err := tx.Select("email").Where("id = ?", userId).First(&u).Error; err != nil {
 				return errors.New("用户不存在")
