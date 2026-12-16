@@ -48,7 +48,7 @@ func sendOrgInvitationEmail(invitedEmail, orgName, code string) bool {
 			"<p>如果链接无法点击，请复制到浏览器打开：<br/>%s</p>",
 		orgName, link, invitedEmail, link)
 	if err := common.SendEmail(subject, invitedEmail, content); err != nil {
-		common.SysLog("org invitation email failed: " + err.Error())
+		common.SysLog("org invitation email failed")
 		return false
 	}
 	return true
@@ -319,51 +319,36 @@ func CreateMyOrgInvitation(c *gin.Context) {
 			common.ApiError(c, err)
 			return
 		}
-		if targetUser == nil {
-			common.ApiErrorMsg(c, "未找到对应的用户，请检查用户名或用户 ID")
-			return
-		}
-		if targetUser.Status != common.UserStatusEnabled {
-			common.ApiErrorMsg(c, "该用户已被禁用")
+		if targetUser == nil || targetUser.Status != common.UserStatusEnabled {
+			common.ApiError(c, model.ErrInviteeUnavailable)
 			return
 		}
 		if existing, err := model.GetOrgAccountByUser(targetUser.Id); err != nil {
 			common.ApiError(c, err)
 			return
 		} else if existing != nil {
-			if existing.OrgId == org.Id {
-				common.ApiErrorMsg(c, "该用户已是本组织成员")
-			} else {
-				common.ApiErrorMsg(c, "该用户已归属其他组织")
-			}
+			common.ApiError(c, model.ErrInviteeUnavailable)
 			return
 		}
 		inv := &model.OrgInvitation{
-			OrgId:           org.Id,
-			Relation:        req.Relation,
-			Role:            req.Role,
-			MonthlyBudget:   req.MonthlyBudget,
-			InvitedUserId:   targetUser.Id,
-			InvitedUsername: targetUser.Username,
-			InvitedEmail:    model.NormalizeEmail(strings.TrimSpace(targetUser.Email)),
-			CreatedBy:       c.GetInt("id"),
+			OrgId:         org.Id,
+			Relation:      req.Relation,
+			Role:          req.Role,
+			MonthlyBudget: req.MonthlyBudget,
+			InvitedUserId: targetUser.Id,
+			CreatedBy:     c.GetInt("id"),
 		}
 		if err := model.CreateOrgInvitation(inv); err != nil {
 			common.ApiErrorMsg(c, err.Error())
 			return
 		}
-		emailed := false
-		if inv.InvitedEmail != "" {
-			emailed = sendOrgInvitationEmail(inv.InvitedEmail, orgNameForInvitee(org), inv.Code)
-		}
+		emailed := sendOrgInvitationEmail(model.NormalizeEmail(strings.TrimSpace(targetUser.Email)), orgNameForInvitee(org), inv.Code)
 		common.ApiSuccess(c, gin.H{
-			"code":             inv.Code,
-			"invited_email":    inv.InvitedEmail,
-			"invited_user_id":  inv.InvitedUserId,
-			"invited_username": inv.InvitedUsername,
-			"expires_at":       inv.ExpiresAt,
-			"emailed":          emailed,
-			"provisioned":      false,
+			"code":            inv.Code,
+			"invited_user_id": inv.InvitedUserId,
+			"expires_at":      inv.ExpiresAt,
+			"emailed":         emailed,
+			"provisioned":     false,
 		})
 		return
 	}
@@ -483,9 +468,13 @@ func PreviewOrgInvitation(c *gin.Context) {
 		common.ApiError(c, err)
 		return
 	}
-	if inv == nil || inv.Status != model.OrgInvitationPending {
-		common.ApiErrorMsg(c, "邀请无效或已失效")
+	if inv == nil || inv.Status != model.OrgInvitationPending || (inv.ExpiresAt > 0 && inv.ExpiresAt <= time.Now().Unix()) ||
+		!inv.MatchesInvitee(model.DB, c.GetInt("id")) {
+		common.ApiError(c, common.NewMessage("This invitation is invalid or has expired."))
 		return
+	}
+	if inv.InvitedUserId > 0 {
+		inv.InvitedEmail = ""
 	}
 	org, _ := model.GetOrganizationById(inv.OrgId)
 	orgName := ""
@@ -495,15 +484,14 @@ func PreviewOrgInvitation(c *gin.Context) {
 		orgType = org.Type
 	}
 	common.ApiSuccess(c, gin.H{
-		"org_name":         orgName,
-		"org_type":         orgType,
-		"reseller_name":    model.ResellerLabelOfCustomer(inv.OrgId),
-		"relation":         inv.Relation,
-		"role":             inv.Role,
-		"expires_at":       inv.ExpiresAt,
-		"invited_email":    inv.InvitedEmail,
-		"invited_user_id":  inv.InvitedUserId,
-		"invited_username": inv.InvitedUsername,
+		"org_name":        orgName,
+		"org_type":        orgType,
+		"reseller_name":   model.ResellerLabelOfCustomer(inv.OrgId),
+		"relation":        inv.Relation,
+		"role":            inv.Role,
+		"expires_at":      inv.ExpiresAt,
+		"invited_email":   inv.InvitedEmail,
+		"invited_user_id": inv.InvitedUserId,
 	})
 }
 

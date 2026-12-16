@@ -73,7 +73,7 @@ func sendResellerBindEmail(invitedEmail, resellerName, code string) bool {
 			"<p>如果链接无法点击，请复制到浏览器打开：<br/>%s</p>",
 		html.EscapeString(resellerName), html.EscapeString(invitedEmail), link, link)
 	if err := common.SendEmail(subject, invitedEmail, content); err != nil {
-		common.SysLog("reseller bind invitation email failed: " + err.Error())
+		common.SysLog("reseller bind invitation email failed")
 		return false
 	}
 	return true
@@ -165,14 +165,18 @@ func InviteExistingCustomer(c *gin.Context) {
 	rawTarget := cmp.Or(strings.TrimSpace(req.Invitee), strings.TrimSpace(req.Email))
 	inviteByUser := req.UserId > 0 || strings.TrimSpace(req.Username) != "" || (rawTarget != "" && !strings.Contains(rawTarget, "@"))
 	var (
-		bind *model.ResellerBindRequest
-		err  error
+		deliveryEmail string
+		bind          *model.ResellerBindRequest
+		err           error
 	)
 	if inviteByUser {
 		targetUser, findErr := model.FindInviteeUser(req.UserId, req.Username, rawTarget)
 		if findErr != nil {
 			common.ApiError(c, findErr)
 			return
+		}
+		if targetUser != nil {
+			deliveryEmail = model.NormalizeEmail(strings.TrimSpace(targetUser.Email))
 		}
 		bind, err = model.CreateResellerBindInviteByUser(reseller.Id, c.GetInt("id"), targetUser, storedDiscounts, storedModels)
 	} else {
@@ -183,10 +187,16 @@ func InviteExistingCustomer(c *gin.Context) {
 		return
 	}
 	emailed := false
-	if bind.InvitedEmail != "" {
-		emailed = sendResellerBindEmail(bind.InvitedEmail, model.ResellerLabelOfOrg(reseller), bind.Code)
+	if !inviteByUser {
+		deliveryEmail = bind.InvitedEmail
 	}
-	auditTarget := cmp.Or(bind.InvitedEmail, fmt.Sprintf("user:%d", bind.CustomerUserId))
+	if deliveryEmail != "" {
+		emailed = sendResellerBindEmail(deliveryEmail, model.ResellerLabelOfOrg(reseller), bind.Code)
+	}
+	auditTarget := ""
+	if bind.CustomerUserId > 0 {
+		auditTarget = fmt.Sprintf("user:%d", bind.CustomerUserId)
+	}
 	model.RecordOrgAudit(reseller.Id, c.GetInt("id"), "bind.invite", fmt.Sprintf("bind:%d", bind.Id), auditTarget)
 	if bind.CustomerUserId > 0 {
 		model.NotifyUsers([]int{bind.CustomerUserId}, resellerBindNotice("{{reseller}} invites you to become its customer", bind))
@@ -253,6 +263,10 @@ func CloseMyResellerBindRequest(c *gin.Context) {
 // bindRequestForCustomer is the view of a request its customer side gets: the
 // offer, who makes it, and the code that opens its confirmation page.
 func bindRequestForCustomer(req *model.ResellerBindRequest) gin.H {
+	email := req.InvitedEmail
+	if req.Direction == model.BindDirectionInvite && req.CustomerUserId > 0 {
+		email = ""
+	}
 	reseller, _ := model.GetOrganizationById(req.ResellerOrgId)
 	name, logo := "", ""
 	if reseller != nil {
@@ -267,7 +281,7 @@ func bindRequestForCustomer(req *model.ResellerBindRequest) gin.H {
 		"reseller_logo": logo,
 		"discounts":     req.Discounts,
 		"models":        req.Models,
-		"invited_email": req.InvitedEmail,
+		"invited_email": email,
 		"org_name":      req.OrgName,
 		"needs_review":  req.NeedsReview,
 		"expires_at":    req.ExpiresAt,
@@ -401,7 +415,7 @@ func AcceptResellerBindOffer(c *gin.Context) {
 		common.ApiError(c, err)
 		return
 	}
-	if offer == nil {
+	if offer == nil || !bindRequestConcerns(offer, c.GetInt("id")) {
 		common.ApiError(c, model.ErrBindRequestGone)
 		return
 	}
@@ -428,7 +442,10 @@ func AcceptResellerBindOffer(c *gin.Context) {
 // sentence may name the reseller as {{reseller}} and the customer side as
 // {{user}}.
 func resellerBindNotice(sentence string, bind *model.ResellerBindRequest) *common.Message {
-	params := map[string]any{"user": cmp.Or(model.UserDisplayLabelsByIds([]int{bind.CustomerUserId})[bind.CustomerUserId], bind.InvitedEmail)}
+	params := map[string]any{}
+	if strings.Contains(sentence, "{{user}}") {
+		params["user"] = fmt.Sprintf("#%d", bind.CustomerUserId)
+	}
 	if reseller, err := model.GetOrganizationById(bind.ResellerOrgId); err == nil && reseller != nil {
 		params["reseller"] = model.ResellerLabelOfOrg(reseller)
 	}

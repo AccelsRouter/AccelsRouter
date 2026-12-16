@@ -388,6 +388,26 @@ func OrgTypeAutoApproves(typ string) bool {
 // Invitations (consent-gated attach)
 // ---------------------------------------------------------------------------
 
+// Use the same response for unknown, disabled and already managed accounts.
+var ErrInviteeUnavailable = common.NewMessage("User not found; check the username or user ID")
+
+// MatchesInvitee checks the authenticated account for both preview and acceptance.
+// Legacy links with neither target were deliberately open to any signed-in user.
+func (inv *OrgInvitation) MatchesInvitee(db *gorm.DB, userID int) bool {
+	if userID <= 0 {
+		return false
+	}
+	if inv.InvitedUserId > 0 {
+		return inv.InvitedUserId == userID
+	}
+	if inv.InvitedEmail == "" {
+		return true
+	}
+	var user User
+	return db.Select("email").Where("id = ?", userID).First(&user).Error == nil &&
+		strings.EqualFold(NormalizeEmail(user.Email), inv.InvitedEmail)
+}
+
 func CreateOrgInvitation(inv *OrgInvitation) error {
 	if inv.Relation != OrgRelationMember && inv.Relation != OrgRelationCustomer {
 		return errors.New("invalid relation")
@@ -401,7 +421,9 @@ func CreateOrgInvitation(inv *OrgInvitation) error {
 	// An invitation must be scoped to a target: either an existing user ID
 	// (invited by username or ID) or an email address.
 	inv.InvitedEmail = NormalizeEmail(strings.TrimSpace(inv.InvitedEmail))
-	inv.InvitedUsername = strings.TrimSpace(inv.InvitedUsername)
+	if inv.InvitedUserId > 0 {
+		inv.InvitedEmail, inv.InvitedUsername = "", ""
+	}
 	if inv.InvitedUserId <= 0 && (inv.InvitedEmail == "" || !strings.Contains(inv.InvitedEmail, "@")) {
 		return errors.New("受邀邮箱必填")
 	}
@@ -455,6 +477,12 @@ func FindInviteeUser(userId int, username, raw string) (*User, error) {
 func ListOrgInvitations(orgId int) ([]*OrgInvitation, error) {
 	var rows []*OrgInvitation
 	err := DB.Where("org_id = ?", orgId).Order("id DESC").Find(&rows).Error
+	// Older user-targeted rows also stored a copy of the account details.
+	for _, row := range rows {
+		if row.InvitedUserId > 0 {
+			row.InvitedEmail, row.InvitedUsername = "", ""
+		}
+	}
 	return rows, err
 }
 
@@ -495,7 +523,7 @@ func AcceptOrgInvitation(code string, userId int) (*OrgInvitation, error) {
 		if inv.Status != OrgInvitationPending {
 			return errors.New("邀请已失效")
 		}
-		if inv.ExpiresAt > 0 && time.Now().Unix() > inv.ExpiresAt {
+		if inv.ExpiresAt > 0 && time.Now().Unix() >= inv.ExpiresAt {
 			return errors.New("邀请已过期")
 		}
 		var managed int64
@@ -505,28 +533,8 @@ func AcceptOrgInvitation(code string, userId int) (*OrgInvitation, error) {
 		if managed > 0 {
 			return errors.New("你已归属某个组织，请先解绑")
 		}
-		// Enforce the invite's scope on the server:
-		// - User-scoped invites (by username or user ID) may only be accepted by that user ID.
-		// - Email-scoped invites may only be accepted by a user with that email address.
-		// (Legacy invitations with neither user ID nor email are unscoped for compatibility.)
-		if inv.InvitedUserId > 0 {
-			if userId != inv.InvitedUserId {
-				if inv.InvitedUsername != "" {
-					return fmt.Errorf("该邀请指定用户为 %s (#%d)，请使用该账号登录后再接受", inv.InvitedUsername, inv.InvitedUserId)
-				}
-				return fmt.Errorf("该邀请指定用户 ID 为 #%d，请使用该账号登录后再接受", inv.InvitedUserId)
-			}
-		} else if inv.InvitedEmail != "" {
-			var u User
-			if err := tx.Select("email").Where("id = ?", userId).First(&u).Error; err != nil {
-				return errors.New("用户不存在")
-			}
-			if !strings.EqualFold(NormalizeEmail(u.Email), inv.InvitedEmail) {
-				// Name the required address so the invitee can act: this fails
-				// whenever they are signed in with a different account than the
-				// one the invitation was addressed to.
-				return fmt.Errorf("该邀请指定邮箱为 %s，请用该邮箱对应的账号登录后再接受", inv.InvitedEmail)
-			}
+		if !inv.MatchesInvitee(tx, userId) {
+			return errors.New("邀请无效或已失效")
 		}
 		acc := &OrgAccount{
 			OrgId: inv.OrgId, UserId: userId, Relation: inv.Relation, Role: inv.Role,

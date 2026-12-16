@@ -14,6 +14,7 @@ package model
 
 import (
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"time"
@@ -510,11 +511,8 @@ func CreateResellerBindInvite(resellerOrgId, operatorId int, email, discounts, m
 // directly at an existing user (resolved by username or user ID). Works even
 // when the user has no email address bound.
 func CreateResellerBindInviteByUser(resellerOrgId, operatorId int, target *User, discounts, models string) (*ResellerBindRequest, error) {
-	if target == nil || target.Id <= 0 {
-		return nil, common.NewMessage("User not found; check the username or user ID")
-	}
-	if target.Status != common.UserStatusEnabled {
-		return nil, common.NewMessage("This user account is disabled")
+	if target == nil || target.Id <= 0 || target.Status != common.UserStatusEnabled {
+		return nil, ErrInviteeUnavailable
 	}
 	email := NormalizeEmail(strings.TrimSpace(target.Email))
 	var req *ResellerBindRequest
@@ -538,8 +536,8 @@ func CreateResellerBindInviteByUser(resellerOrgId, operatorId int, target *User,
 		now := time.Now()
 		req = &ResellerBindRequest{
 			ResellerOrgId: resellerOrgId, Direction: BindDirectionInvite,
-			CustomerUserId: target.Id, InvitedEmail: email,
-			Code: common.GetUUID(), RetailDiscounts: discounts, AllowedModels: models,
+			CustomerUserId: target.Id,
+			Code:           common.GetUUID(), RetailDiscounts: discounts, AllowedModels: models,
 			Status: BindStatusPendingCustomer, CreatedBy: operatorId, ResellerOperatorId: operatorId,
 			ExpiresAt: now.Add(resellerBindTTL).Unix(), CreatedTime: now.Unix(),
 		}
@@ -765,7 +763,7 @@ func AcceptResellerBinding(code string, userId int, orgName string, transferBala
 					return err
 				}
 				if NormalizeEmail(user.Email) != req.InvitedEmail {
-					return common.NewMessage("This invitation is for {{email}}; sign in with that account to answer it", map[string]any{"email": req.InvitedEmail})
+					return common.NewMessage("This invitation is for another account; sign in with the invited account to answer it")
 				}
 			}
 		} else if req.CustomerUserId != userId {
@@ -1022,6 +1020,15 @@ func ListResellerBindRequests(resellerOrgId int) ([]*ResellerBindRequest, error)
 		return nil, err
 	}
 	describeBindRequests(rows)
+	// A reseller may see the invited account ID, never its directory email.
+	for _, row := range rows {
+		if row.Direction == BindDirectionInvite && row.CustomerUserId > 0 {
+			row.InvitedEmail, row.CustomerEmail = "", ""
+			if row.CustomerName == "" {
+				row.CustomerName = fmt.Sprintf("#%d", row.CustomerUserId)
+			}
+		}
+	}
 	return rows, nil
 }
 
