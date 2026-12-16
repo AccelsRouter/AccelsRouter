@@ -2189,13 +2189,22 @@ const VIDEO_PROTOCOL = {
       const req = read.req;
       const seconds = req.seconds === undefined ? req.duration : req.seconds;
       if (seconds !== undefined) req.duration = Number(seconds);
-      if (read.uploaded) req.images = [{ __fileRef: "request_file:input_reference", encoding: "base64", maxBytes: 20971520 }];
-      else if (trimmed(req.input_reference || req.image) && (!Array.isArray(req.images) || req.images.length === 0)) req.images = [trimmed(req.input_reference || req.image)];
-      else if (!Array.isArray(req.images)) req.images = [];
+      // Fork: preserve image order for first/last frames and multi-image Omni input.
+      if (req.images != null && !Array.isArray(req.images)) throw new Error("images must be an array");
+      const firstFrames = [req.input_reference, req.image, req.first_frame].filter(Boolean);
+      if (firstFrames.length > 1) throw new Error("provide the first frame only once");
+      const images = firstFrames.concat(req.images || [], req.last_frame).filter(Boolean);
+      if (read.uploaded) {
+        if (req.input_reference || req.image || req.first_frame) throw new Error("input_reference must be provided once");
+        images.unshift({ __fileRef: "request_file:input_reference", encoding: "base64", maxBytes: 20971520 });
+      }
+      if (req.last_frame && images.length !== 2) throw new Error("last_frame requires one first frame");
+      req.images = images;
       return { request: req, action: read.uploaded || req.images.length ? "image_to_video" : "text_to_video" };
     },
     request: function (ctx, decoded) {
       const req = decoded.request;
+      if (req.reference_images || req.reference_videos || req.reference_audios) throw new Error("Omni expects ordered images on this endpoint");
       const input = [];
       for (const image of req.images || []) {
         const frame = omniImage(ctx, image);
@@ -2222,7 +2231,15 @@ const VIDEO_PROTOCOL = {
   // Bailian: the longest and the dearest are reserved and its report settles.
   happyhorse: {
     decode: function (ctx, model) {
-      return { request: addressedVideoRequest(ctx), action: model.endsWith("-t2v") ? "text_to_video" : "image_to_video" };
+      const files = (ctx.body && ctx.body.files) || [];
+      if (!files.length) return { request: addressedVideoRequest(ctx), action: model.endsWith("-t2v") ? "text_to_video" : "image_to_video" };
+      // HappyHorse I2V accepts image data URLs. PixVerse still requires an address.
+      if (!model.endsWith("-i2v")) throw new Error("file input_reference is supported only by HappyHorse image-to-video models");
+      const read = uploadableVideoRequest(ctx);
+      if (read.req.input_reference || read.req.image || (read.req.images || []).length) throw new Error("input_reference must be provided once");
+      const file = files[0];
+      read.req.images = [{ __fileRef: file.ref, encoding: "dataUrl", mimeType: trimmed(file.mimeType) || "image/png", maxBytes: 10485760 }];
+      return { request: read.req, action: "image_to_video" };
     },
     request: function (ctx, decoded) {
       const req = decoded.request;

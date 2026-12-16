@@ -24,6 +24,7 @@ import (
 	"github.com/QuantumNous/new-api/logger"
 	"github.com/QuantumNous/new-api/model"
 	pluginruntime "github.com/QuantumNous/new-api/pkg/jsplugin"
+	"github.com/QuantumNous/new-api/pluginkit"
 	taskjsplugin "github.com/QuantumNous/new-api/relay/channel/task/jsplugin"
 	relayconstant "github.com/QuantumNous/new-api/relay/constant"
 	"github.com/QuantumNous/new-api/relay/requestplugin"
@@ -923,7 +924,12 @@ func PrepareTaskPluginEndpoint() gin.HandlerFunc {
 			}
 			// Parsing belongs to durable submission; disconnecting only stops
 			// the later Responses observation.
-			decoded, callErr := candidate.Plugin.CallProtocolDecode(context.WithoutCancel(c.Request.Context()), pluginruntime.DefaultCallTimeout, candidate.Protocol, candidateContext)
+			// Fork: normalize the public video reference for string-based decoders.
+			decoderContext, callErr := pluginruntime.NormalizeVideoReference(candidateContext, candidate.Plugin.Meta.Key)
+			var decoded pluginkit.DecodedRequest
+			if callErr == nil {
+				decoded, callErr = candidate.Plugin.CallProtocolDecode(context.WithoutCancel(c.Request.Context()), pluginruntime.DefaultCallTimeout, candidate.Protocol, decoderContext)
+			}
 			result, resultOK, requestBodyText := decoded.Result, decoded.Result != nil, decoded.RequestBodyText
 			detail := ""
 			reason := ""

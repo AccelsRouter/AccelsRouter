@@ -269,6 +269,9 @@ func TestTencentWandPluginServesVegaThroughANewAPIChannel(t *testing.T) {
 	// A request the plugin cannot bill is refused before anything is sent or
 	// reserved.
 	for name, tc := range map[string]struct{ body, message string }{
+		"inline reference stays on WAND": {
+			body: `{"model":"` + lite10 + `","prompt":"cat","input_reference":"data:image/png;base64,iVBORw0KGgo="}`, message: "public image URL",
+		},
 		"duration below the shortest": {
 			body: `{"model":"` + lite10 + `","input":"a cat","duration":3}`, message: "duration must be an integer from 4 to 15",
 		},

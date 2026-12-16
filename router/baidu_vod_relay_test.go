@@ -1209,6 +1209,10 @@ func TestBaiduTaskPluginServesOpenAIVideoAsTheVendorPluginsDo(t *testing.T) {
 	previousAdaptor := service.GetTaskAdaptorFunc
 	service.GetTaskAdaptorFunc = func(platform constant.TaskPlatform) service.TaskPollingAdaptor { return relay.GetTaskAdaptor(platform) }
 	t.Cleanup(func() { service.GetTaskAdaptorFunc = previousAdaptor })
+	imageServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.WriteString(w, "\x89PNG\r\n\x1a\n")
+	}))
+	defer imageServer.Close()
 	video := harness.upstream.URL + "/files/video.mp4"
 
 	upload := &bytes.Buffer{}
@@ -1432,7 +1436,12 @@ func TestBaiduTaskPluginServesOpenAIVideoAsTheVendorPluginsDo(t *testing.T) {
 		},
 		{name: "gemini omni past the longest", body: `{"model":"gemini-omni-flash-preview","prompt":"a cat","seconds":16}`, message: "seconds must be an integer from 3 to 15"},
 		{name: "gemini omni resolution outside the tiers", body: `{"model":"gemini-omni-flash-preview","prompt":"a cat","resolution":"8k"}`, message: "resolution must be one of 360p, 720p, 1080p, 4k"},
-		{name: "gemini omni image by address", body: `{"model":"gemini-omni-flash-preview","prompt":"a cat","image":"` + image + `"}`, message: "input image must be image/jpeg or image/png"},
+		{
+			name: "gemini omni image by address", body: `{"model":"gemini-omni-flash-preview","prompt":"a cat","image":"` + imageServer.URL + `"}`,
+			path: "/v3/chat/gc/v1beta/interactions", sent: `{"model":"gemini-omni-flash-preview","input":[{"type":"image","mime_type":"image/png","data":"iVBORw0KGgo="},{"type":"text","text":"a cat"}],"background":true,"response_format":{"type":"video","delivery":"uri"}}`,
+			created: `{"taskId":"tsk-o2"}`, facts: `{"input_tokens":0,"output_tokens":0,"video_tokens":46336}`, reserved: 0.46336,
+		},
+		{name: "gemini omni invalid image", body: `{"model":"gemini-omni-flash-preview","prompt":"a cat","image":"data:text/plain;base64,SGk="}`, message: "input image must be image/jpeg or image/png"},
 		{name: "gemini omni without a prompt", body: `{"model":"gemini-omni-flash-preview","seconds":5}`, message: "prompt is required"},
 	}
 

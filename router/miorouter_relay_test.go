@@ -169,6 +169,8 @@ func TestMioRouterPluginServesChatAndAsyncTasksEndToEnd(t *testing.T) {
 		"Berry1.0":                  `u("resolution") == "480p" ? tier("480p", u("seconds") * 0.05) : u("resolution") == "720p" ? tier("720p", u("seconds") * 0.1) : tier("1080p", u("seconds") * 0.2)`,
 		"Berry1.0_SD_Turbo":         `u("resolution") == "720p" ? tier("720p", u("seconds") * 0.075) : u("resolution") == "1080p" ? tier("1080p", u("seconds") * 0.085) : u("resolution") == "2k" ? tier("2k", u("seconds") * 0.1) : tier("4k", u("seconds") * 0.12)`,
 		"Berry0.7_i2v_pro":          `u("resolution") == "720p" ? tier("720p", u("seconds") * 0.13) : tier("1080p", u("seconds") * 0.2)`,
+		"Berry0.2_i2v_lora":         `tier("base", u("seconds") * 0.02)`,
+		"Blueberry1.1":              `tier("base", u("seconds") * 0.14)`,
 		"flashvsr":                  `u("resolution") == "720p" ? tier("720p", u("seconds") * 0.016) : u("resolution") == "1080p" ? tier("1080p", u("seconds") * 0.024) : u("resolution") == "2k" ? tier("2k", u("seconds") * 0.032) : tier("4k", u("seconds") * 0.053)`,
 		"Zimage2.0_pro":             `tier("base", u("image_count") * 0.02)`,
 		"Quenepa_image_edit2.1_pro": `u("input_images") == "1" ? tier("1", u("image_count") * 0.05) : u("input_images") == "2" ? tier("2", u("image_count") * 0.053) : tier("3", u("image_count") * 0.056)`,
@@ -701,6 +703,11 @@ func TestMioRouterPluginServesChatAndAsyncTasksEndToEnd(t *testing.T) {
 		harness.upstream.respond = func(w http.ResponseWriter, _ int, req capturedRequest) {
 			w.Header().Set("Content-Type", "application/json")
 			if req.Method == http.MethodPost {
+				if gjson.Get(req.Body, "input.payload.first_frame").Exists() {
+					w.WriteHeader(http.StatusBadRequest)
+					_, _ = io.WriteString(w, `{"code":"upstream_error","message":"Unexpected input. first_frame is not a valid input option."}`)
+					return
+				}
 				_, _ = io.WriteString(w, `{"code":"200","message":"Success","output":{"task_id":"mio-wan3-map-1","task_status":"PENDING"}}`)
 				return
 			}
@@ -708,16 +715,76 @@ func TestMioRouterPluginServesChatAndAsyncTasksEndToEnd(t *testing.T) {
 		}
 		harness.upstream.reset()
 
-		status, body := callJSON(t, http.MethodPost, "/v1/videos", `{"model":"wan3.0-video","prompt":"aerial coastal cliffs","seconds":"5"}`)
+		status, body := callJSON(t, http.MethodPost, "/v1/videos", `{"model":"wan3.0-video","prompt":"aerial coastal cliffs","seconds":"5","input_reference":{"image_url":"https://cdn.example/start.png"}}`)
 		require.Equal(t, http.StatusOK, status, body)
 		reqs := harness.upstream.captured()
 		require.Len(t, reqs, 1)
 		assert.Equal(t, "/vendors/mtree/Berry1.0/v1/generation", reqs[0].URL)
 		assert.Equal(t, "mtree/Berry1.0", gjson.Get(reqs[0].Body, "model").String())
+		payload := gjson.Get(reqs[0].Body, "input.payload")
+		assert.JSONEq(t, `[{"type":"first_frame","url":"https://cdn.example/start.png"}]`, payload.Get("media").Raw)
+		assert.False(t, payload.Get("first_frame").Exists())
+		assert.False(t, payload.Get("input_reference").Exists())
 
 		task := pollNext(t, installed)
 		assert.Equal(t, model.TaskStatus(model.TaskStatusSuccess), task.Status)
 		assert.Empty(t, task.FailReason)
+	})
+
+	t.Run("video media follows the selected model schema", func(t *testing.T) {
+		installMioChannel(t)
+		harness.upstream.respond = func(w http.ResponseWriter, _ int, req capturedRequest) {
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = io.WriteString(w, `{"code":"200","output":{"task_id":"mio-video-media-1","task_status":"PENDING"}}`)
+		}
+		for _, tc := range []struct {
+			name, body, wantField, wantValue string
+		}{
+			{"Strawberry reference media", `{"model":"Strawberry1.0_SD_Turbo","input_reference":"https://cdn.example/start.png","reference_videos":["https://cdn.example/ref.mp4"]}`,
+				"media", `[{"type":"reference_image","url":"https://cdn.example/start.png"},{"type":"reference_video","url":"https://cdn.example/ref.mp4"}]`},
+			{"Blueberry first frame", `{"model":"Blueberry1.1","input_reference":"https://cdn.example/start.png"}`,
+				"media", `[{"type":"first_frame","url":"https://cdn.example/start.png"}]`},
+			{"Berry 0.7 first frame", `{"model":"Berry0.7_i2v_pro","prompt":"ocean","input_reference":"https://cdn.example/start.png"}`,
+				"first_frame", `"https://cdn.example/start.png"`},
+			{"Berry 0.2 image", `{"model":"Berry0.2_i2v_lora","prompt":"ocean","input_reference":"https://cdn.example/start.png"}`,
+				"image", `"https://cdn.example/start.png"`},
+			{"Berry explicit keyframes", `{"model":"Berry1.0","media":[{"type":"first_frame","url":"https://cdn.example/start.png"},{"type":"last_frame","url":"https://cdn.example/end.png"}]}`,
+				"media", `[{"type":"first_frame","url":"https://cdn.example/start.png"},{"type":"last_frame","url":"https://cdn.example/end.png"}]`},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				harness.upstream.reset()
+				status, body := callJSON(t, http.MethodPost, "/v1/videos", tc.body)
+				require.Equal(t, http.StatusOK, status, body)
+				reqs := harness.upstream.captured()
+				require.Len(t, reqs, 1)
+				payload := gjson.Get(reqs[0].Body, "input.payload")
+				assert.JSONEq(t, tc.wantValue, payload.Get(tc.wantField).Raw)
+				for _, field := range []string{"first_frame", "image", "reference_videos", "input_reference"} {
+					if field != tc.wantField {
+						assert.False(t, payload.Get(field).Exists(), field)
+					}
+				}
+			})
+		}
+		t.Run("multipart input reference", func(t *testing.T) {
+			harness.upstream.reset()
+			contentType, body := multipartRequest(t, map[string]string{"model": "Berry1.0", "prompt": "ocean"},
+				formFile{field: "input_reference", filename: "frame.png", contentType: "image/png", content: []byte{0x89, 'P', 'N', 'G', 0x0d, 0x0a, 0x1a, 0x0a}})
+			req, err := http.NewRequest(http.MethodPost, gateway.URL+"/v1/videos", strings.NewReader(body))
+			require.NoError(t, err)
+			req.Header.Set("Authorization", "Bearer "+relayTestToken)
+			req.Header.Set("Content-Type", contentType)
+			resp, err := http.DefaultClient.Do(req)
+			require.NoError(t, err)
+			defer resp.Body.Close()
+			raw, err := io.ReadAll(resp.Body)
+			require.NoError(t, err)
+			harness.waitIdle(t)
+			require.Equal(t, http.StatusOK, resp.StatusCode, string(raw))
+			reqs := harness.upstream.captured()
+			require.Len(t, reqs, 1)
+			assert.JSONEq(t, `[{"type":"first_frame","url":"data:image/png;base64,iVBORw0KGgo="}]`, gjson.Get(reqs[0].Body, "input.payload.media").Raw)
+		})
 	})
 
 	t.Run("invalid requests are refused before reserving quota or calling upstream", func(t *testing.T) {
@@ -725,6 +792,20 @@ func TestMioRouterPluginServesChatAndAsyncTasksEndToEnd(t *testing.T) {
 		for name, tc := range map[string]struct {
 			path, body, errSubstr string
 		}{
+			"Berry typed reference with explicit frame": {
+				path: "/v1/videos", body: `{"model":"Berry1.0","first_frame":"https://cdn.example/start.png","media":[{"type":"reference_image","url":"https://cdn.example/ref.png"}]}`,
+				errSubstr: "cannot mix keyframe fields",
+			},
+			"Berry keyframes mixed with reference inputs": {
+				path:      "/v1/videos",
+				body:      `{"model":"Berry1.0","first_frame":"https://cdn.example/start.png","reference_images":["https://cdn.example/ref.png"]}`,
+				errSubstr: "cannot mix keyframe fields",
+			},
+			"Blueberry without input image": {
+				path:      "/v1/videos",
+				body:      `{"model":"Blueberry1.1","prompt":"ocean"}`,
+				errSubstr: "requires exactly one first frame",
+			},
 			"Quenepa_image_edit2.1_pro > 3 input images": {
 				path:      "/miorouter/vendors/mtree/Quenepa_image_edit2.1_pro/v1/generation",
 				body:      `{"image":"https://cdn.example/1.png","reference_images":["https://cdn.example/2.png","https://cdn.example/3.png","https://cdn.example/4.png"],"prompt":"edit"}`,

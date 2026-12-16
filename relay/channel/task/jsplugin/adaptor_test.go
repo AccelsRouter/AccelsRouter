@@ -704,6 +704,62 @@ export function buildContentRequest(ctx) {
 	assert.ErrorContains(t, err, "utils.fetch is not available in protocols.openai_video.render")
 }
 
+func TestPrepareVideoReferenceUsesGuardedImageFetch(t *testing.T) {
+	service.InitHttpClient()
+	fetchSetting := system_setting.GetFetchSetting()
+	originalSetting := *fetchSetting
+	t.Cleanup(func() { *fetchSetting = originalSetting })
+	*fetchSetting = system_setting.FetchSetting{
+		EnableSSRFProtection: true,
+		AllowedPorts:         []string{"1-65535"},
+	}
+	ctx, _ := gin.CreateTestContext(httptest.NewRecorder())
+	ctx.Request = httptest.NewRequest(http.MethodPost, "/v1/videos", nil)
+	ctx.Request.Header.Set("Authorization", "Bearer gateway-key")
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		assert.Empty(t, r.Header.Get("Authorization"))
+		_, _ = io.WriteString(w, "\x89PNG\r\n\x1a\n")
+	}))
+	defer server.Close()
+
+	for _, tc := range []struct{ plugin, model, input string }{
+		{"google", "veo-3.1-generate-preview", "image"},
+		{"vertex-ai", "gemini-omni-flash-preview", "input_reference"},
+		{"vod-baidu-task", "gemini-omni-flash-preview", "image"},
+	} {
+		t.Run(tc.plugin, func(t *testing.T) {
+			source, err := plugins.Source(tc.plugin)
+			require.NoError(t, err)
+			plugin, err := pluginruntime.NewRegistry().RegisterFactory(source, pluginruntime.Options{Key: tc.plugin})
+			require.NoError(t, err)
+			value := map[string]any{tc.input: server.URL}
+			if tc.plugin != "google" {
+				value["images"] = []any{"data:image/jpeg;base64,/9j/"}
+			}
+			request := pluginruntime.ProtocolRequestContext{
+				RouteRequestContext: pluginruntime.RouteRequestContext{Body: map[string]any{"kind": "json", "value": value}},
+				Protocol:            "openai_video", Operation: "create", Model: tc.model,
+			}
+			decoded, err := plugin.CallProtocolDecode(t.Context(), 0, "openai_video", request)
+			require.NoError(t, err)
+			body := decoded.Result["requestBody"].(map[string]any)
+			fetchSetting.AllowPrivateIp = false
+			require.ErrorContains(t, prepareVideoReference(ctx, tc.plugin, body), "image URL is not allowed")
+			fetchSetting.AllowPrivateIp = true
+			require.NoError(t, prepareVideoReference(ctx, tc.plugin, body))
+			if tc.plugin == "vod-baidu-task" {
+				body = body["request"].(map[string]any)
+			}
+			want := []any{"data:image/png;base64,iVBORw0KGgo="}
+			if tc.plugin != "google" {
+				want = append(want, "data:image/jpeg;base64,/9j/")
+			}
+			assert.Equal(t, want, body["images"])
+			assert.Equal(t, server.URL, value[tc.input])
+		})
+	}
+}
+
 type taskQueryRoundTripper func(*http.Request) (*http.Response, error)
 
 func (f taskQueryRoundTripper) RoundTrip(req *http.Request) (*http.Response, error) {

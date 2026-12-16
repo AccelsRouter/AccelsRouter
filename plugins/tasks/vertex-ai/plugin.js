@@ -189,6 +189,7 @@ function inputImage(ctx, image) {
 // subject references. The task hint limits the image count, so it is only sent
 // for the single-image and text-only forms.
 function omniSubmitRequest(ctx, req, model) {
+  if (req.reference_images || req.reference_videos || req.reference_audios) throw new Error("Omni expects ordered images on this endpoint");
   const input = [];
   const images = req.images || [];
   for (const image of images) {
@@ -440,6 +441,8 @@ export function buildSubmitRequest(ctx) {
   if (metadata.resolution) metadata.resolution = String(metadata.resolution).toLowerCase();
   metadata.sampleCount = 1;
   const instance = { prompt: req.prompt };
+  if (req.reference_images || req.reference_videos || req.reference_audios) throw new Error("Veo expects one first frame on this endpoint");
+  if ((req.images || []).length > 1) throw new Error("Veo accepts only one input image on this endpoint");
   const image = (req.images || [])[0];
   if (image) {
     const frame = inputImage(ctx, image);
@@ -701,13 +704,21 @@ protocols.openai_video = {
       const value = String(providedResolution).toLowerCase();
       if (value !== "720p" && value !== "1080p" && value !== "4k") throw new Error("resolution must be one of 720p, 1080p, or 4k");
     }
+    // Fork: preserve image order for first/last frames and multi-image Omni input.
+    if (req.images != null && !Array.isArray(req.images)) throw new Error("images must be an array");
+    const firstFrames = [req.input_reference, req.image, req.first_frame].filter(Boolean);
+    if (firstFrames.length > 1) throw new Error("provide the first frame only once");
+    const images = firstFrames.concat(req.images || [], req.last_frame).filter(Boolean);
     if (hasInputReferenceFile) {
-      req.images = [{ __fileRef: "request_file:input_reference", encoding: "base64", maxBytes: 20971520 }];
+      if (req.input_reference || req.image || req.first_frame) throw new Error("input_reference must be provided once");
+      images.unshift({ __fileRef: "request_file:input_reference", encoding: "base64", maxBytes: 20971520 });
     }
+    if (req.last_frame && images.length !== 2) throw new Error("last_frame requires one first frame");
+    if (images.length) req.images = images;
     return {
       kind: "submit",
       model: ctx.model,
-      action: hasInputReferenceFile || req.input_reference || req.image ? "image_to_video" : "text_to_video",
+      action: images.length ? "image_to_video" : "text_to_video",
       requestBody: Object.assign({}, req, { model: ctx.model }),
     };
   },

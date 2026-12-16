@@ -785,6 +785,61 @@ function applyCommonPayloadFields(payload, merged) {
   }
 }
 
+// MioRouter carries keyframes and reference material as typed media for
+// Berry 1.0, Strawberry 1.0 and Blueberry.
+function buildTypedVideoMedia(model, req) {
+  if (req.media !== undefined && !Array.isArray(req.media)) throw new Error("media must be an array");
+  const entries = (req.media || []).slice();
+  const images = [...new Set([req.image, req.input_reference]
+    .concat(Array.isArray(req.images) ? req.images : []).filter(isNonEmptyMedia))];
+  const references = [
+    ["reference_image", req.reference_images],
+    ["reference_video", req.reference_videos ?? req.videos],
+    ["reference_audio", req.reference_audios],
+  ];
+  for (const [type, sources] of references) {
+    if (sources == null) continue;
+    if (!Array.isArray(sources)) throw new Error(type + " inputs must be an array");
+    for (const url of sources) entries.push({ type: type, url: url });
+  }
+  if (req.media && req.media.length && images.length) throw new Error("cannot mix media with input_reference or images");
+  if (isNonEmptyMedia(req.first_frame) && images.length) throw new Error("provide the first frame only once");
+  if (isNonEmptyMedia(req.last_frame) && images.length > 1) throw new Error("provide the last frame only once");
+  if (entries.length || images.length > 2) {
+    entries.unshift(...images.map((url) => ({ type: "reference_image", url: url })));
+  } else {
+    if (images.length) entries.push({ type: "first_frame", url: images[0] });
+    if (images.length === 2) entries.push({ type: "last_frame", url: images[1] });
+  }
+  for (const type of ["first_frame", "last_frame"]) {
+    if (isNonEmptyMedia(req[type])) entries.push({ type: type, url: req[type] });
+  }
+  const limits = {
+    first_frame: 1, last_frame: 1, reference_image: 10, reference_video: 5, reference_audio: 5, file: 1, link: 1,
+  };
+  const counts = {};
+  const media = entries.map(function (entry, index) {
+    const field = "media[" + index + "]";
+    if (!entry || typeof entry !== "object" || Array.isArray(entry)) throw new Error(field + " must be an object");
+    const type = trimmed(entry.type);
+    if (!hasOwn(limits, type)) throw new Error(field + ".type is unsupported");
+    counts[type] = (counts[type] || 0) + 1;
+    if (counts[type] > limits[type]) throw new Error("too many " + type + " media inputs");
+    const image = type === "first_frame" || type === "last_frame" || type === "reference_image";
+    const url = image ? mediaValue(entry.url, field + ".url") : httpURLValue(entry.url, field + ".url");
+    return { type: type, url: url };
+  });
+  if (model === "Blueberry1.1" && (media.length !== 1 || !counts.first_frame)) {
+    throw new Error(model + " requires exactly one first frame");
+  }
+  if (counts.last_frame && !counts.first_frame) throw new Error("last_frame requires first_frame");
+  if (counts.first_frame && media.length > counts.first_frame + (counts.last_frame || 0)) {
+    throw new Error("cannot mix keyframe fields (first_frame, last_frame) with reference fields");
+  }
+  if (counts.file && counts.link) throw new Error("file and link media cannot be combined");
+  return media;
+}
+
 function buildVideoPayload(model, spec, merged, raw) {
   const payload = {};
   if (hasOwn(merged, "prompt") && merged.prompt !== null && merged.prompt !== undefined) {
@@ -833,12 +888,16 @@ function buildVideoPayload(model, spec, merged, raw) {
 
   let hasReferenceVideos = false;
   if (spec.kind === "i2v_video" || spec.kind === "lora") {
-    const rawImage = firstImageCandidate(merged);
-    if (!isNonEmptyMedia(rawImage)) throw new Error(model + " requires image");
+    const rawImage = isNonEmptyMedia(merged.first_frame) ? merged.first_frame : firstImageCandidate(merged);
+    const firstField = model === "Berry0.7_i2v_pro" ? "first_frame" : "image";
+    if (!isNonEmptyMedia(rawImage)) throw new Error(model + " requires " + firstField);
     if (!trimmed(payload.prompt)) throw new Error("prompt is required");
-    payload.image = mediaValue(rawImage, "image");
-    if (isNonEmptyMedia(merged.last_frame)) payload.last_frame = mediaValue(merged.last_frame, "last_frame");
-    else if (isNonEmptyMedia(merged.last_image)) payload.last_image = mediaValue(merged.last_image, "last_image");
+    payload[firstField] = mediaValue(rawImage, firstField);
+    const last = isNonEmptyMedia(merged.last_frame) ? merged.last_frame : merged.last_image;
+    if (isNonEmptyMedia(last)) {
+      if (firstField === "first_frame") throw new Error(model + " does not accept a last frame");
+      payload.last_image = mediaValue(last, "last_image");
+    }
     if (spec.kind === "lora") {
       for (const field of ["loras", "high_noise_loras", "low_noise_loras"]) {
         const parsed = parseLoraList(merged[field], field);
@@ -846,49 +905,11 @@ function buildVideoPayload(model, spec, merged, raw) {
       }
     }
   } else {
-    let firstFrame = merged.first_frame;
-    let lastFrame = merged.last_frame;
-    const rawRefVideos = merged.reference_videos !== undefined ? merged.reference_videos : merged.videos;
-    const refImages = [];
-    if (Array.isArray(merged.reference_images)) {
-      for (let i = 0; i < merged.reference_images.length; i++) refImages.push(mediaValue(merged.reference_images[i], "reference_images[" + i + "]"));
-    }
-    const refVideos = [];
-    if (Array.isArray(rawRefVideos)) {
-      for (let i = 0; i < rawRefVideos.length; i++) refVideos.push(httpURLValue(rawRefVideos[i], "reference_videos[" + i + "]"));
-    }
-    if (!isNonEmptyMedia(firstFrame) && !isNonEmptyMedia(lastFrame) && refImages.length === 0 && refVideos.length === 0) {
-      const candidates = [];
-      if (isNonEmptyMedia(merged.image)) candidates.push(merged.image);
-      if (isNonEmptyMedia(merged.input_reference) && merged.input_reference !== merged.image) candidates.push(merged.input_reference);
-      if (Array.isArray(merged.images)) {
-        for (const item of merged.images) if (isNonEmptyMedia(item) && !candidates.includes(item)) candidates.push(item);
-      }
-      if (candidates.length === 1 || candidates.length === 2) {
-        firstFrame = candidates[0];
-        if (candidates.length === 2) lastFrame = candidates[1];
-      } else if (candidates.length > 2) {
-        for (let i = 0; i < candidates.length; i++) refImages.push(mediaValue(candidates[i], "images[" + i + "]"));
-      }
-    }
-    if (isNonEmptyMedia(lastFrame) && !isNonEmptyMedia(firstFrame)) throw new Error("last_frame requires first_frame");
-    if ((isNonEmptyMedia(firstFrame) || isNonEmptyMedia(lastFrame)) && (refImages.length > 0 || refVideos.length > 0)) {
-      throw new Error("cannot mix keyframe fields (first_frame, last_frame) with reference fields");
-    }
-    if (isNonEmptyMedia(firstFrame)) payload.first_frame = mediaValue(firstFrame, "first_frame");
-    if (isNonEmptyMedia(lastFrame)) payload.last_frame = mediaValue(lastFrame, "last_frame");
-    if (refImages.length) payload.reference_images = refImages;
-    if (refVideos.length) {
-      payload.reference_videos = refVideos;
-      hasReferenceVideos = true;
-    }
-    if (Array.isArray(merged.reference_audios) && merged.reference_audios.length > 0) {
-      payload.reference_audios = merged.reference_audios.map(function (item, idx) {
-        return httpURLValue(item, "reference_audios[" + idx + "]");
-      });
-    }
-    if (!trimmed(payload.prompt) && !payload.first_frame && refImages.length === 0 && refVideos.length === 0) {
-      throw new Error(model + " requires at least one of prompt, first_frame, or reference inputs");
+    const media = buildTypedVideoMedia(model, merged);
+    if (media.length > 0) payload.media = media;
+    hasReferenceVideos = media.some((entry) => entry.type === "reference_video");
+    if (!trimmed(payload.prompt) && media.length === 0) {
+      throw new Error(model + " requires prompt or media");
     }
   }
 
@@ -929,7 +950,13 @@ function buildVideoPayload(model, spec, merged, raw) {
     facts = { seconds: billedDuration, resolution: resolution };
   }
 
-  const action = hasReferenceVideos || (payload.reference_images && payload.reference_images.length) ? "reference_to_video" : payload.first_frame || payload.image ? "image_to_video" : "text_to_video";
+  const hasMediaRefs = Array.isArray(payload.media) && payload.media.some(function (m) {
+    return m.type === "reference_image" || m.type === "reference_video" || m.type === "reference_audio";
+  });
+  const hasMediaFrames = Array.isArray(payload.media) && payload.media.some(function (m) {
+    return m.type === "first_frame" || m.type === "last_frame";
+  });
+  const action = hasReferenceVideos || hasMediaRefs ? "reference_to_video" : hasMediaFrames || payload.first_frame || payload.image ? "image_to_video" : "text_to_video";
   return { payload: payload, action: action, facts: facts, hasReferenceVideos: hasReferenceVideos };
 }
 
@@ -1631,6 +1658,13 @@ function parseMultipartForm(ctx, filePolicy) {
       req[name] = values[0];
     }
   }
+  if (req.media !== undefined) {
+    try {
+      req.media = JSON.parse(req.media);
+    } catch {
+      throw new Error("media must be a JSON array");
+    }
+  }
   if (req.metadata !== undefined) {
     let parsed;
     try {
@@ -1669,6 +1703,7 @@ const FORWARDED_FIELDS = [
   "seed",
   "mode",
   "video",
+  "media",
   "first_frame",
   "last_frame",
   "last_image",
@@ -1734,7 +1769,7 @@ export const protocols = {
       for (const field of FORWARDED_FIELDS) {
         if (hasOwn(req, field)) requestBody[field] = req[field];
       }
-      const hasMedia = images.length > 0 || isNonEmptyMedia(requestBody.first_frame) || isNonEmptyMedia(requestBody.video);
+      const hasMedia = images.length > 0 || isNonEmptyMedia(requestBody.first_frame) || isNonEmptyMedia(requestBody.video) || (Array.isArray(requestBody.media) && requestBody.media.length > 0);
       return {
         kind: "submit",
         model: canonical,
