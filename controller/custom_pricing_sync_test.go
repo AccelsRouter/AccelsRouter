@@ -70,14 +70,30 @@ func TestCustomPricingSyncHostMatching(t *testing.T) {
 }
 
 func TestFetchCustomAlibabaModelsPaginatesWithBearerKey(t *testing.T) {
+	prevDelay, prevBase := customAlibabaPageDelay, customAlibabaRetryBase
+	customAlibabaPageDelay, customAlibabaRetryBase = 0, time.Millisecond
+	t.Cleanup(func() {
+		customAlibabaPageDelay, customAlibabaRetryBase = prevDelay, prevBase
+	})
+
 	pages := map[string]string{
 		"1": `{"success":true,"output":{"total":3,"models":[{"model":"a"},{"model":"b"}]}}`,
 		"2": `{"success":true,"output":{"total":3,"models":[{"model":"c"}]}}`,
 	}
+	page2Calls := 0
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		assert.Equal(t, "/api/v1/models", r.URL.Path)
 		assert.Equal(t, "Bearer sk-test", r.Header.Get("Authorization"))
-		_, _ = w.Write([]byte(pages[r.URL.Query().Get("page_no")]))
+		pageNo := r.URL.Query().Get("page_no")
+		if pageNo == "2" {
+			page2Calls++
+			if page2Calls == 1 {
+				w.Header().Set("Retry-After", "0")
+				w.WriteHeader(http.StatusTooManyRequests)
+				return
+			}
+		}
+		_, _ = w.Write([]byte(pages[pageNo]))
 	}))
 	defer server.Close()
 
@@ -85,6 +101,7 @@ func TestFetchCustomAlibabaModelsPaginatesWithBearerKey(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, models, 3)
 	assert.Equal(t, "c", models[2].Model)
+	assert.Equal(t, 2, page2Calls)
 }
 
 func TestConvertCustomBytePlusPricesToBillingExpr(t *testing.T) {

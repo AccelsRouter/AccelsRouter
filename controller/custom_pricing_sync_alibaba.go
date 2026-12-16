@@ -12,6 +12,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/pkg/billingexpr"
@@ -27,6 +28,13 @@ const (
 	customAlibabaPerMillionUnit = "per 1m tokens"
 	customAlibabaPerImageUnit   = "per image"
 	customAlibabaPerSecondUnit  = "per second"
+	customAlibabaMax429Retries  = 3
+	customAlibabaMaxRetryAfter  = 15 * time.Second
+)
+
+var (
+	customAlibabaPageDelay = 350 * time.Millisecond
+	customAlibabaRetryBase = time.Second
 )
 
 // customAlibabaVideoItem is the price of one second of video: video_ratio for
@@ -70,27 +78,61 @@ func isCustomAlibabaIntlBaseURL(baseURL string) bool {
 
 // fetchCustomAlibabaModels pages through the Model Studio model list. The key is the
 // channel's own DashScope key; the list endpoint reports USD prices on the
-// international (Singapore) site.
+// international (Singapore) site. Subsequent pages are paced slightly and HTTP
+// 429 responses are retried with Retry-After / exponential backoff.
 func fetchCustomAlibabaModels(ctx context.Context, client *http.Client, baseURL, key string) ([]customAlibabaModel, error) {
+	wait := func(d time.Duration) error {
+		if d <= 0 {
+			return nil
+		}
+		timer := time.NewTimer(d)
+		defer timer.Stop()
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-timer.C:
+			return nil
+		}
+	}
 	var models []customAlibabaModel
 	for page := 1; page <= customAlibabaMaxPages; page++ {
+		if page > 1 {
+			if err := wait(customAlibabaPageDelay); err != nil {
+				return nil, err
+			}
+		}
 		query := url.Values{"page_no": {strconv.Itoa(page)}, "page_size": {strconv.Itoa(customAlibabaPageSize)}, "language": {"en-US"}}
-		req, err := http.NewRequestWithContext(ctx, http.MethodGet, baseURL+customAlibabaModelsPath+"?"+query.Encode(), nil)
-		if err != nil {
-			return nil, err
-		}
-		req.Header.Set("Authorization", "Bearer "+key)
-		resp, err := client.Do(req)
-		if err != nil {
-			return nil, err
-		}
-		body, err := io.ReadAll(io.LimitReader(resp.Body, maxRatioConfigBytes))
-		resp.Body.Close()
-		if err != nil {
-			return nil, err
-		}
-		if resp.StatusCode != http.StatusOK {
-			return nil, fmt.Errorf("%s", resp.Status)
+		reqURL := baseURL + customAlibabaModelsPath + "?" + query.Encode()
+		var body []byte
+		for attempt := range customAlibabaMax429Retries + 1 {
+			req, err := http.NewRequestWithContext(ctx, http.MethodGet, reqURL, nil)
+			if err != nil {
+				return nil, err
+			}
+			req.Header.Set("Authorization", "Bearer "+key)
+			resp, err := client.Do(req)
+			if err != nil {
+				return nil, err
+			}
+			body, err = io.ReadAll(io.LimitReader(resp.Body, maxRatioConfigBytes))
+			resp.Body.Close()
+			if err != nil {
+				return nil, err
+			}
+			if resp.StatusCode == http.StatusTooManyRequests && attempt < customAlibabaMax429Retries {
+				delay := customAlibabaRetryBase << attempt
+				if secs, parseErr := strconv.Atoi(strings.TrimSpace(resp.Header.Get("Retry-After"))); parseErr == nil && secs >= 0 {
+					delay = min(time.Duration(secs)*time.Second, customAlibabaMaxRetryAfter)
+				}
+				if err := wait(delay); err != nil {
+					return nil, err
+				}
+				continue
+			}
+			if resp.StatusCode != http.StatusOK {
+				return nil, fmt.Errorf("%s", resp.Status)
+			}
+			break
 		}
 		var decoded customAlibabaModelsPage
 		if err := common.Unmarshal(body, &decoded); err != nil {
