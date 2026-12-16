@@ -9954,7 +9954,13 @@
     "Invited user": "受邀使用者",
     "Invitee": "受邀對象",
     "You are signed in as {{current}}, but this invitation is for {{invited}}. Sign in with the invited account to accept.": "目前登入帳號為 {{current}}，但此邀請指定給 {{invited}}。請使用受邀帳號登入後再接受。",
-    "e.g. alice@example.com, alice, or 1024": "例如 alice@example.com、alice 或 1024"
+    "e.g. alice@example.com, alice, or 1024": "例如 alice@example.com、alice 或 1024",
+    "Customer email, username, or user ID": "客戶電子郵件、使用者名稱或使用者 ID",
+    "No email could be sent. Give this link to the invited account; only that account can answer it.": "無法傳送電子郵件。請將此連結交給受邀帳號，僅該帳號本人可以確認。",
+    "The owner of the organization, or the person, matching this email, username, or user ID is invited to become your customer under this offer. Nothing changes for them until they confirm.": "該電子郵件、使用者名稱或使用者 ID 對應的組織 owner 或個人將收到邀請，依這份報價成為你的客戶。對方確認之前，不會有任何變化。",
+    "This invitation is for another account; sign in with the invited account to answer it": "此邀請指定給其他帳號，請使用受邀帳號登入後再確認",
+    "This user account is disabled": "該使用者帳號已被停用",
+    "User not found; check the username or user ID": "找不到對應使用者，請檢查使用者名稱或使用者 ID"
   },
   "Only an account or organization with zero balance and no prior platform payments can join a prepaid distributor": "僅餘額為零且從未向平台儲值過的帳號或組織可加入預付分銷商",
   "Let new or zero-balance accounts with no prior platform payments join as your prepaid customers, by email invitation or with your join link.": "透過電子郵件邀請或加入連結，讓新註冊或零餘額且未向平台儲值過的帳號加入成為您的預付客戶。",

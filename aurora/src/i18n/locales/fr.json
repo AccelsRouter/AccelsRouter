@@ -8346,7 +8346,13 @@
     "Invited user": "Utilisateur invité",
     "Invitee": "Invité",
     "You are signed in as {{current}}, but this invitation is for {{invited}}. Sign in with the invited account to accept.": "Vous êtes connecté en tant que {{current}}, mais cette invitation est destinée à {{invited}}. Connectez-vous avec le compte invité pour accepter.",
-    "e.g. alice@example.com, alice, or 1024": "ex. alice@example.com, alice ou 1024"
+    "e.g. alice@example.com, alice, or 1024": "ex. alice@example.com, alice ou 1024",
+    "Customer email, username, or user ID": "E-mail, nom d'utilisateur ou ID utilisateur du client",
+    "No email could be sent. Give this link to the invited account; only that account can answer it.": "Aucun e-mail n'a pu être envoyé. Transmettez ce lien au compte invité ; seul ce compte peut y répondre.",
+    "The owner of the organization, or the person, matching this email, username, or user ID is invited to become your customer under this offer. Nothing changes for them until they confirm.": "Le propriétaire de l'organisation ou la personne correspondant à cet e-mail, nom d'utilisateur ou ID utilisateur est invité à devenir votre client selon cette offre. Rien ne change tant qu'il ne confirme pas.",
+    "This invitation is for another account; sign in with the invited account to answer it": "Cette invitation est destinée à un autre compte ; connectez-vous avec le compte invité pour y répondre",
+    "This user account is disabled": "Ce compte utilisateur est désactivé",
+    "User not found; check the username or user ID": "Utilisateur introuvable ; vérifiez le nom d'utilisateur ou l'ID utilisateur"
   },
   "Only an account or organization with zero balance and no prior platform payments can join a prepaid distributor": "Seul un compte ou une organisation avec un solde nul et sans paiement préalable sur la plateforme peut rejoindre un distributeur prépayé",
   "Let new or zero-balance accounts with no prior platform payments join as your prepaid customers, by email invitation or with your join link.": "Permettez aux nouveaux comptes ou aux comptes à solde nul sans paiement préalable de vous rejoindre en tant que clients prépayés, par invitation par e-mail ou via votre lien.",

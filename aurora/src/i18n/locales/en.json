@@ -9881,7 +9881,13 @@
     "Invited user": "Invited user",
     "Invitee": "Invitee",
     "You are signed in as {{current}}, but this invitation is for {{invited}}. Sign in with the invited account to accept.": "You are signed in as {{current}}, but this invitation is for {{invited}}. Sign in with the invited account to accept.",
-    "e.g. alice@example.com, alice, or 1024": "e.g. alice@example.com, alice, or 1024"
+    "e.g. alice@example.com, alice, or 1024": "e.g. alice@example.com, alice, or 1024",
+    "Customer email, username, or user ID": "Customer email, username, or user ID",
+    "No email could be sent. Give this link to the invited account; only that account can answer it.": "No email could be sent. Give this link to the invited account; only that account can answer it.",
+    "The owner of the organization, or the person, matching this email, username, or user ID is invited to become your customer under this offer. Nothing changes for them until they confirm.": "The owner of the organization, or the person, matching this email, username, or user ID is invited to become your customer under this offer. Nothing changes for them until they confirm.",
+    "This invitation is for another account; sign in with the invited account to answer it": "This invitation is for another account; sign in with the invited account to answer it",
+    "This user account is disabled": "This user account is disabled",
+    "User not found; check the username or user ID": "User not found; check the username or user ID"
   },
   "Only an account or organization with zero balance and no prior platform payments can join a prepaid distributor": "Only an account or organization with zero balance and no prior platform payments can join a prepaid distributor",
   "Let new or zero-balance accounts with no prior platform payments join as your prepaid customers, by email invitation or with your join link.": "Let new or zero-balance accounts with no prior platform payments join as your prepaid customers, by email invitation or with your join link.",

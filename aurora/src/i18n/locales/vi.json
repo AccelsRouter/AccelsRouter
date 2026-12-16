@@ -8346,7 +8346,13 @@
     "Invited user": "Người dùng được mời",
     "Invitee": "Người được mời",
     "You are signed in as {{current}}, but this invitation is for {{invited}}. Sign in with the invited account to accept.": "Bạn đang đăng nhập với tài khoản {{current}}, nhưng lời mời này dành cho {{invited}}. Hãy đăng nhập bằng tài khoản được mời để chấp nhận.",
-    "e.g. alice@example.com, alice, or 1024": "vd: alice@example.com, alice hoặc 1024"
+    "e.g. alice@example.com, alice, or 1024": "vd: alice@example.com, alice hoặc 1024",
+    "Customer email, username, or user ID": "Email, tên người dùng hoặc ID khách hàng",
+    "No email could be sent. Give this link to the invited account; only that account can answer it.": "Không thể gửi email. Hãy gửi liên kết này cho tài khoản được mời; chỉ tài khoản đó mới có thể xác nhận.",
+    "The owner of the organization, or the person, matching this email, username, or user ID is invited to become your customer under this offer. Nothing changes for them until they confirm.": "Chủ sở hữu tổ chức hoặc cá nhân khớp với email, tên người dùng hoặc ID này sẽ nhận lời mời trở thành khách hàng của bạn theo báo giá này. Mọi thứ không thay đổi cho đến khi họ xác nhận.",
+    "This invitation is for another account; sign in with the invited account to answer it": "Lời mời này dành cho tài khoản khác; hãy đăng nhập bằng tài khoản được mời để xác nhận",
+    "This user account is disabled": "Tài khoản người dùng này đã bị vô hiệu hóa",
+    "User not found; check the username or user ID": "Không tìm thấy người dùng; vui lòng kiểm tra tên người dùng hoặc ID"
   },
   "Only an account or organization with zero balance and no prior platform payments can join a prepaid distributor": "Chỉ tài khoản hoặc tổ chức có số dư bằng 0 và chưa từng thanh toán cho nền tảng mới có thể tham gia nhà phân phối trả trước",
   "Let new or zero-balance accounts with no prior platform payments join as your prepaid customers, by email invitation or with your join link.": "Cho phép tài khoản mới hoặc số dư bằng 0 chưa từng thanh toán tham gia làm khách hàng trả trước qua lời mời email hoặc liên kết tham gia.",

@@ -8346,7 +8346,13 @@
     "Invited user": "招待されたユーザー",
     "Invitee": "招待先",
     "You are signed in as {{current}}, but this invitation is for {{invited}}. Sign in with the invited account to accept.": "{{current}} としてサインインしていますが、この招待は {{invited}} 宛てです。招待されたアカウントでサインインしてから承認してください。",
-    "e.g. alice@example.com, alice, or 1024": "例: alice@example.com、alice、または 1024"
+    "e.g. alice@example.com, alice, or 1024": "例: alice@example.com、alice、または 1024",
+    "Customer email, username, or user ID": "顧客のメール、ユーザー名、またはユーザー ID",
+    "No email could be sent. Give this link to the invited account; only that account can answer it.": "メールを送信できませんでした。このリンクを招待先のアカウントに共有してください。該当アカウントのみが回答できます。",
+    "The owner of the organization, or the person, matching this email, username, or user ID is invited to become your customer under this offer. Nothing changes for them until they confirm.": "このメール、ユーザー名、またはユーザー ID に一致する組織のオーナーまたは個人に、この条件で顧客となる招待が送られます。相手が承認するまで変更は行われません。",
+    "This invitation is for another account; sign in with the invited account to answer it": "この招待は別のアカウント宛てです。招待されたアカウントでサインインして回答してください",
+    "This user account is disabled": "このユーザーアカウントは無効化されています",
+    "User not found; check the username or user ID": "ユーザーが見つかりません。ユーザー名またはユーザー ID を確認してください"
   },
   "Only an account or organization with zero balance and no prior platform payments can join a prepaid distributor": "残高がゼロでプラットフォームへの支払い履歴がないアカウントまたは組織のみが前払い販売代理店に参加できます",
   "Let new or zero-balance accounts with no prior platform payments join as your prepaid customers, by email invitation or with your join link.": "メール招待または参加リンクを使って、新規または残高ゼロ・支払い履歴なしのアカウントを前払い顧客として受け入れます。",

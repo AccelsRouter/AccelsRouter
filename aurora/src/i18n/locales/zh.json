@@ -9904,7 +9904,13 @@
     "Invited user": "受邀用户",
     "Invitee": "受邀对象",
     "You are signed in as {{current}}, but this invitation is for {{invited}}. Sign in with the invited account to accept.": "当前登录账号为 {{current}}，但该邀请指定给 {{invited}}。请使用受邀账号登录后再接受。",
-    "e.g. alice@example.com, alice, or 1024": "例如 alice@example.com、alice 或 1024"
+    "e.g. alice@example.com, alice, or 1024": "例如 alice@example.com、alice 或 1024",
+    "Customer email, username, or user ID": "客户邮箱、用户名或用户 ID",
+    "No email could be sent. Give this link to the invited account; only that account can answer it.": "未能发送邮件。请将此链接发给受邀账号，仅该账号本人可以确认。",
+    "The owner of the organization, or the person, matching this email, username, or user ID is invited to become your customer under this offer. Nothing changes for them until they confirm.": "该邮箱、用户名或用户 ID 对应的组织 owner 或个人将收到邀请，按这份报价成为你的客户。对方确认之前，不会有任何变化。",
+    "This invitation is for another account; sign in with the invited account to answer it": "该邀请指定给其他账号，请使用受邀账号登录后再确认",
+    "This user account is disabled": "该用户账号已被禁用",
+    "User not found; check the username or user ID": "未找到对应用户，请检查用户名或用户 ID"
   },
   "Only an account or organization with zero balance and no prior platform payments can join a prepaid distributor": "仅余额为零且从未向平台充值过的账号或组织可加入预付分销商",
   "Let new or zero-balance accounts with no prior platform payments join as your prepaid customers, by email invitation or with your join link.": "通过邮件邀请或加入链接，让新注册或零余额且未向平台充值过的账号加入成为您的预付客户。",

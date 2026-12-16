@@ -8346,7 +8346,13 @@
     "Invited user": "Приглашённый пользователь",
     "Invitee": "Приглашённый",
     "You are signed in as {{current}}, but this invitation is for {{invited}}. Sign in with the invited account to accept.": "Вы вошли как {{current}}, но это приглашение предназначено для {{invited}}. Войдите в приглашённый аккаунт, чтобы принять его.",
-    "e.g. alice@example.com, alice, or 1024": "напр. alice@example.com, alice или 1024"
+    "e.g. alice@example.com, alice, or 1024": "напр. alice@example.com, alice или 1024",
+    "Customer email, username, or user ID": "Эл. почта, имя пользователя или ID клиента",
+    "No email could be sent. Give this link to the invited account; only that account can answer it.": "Не удалось отправить письмо. Передайте эту ссылку приглашённому аккаунту — ответить на неё может только он.",
+    "The owner of the organization, or the person, matching this email, username, or user ID is invited to become your customer under this offer. Nothing changes for them until they confirm.": "Владелец организации или пользователь с указанной эл. почтой, именем пользователя или ID получит приглашение стать вашим клиентом на этих условиях. До подтверждения ничего не изменится.",
+    "This invitation is for another account; sign in with the invited account to answer it": "Это приглашение предназначено для другого аккаунта; войдите в приглашённый аккаунт, чтобы ответить",
+    "This user account is disabled": "Эта учётная запись отключена",
+    "User not found; check the username or user ID": "Пользователь не найден; проверьте имя пользователя или ID"
   },
   "Only an account or organization with zero balance and no prior platform payments can join a prepaid distributor": "К предоплатному дистрибьютору может присоединиться только аккаунт или организация с нулевым балансом и без прошлых платежей платформе",
   "Let new or zero-balance accounts with no prior platform payments join as your prepaid customers, by email invitation or with your join link.": "Приглашайте новые аккаунты или аккаунты с нулевым балансом без прошлых платежей стать вашими предоплатными клиентами по e-mail или ссылке для вступления.",

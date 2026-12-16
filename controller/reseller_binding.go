@@ -81,6 +81,9 @@ func sendResellerBindEmail(invitedEmail, resellerName, code string) bool {
 
 type bindOfferRequest struct {
 	Email     string             `json:"email"`
+	Invitee   string             `json:"invitee"`
+	Username  string             `json:"username"`
+	UserId    int                `json:"user_id"`
 	Models    []string           `json:"models"`
 	Discounts map[string]float64 `json:"discounts"`
 	Note      string             `json:"note"`
@@ -141,10 +144,9 @@ func ListMyResellerBindRequests(c *gin.Context) {
 	common.ApiSuccess(c, rows)
 }
 
-// InviteExistingCustomer — POST /api/reseller/bind-requests {email, models, discounts}
-// Invites the organization or person behind an email address to become the
-// reseller's customer under an offer. The answer is the same whoever the
-// address belongs to, so nothing about it is disclosed.
+// InviteExistingCustomer — POST /api/reseller/bind-requests {email|invitee|username|user_id, models, discounts}
+// Invites an existing organization or person (by email, username, or user ID)
+// to become the reseller's customer under an offer.
 func InviteExistingCustomer(c *gin.Context) {
 	reseller, ok := callerReseller(c)
 	if !ok {
@@ -160,23 +162,44 @@ func InviteExistingCustomer(c *gin.Context) {
 		common.ApiErrorMsg(c, msg)
 		return
 	}
-	bind, err := model.CreateResellerBindInvite(reseller.Id, c.GetInt("id"), req.Email, storedDiscounts, storedModels)
+	rawTarget := cmp.Or(strings.TrimSpace(req.Invitee), strings.TrimSpace(req.Email))
+	inviteByUser := req.UserId > 0 || strings.TrimSpace(req.Username) != "" || (rawTarget != "" && !strings.Contains(rawTarget, "@"))
+	var (
+		bind *model.ResellerBindRequest
+		err  error
+	)
+	if inviteByUser {
+		targetUser, findErr := model.FindInviteeUser(req.UserId, req.Username, rawTarget)
+		if findErr != nil {
+			common.ApiError(c, findErr)
+			return
+		}
+		bind, err = model.CreateResellerBindInviteByUser(reseller.Id, c.GetInt("id"), targetUser, storedDiscounts, storedModels)
+	} else {
+		bind, err = model.CreateResellerBindInvite(reseller.Id, c.GetInt("id"), rawTarget, storedDiscounts, storedModels)
+	}
 	if err != nil {
 		common.ApiError(c, err)
 		return
 	}
-	emailed := sendResellerBindEmail(bind.InvitedEmail, model.ResellerLabelOfOrg(reseller), bind.Code)
-	model.RecordOrgAudit(reseller.Id, c.GetInt("id"), "bind.invite", fmt.Sprintf("bind:%d", bind.Id), bind.InvitedEmail)
-	if invited, err := model.GetUniqueUserByEmail(bind.InvitedEmail); err == nil {
+	emailed := false
+	if bind.InvitedEmail != "" {
+		emailed = sendResellerBindEmail(bind.InvitedEmail, model.ResellerLabelOfOrg(reseller), bind.Code)
+	}
+	auditTarget := cmp.Or(bind.InvitedEmail, fmt.Sprintf("user:%d", bind.CustomerUserId))
+	model.RecordOrgAudit(reseller.Id, c.GetInt("id"), "bind.invite", fmt.Sprintf("bind:%d", bind.Id), auditTarget)
+	if bind.CustomerUserId > 0 {
+		model.NotifyUsers([]int{bind.CustomerUserId}, resellerBindNotice("{{reseller}} invites you to become its customer", bind))
+	} else if invited, err := model.GetUniqueUserByEmail(bind.InvitedEmail); err == nil {
 		model.NotifyUsers([]int{invited.Id}, resellerBindNotice("{{reseller}} invites you to become its customer", bind))
 	}
-	// The link only works for the invited address's own account, so handing it
-	// to the reseller when no mail could be sent gives nothing away.
+	// The link only works for the invited account, so handing it to the
+	// reseller when no mail could be sent gives nothing away.
 	code := ""
 	if !emailed {
 		code = bind.Code
 	}
-	common.ApiSuccess(c, gin.H{"id": bind.Id, "invited_email": bind.InvitedEmail, "expires_at": bind.ExpiresAt, "emailed": emailed, "code": code})
+	common.ApiSuccess(c, gin.H{"id": bind.Id, "invited_email": bind.InvitedEmail, "customer_user_id": bind.CustomerUserId, "expires_at": bind.ExpiresAt, "emailed": emailed, "code": code})
 }
 
 // OfferToBindApplicant — POST /api/reseller/bind-requests/:id/approve {models, discounts}
