@@ -101,6 +101,11 @@ func (a *TaskAdaptor) ValidateRequestAndSetAction(c *gin.Context, info *relaycom
 						}
 						c.Set(pluginruntime.ContextKeyEffectiveImageRequest, protocolContext)
 					}
+					// Fork: apply the same video conversion on the final channel attempt.
+					protocolContext, decodeErr := pluginruntime.NormalizeVideoReference(protocolContext, a.plugin.Meta.Key)
+					if decodeErr != nil {
+						return service.TaskErrorWrapperLocal(decodeErr, "plugin_request_invalid", http.StatusBadRequest)
+					}
 					decoded, callErr := a.plugin.CallProtocolDecode(context.WithoutCancel(c.Request.Context()), 0, pinned.Protocol, protocolContext)
 					resolved, resolvedOK, requestBodyText := decoded.Result, decoded.Result != nil, decoded.RequestBodyText
 					resolvedModel, modelOK := resolved["model"].(string)
@@ -111,6 +116,11 @@ func (a *TaskAdaptor) ValidateRequestAndSetAction(c *gin.Context, info *relaycom
 						return service.TaskErrorWrapperLocal(fmt.Errorf("decoder must not return renderer"), "plugin_request_invalid", http.StatusBadRequest)
 					}
 					if body, present := resolved["requestBody"]; present {
+						if protocolContext.Protocol == "openai_video" && protocolContext.Operation == "create" {
+							if err := prepareVideoReference(c, a.plugin.Meta.Key, body); err != nil {
+								return service.TaskErrorWrapperLocal(err, "plugin_request_invalid", http.StatusBadRequest)
+							}
+						}
 						c.Set("task_request", body)
 					}
 					if requestBodyText != nil {

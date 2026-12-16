@@ -81,10 +81,9 @@ export function getSupplierFormSchema(t: TFunction) {
         source: z.string(),
         discount_pct: optionalNumber(t, {}),
         concurrency: optionalNumber(t, { integer: true }),
-        rpm: optionalNumber(t, { integer: true }),
-        tpm: optionalNumber(t, { integer: true }),
         available_quantity: optionalNumber(t, {}),
         enabled: z.boolean(),
+        tested: z.boolean(),
         remark: z.string().max(255),
       })
     ),
@@ -104,10 +103,9 @@ export const BLANK_MODEL_ROW: SupplierModelFormValues = {
   source: '',
   discount_pct: '',
   concurrency: '',
-  rpm: '',
-  tpm: '',
   available_quantity: '',
   enabled: true,
+  tested: false,
   remark: '',
 }
 
@@ -191,10 +189,9 @@ export function supplierToFormValues(
             source: model.source,
             discount_pct: numberText(model.discount_pct),
             concurrency: numberText(model.concurrency),
-            rpm: numberText(model.rpm),
-            tpm: numberText(model.tpm),
             available_quantity: numberText(model.available_quantity),
             enabled: model.enabled,
+            tested: model.tested === true,
             remark: model.remark,
           }))
         : [BLANK_MODEL_ROW],
@@ -212,10 +209,9 @@ export function formModelsToPayload(
     source: model.source,
     discount_pct: textNumber(model.discount_pct),
     concurrency: textNumber(model.concurrency),
-    rpm: textNumber(model.rpm),
-    tpm: textNumber(model.tpm),
     available_quantity: textNumber(model.available_quantity),
     enabled: model.enabled,
+    tested: model.tested,
     remark: model.remark.trim(),
   }))
 }

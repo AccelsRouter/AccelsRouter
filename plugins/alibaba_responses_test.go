@@ -562,7 +562,10 @@ func TestAlibabaWanDurationValidation(t *testing.T) {
 		{"wan2.2-s2v", []int{1, 19}, []any{-1, 0, 20, 3601}},
 	} {
 		t.Run(tc.model, func(t *testing.T) {
-			request := map[string]any{"model": tc.model, "prompt": "a cat", "image": "https://cdn.example/first.png"}
+			request := map[string]any{"model": tc.model, "prompt": "a cat"}
+			if !strings.Contains(tc.model, "-t2v") {
+				request["image"] = "https://cdn.example/first.png"
+			}
 			if tc.model == "wan2.2-s2v" {
 				request["audio_url"] = "https://cdn.example/audio.mp3"
 			}

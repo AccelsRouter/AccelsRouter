@@ -215,15 +215,54 @@ export async function exportReconciliation(
 
 export type UpstreamBillScope = 'channel_key' | 'account'
 
+export type BytePlusBillCredentials = {
+  accessKey?: string
+  secretKey?: string
+  saveCredentials?: boolean
+}
+
+export type SavedBytePlusBillCredentials = {
+  configured: boolean
+  access_key: string
+}
+
+export async function getBytePlusBillCredentials(
+  channelId: number
+): Promise<SavedBytePlusBillCredentials> {
+  const res = await api.get<ApiResp<SavedBytePlusBillCredentials>>(
+    `/api/admin/reconciliation/byteplus-credentials?channel_id=${channelId}`
+  )
+  if (!res.data?.success || !res.data.data) {
+    throw new Error(
+      res.data?.message || 'Failed to load BytePlus channel credentials'
+    )
+  }
+  return res.data.data
+}
+
+export async function deleteBytePlusBillCredentials(
+  channelId: number
+): Promise<void> {
+  const res = await api.delete<ApiResp<{ configured: boolean }>>(
+    `/api/admin/reconciliation/byteplus-credentials?channel_id=${channelId}`
+  )
+  if (!res.data?.success) {
+    throw new Error(
+      res.data?.message || 'Failed to clear BytePlus channel credentials'
+    )
+  }
+}
+
 // Pulls a BytePlus split bill for one billing month over the billing API
-// (using the configured BytePlus access keys) and compares it like an
+// (using the channel's or global BytePlus access keys) and compares it like an
 // uploaded bill. scope 'channel_key' keeps only the usage attributed to the
 // channel's own API keys; 'account' takes the whole account.
 export async function compareBytePlusBill(
   channelId: number,
   period: string,
   scope: UpstreamBillScope,
-  billTzOffset?: number
+  billTzOffset?: number,
+  credentials?: BytePlusBillCredentials
 ): Promise<UpstreamBillReport> {
   const res = await api.post<ApiResp<UpstreamBillReport>>(
     `/api/admin/reconciliation/byteplus-bill${rangeQuery()}`,
@@ -232,6 +271,9 @@ export async function compareBytePlusBill(
       period,
       scope,
       bill_tz_offset: billTzOffset ?? null,
+      access_key: credentials?.accessKey?.trim() || undefined,
+      secret_key: credentials?.secretKey?.trim() || undefined,
+      save_credentials: credentials?.saveCredentials || undefined,
     },
     { timeout: 150_000 }
   )

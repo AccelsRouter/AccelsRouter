@@ -166,14 +166,30 @@ function vegaRequest(ctx) {
     if (!resolutions.includes(resolution)) throw new Error("resolution must be one of " + resolutions.join(", "));
   }
 
-  const images = inputImageCount(req.input);
+  if (req.last_frame || req.reference_images || req.reference_videos || req.reference_audios) {
+    throw new Error("WAND accepts input_reference or input messages only");
+  }
+  let input = req.input ?? req.prompt;
+  const references = [req.input_reference, req.image, req.first_frame].filter((value) => value != null && value !== "");
+  if (references.length > 1) throw new Error("input_reference must be provided once");
+  if (references.length) {
+    const value = references[0];
+    const url = plainObject(value) && Object.keys(value).length === 1 ? value.image_url : value;
+    if (typeof url !== "string" || !/^https?:\/\/\S+$/i.test(url.trim())) throw new Error("WAND requires a public image URL for input_reference");
+    if (input != null && typeof input !== "string" && !Array.isArray(input)) throw new Error("invalid input");
+    const content = [{ type: "input_image", image_url: url.trim() }];
+    const prompt = typeof input === "string" ? input : req.prompt;
+    if (typeof prompt === "string" && prompt.trim()) content.unshift({ type: "input_text", text: prompt });
+    input = (Array.isArray(input) ? input : []).concat([{ role: "user", content: content }]);
+  }
+  const images = inputImageCount(input);
   const facts = { tokens: duration * model.tokensPerSecond[resolution], seconds: duration, input_video_seconds: 0, resolution: resolution };
   if (model.freeImages !== undefined) {
     facts.images = Math.max(0, images - model.freeImages);
     facts.tokens += facts.images * IMAGE_TOKENS;
   }
 
-  const body = { model: name, input: req.input, resolution: resolution, duration: duration };
+  const body = { model: name, input: input, resolution: resolution, duration: duration };
   if (req.ratio !== undefined && req.ratio !== null) body.ratio = req.ratio;
   return { body: body, facts: facts, action: images ? "image_to_video" : "text_to_video" };
 }
@@ -234,9 +250,25 @@ export const protocols = {
     // request is built, on the channel that executes it, so a refusal answers
     // the client instead of leaving the request to another plugin.
     decodeRequest: function (ctx) {
-      if (!ctx.body || ctx.body.kind !== "json") throw new Error("JSON body required");
-      if (!plainObject(ctx.body.value)) throw new Error("JSON object required");
-      return { kind: "submit", model: ctx.model, requestBody: Object.assign({}, ctx.body.value, { model: ctx.model }) };
+      let req;
+      if (ctx.body && ctx.body.kind === "json") {
+        if (!plainObject(ctx.body.value)) throw new Error("JSON object required");
+        req = Object.assign({}, ctx.body.value);
+      } else if (ctx.body && ctx.body.kind === "multipart") {
+        req = {};
+        for (const [field, values] of Object.entries(ctx.body.fields || {})) {
+          req[field] = values.length === 1 ? values[0] : values;
+        }
+      } else throw new Error("JSON or multipart body required");
+      // Keep invalid uploads on this plugin until the selected channel validates them.
+      if (ctx.body.kind === "multipart" && (ctx.body.files || []).length) req.input_reference = {};
+      const reference = req.input_reference ?? req.image ?? req.first_frame;
+      const usesUnifiedFields = Boolean(reference) || req.input === undefined || ctx.body.kind === "multipart";
+      if (ctx.body.kind === "multipart" && req.duration !== undefined) req.duration = Number(req.duration);
+      if (usesUnifiedFields && req.seconds !== undefined && req.duration === undefined) {
+        req.duration = Number(req.seconds);
+      }
+      return { kind: "submit", model: ctx.model, requestBody: Object.assign(req, { model: ctx.model }) };
     },
     // The host sets id, object, model, status, progress and the timestamps.
     render: function (ctx, task) {

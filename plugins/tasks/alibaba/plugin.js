@@ -842,6 +842,7 @@ function videoAction(req) {
       firstImage(source) ||
       trimmed(source.img_url) ||
       trimmed(source.image_url) ||
+      trimmed(source.first_frame) ||
       trimmed(source.first_frame_url) ||
       (Array.isArray(source.media) && source.media.length)
     )
@@ -860,9 +861,35 @@ function convert(ctx) {
   for (const key of ["prompt", "negative_prompt", "img_url", "image_url", "first_frame_url", "last_frame_url", "audio_url", "template", "media"]) {
     if (req[key] !== undefined) input[key] = req[key];
   }
-  const image = firstImage(req);
+  const image = req.videoReferenceUpload || firstImage(req) || trimmed(req.first_frame);
+  if (req.first_frame && (req.videoReferenceUpload || firstImage(req))) throw new Error("provide the first frame only once");
+  if (req.last_frame) {
+    if (!["media", "all", "frames"].includes(profile.kind)) throw new Error(upstreamModel + " does not support last_frame");
+    if (input.last_frame_url || secondImage(req)) throw new Error("provide the last frame only once");
+    input.last_frame_url = req.last_frame;
+  }
   if (image && input.img_url === undefined) input.img_url = image;
   Object.assign(input, objectValue(metadata.input, "metadata.input"));
+  // Fork: map explicit reference roles only on models with typed reference media.
+  if (Array.isArray(input.media)) input.media = input.media.slice();
+  for (const kind of ["image", "video", "audio"]) {
+    const field = "reference_" + kind + "s";
+    const urls = req[field];
+    if (urls == null) continue;
+    if (profile.kind !== "all" || !Array.isArray(urls)) throw new Error("unsupported or invalid " + field);
+    if (!input.media) input.media = [];
+    for (const url of urls) {
+      if (typeof url !== "string" || !url.trim()) throw new Error(field + " requires non-empty URLs");
+      input.media.push({ type: "reference_" + kind, url: url.trim() });
+    }
+  }
+  if (input.media && input.media.length && (image || input.first_frame_url || input.last_frame_url || input.img_url)) {
+    throw new Error("cannot mix input.media with separate frames");
+  }
+  // Fork: text-only models do not accept an image parameter.
+  if ((profile.kind === "size" || profile.kind === "t2v") && videoAction(req) === "image_to_video") {
+    throw new Error(upstreamModel + " is text-to-video only and does not accept input_reference");
+  }
   const nativeParameters = objectValue(metadata.parameters, "metadata.parameters");
   const parameters = profile.kind === "speech" ? {} : { prompt_extend: true };
   for (const key of ["resolution", "ratio", "prompt_extend", "watermark", "audio", "seed", "shot_type"]) {
@@ -925,7 +952,7 @@ function convert(ctx) {
     if (input.media !== undefined && !Array.isArray(input.media)) throw new Error("input.media must be an array");
     if (!input.media || input.media.length === 0) {
       input.media = [];
-      const first = trimmed(input.first_frame_url) || trimmed(input.img_url) || firstImage(req);
+      const first = trimmed(input.first_frame_url) || (isFileRef(input.img_url) ? input.img_url : trimmed(input.img_url)) || image;
       const last = trimmed(input.last_frame_url) || secondImage(req);
       if (first) input.media.push({ type: "first_frame", url: first });
       if (last) input.media.push({ type: "last_frame", url: last });
@@ -957,12 +984,12 @@ function convert(ctx) {
     delete input.last_frame_url;
     delete input.audio_url;
   } else if (profile.kind === "frames") {
-    input.first_frame_url = trimmed(input.first_frame_url) || trimmed(input.img_url);
+    input.first_frame_url = trimmed(input.first_frame_url) || (isFileRef(input.img_url) ? input.img_url : trimmed(input.img_url));
     if (!input.first_frame_url) throw new Error(upstreamModel + " requires first_frame_url or image");
     if (!input.last_frame_url && secondImage(req)) input.last_frame_url = secondImage(req);
     delete input.img_url;
   } else if (profile.kind === "speech") {
-    input.image_url = trimmed(input.image_url) || trimmed(input.img_url);
+    input.image_url = trimmed(input.image_url) || (isFileRef(input.img_url) ? input.img_url : trimmed(input.img_url));
     if (!input.image_url || !trimmed(input.audio_url)) throw new Error("wan2.2-s2v requires image_url and audio_url");
     delete input.img_url;
     if (!trimmed(input.prompt)) delete input.prompt;
@@ -1600,9 +1627,14 @@ export const protocols = {
   openai_video: {
     decodeRequest: function (ctx) {
       let req;
+      let upload;
       if (ctx.body && ctx.body.kind === "json") req = ctx.body.value;
       else if (ctx.body && ctx.body.kind === "multipart") {
-        if ((ctx.body.files || []).length) throw new Error("Alibaba requires image references to be URLs");
+        // Fork: DashScope accepts image data URLs in its video image fields.
+        for (const file of ctx.body.files || []) {
+          if (file.field !== "input_reference" || upload) throw new Error("only one input_reference file may be uploaded");
+          upload = { __fileRef: file.ref, encoding: "dataUrl", mimeType: trimmed(file.mimeType) || "image/png", maxBytes: MAX_INPUT_IMAGE_BYTES };
+        }
         const first = function (name) {
           const values = (ctx.body.fields || {})[name] || [];
           if (values.length > 1) throw new Error(name + " must be provided once");
@@ -1611,7 +1643,7 @@ export const protocols = {
         req = {};
         const fields = ctx.body.fields || {};
         for (const name of Object.keys(fields)) {
-          if (name === "images") req.images = fields[name] || [];
+          if (["images", "reference_images", "reference_videos", "reference_audios"].includes(name)) req[name] = fields[name] || [];
           else req[name] = first(name);
         }
         if (req.metadata !== undefined) {
@@ -1639,10 +1671,17 @@ export const protocols = {
       const requestBody = normalizeRequest(Object.assign({}, req, { model: ctx.model }));
       // native records what a native client asked for; clients of this protocol cannot set it.
       delete requestBody.native;
+      delete requestBody.videoReferenceUpload;
+      if (upload) {
+        if (firstImage(requestBody)) throw new Error("input_reference must be provided once");
+        const profile = modelProfile(ctx.upstreamModel || ctx.model);
+        if (profile.kind === "size" || profile.kind === "t2v") throw new Error(ctx.model + " is text-to-video only and does not accept input_reference");
+        requestBody.videoReferenceUpload = upload;
+      }
       return {
         kind: "submit",
         model: ctx.model,
-        action: videoAction(requestBody),
+        action: upload ? "image_to_video" : videoAction(requestBody),
         requestBody: requestBody,
       };
     },

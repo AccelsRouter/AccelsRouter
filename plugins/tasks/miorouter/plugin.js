@@ -1,6 +1,6 @@
 // Fork: MioRouter (api.miorouter.com, vendor mtree) unified Type-61 hybrid plugin
-// covering 26 asynchronous video/super-resolution/image/prompt-optimization task
-// models and 4 synchronous/streaming chat models via meta.relay.
+// covering 34 asynchronous video/super-resolution/image/prompt-optimization task
+// models and 6 synchronous/streaming chat models via meta.relay.
 
 const MAX_INPUT_IMAGE_BYTES = 20 * 1024 * 1024;
 const MAX_LORA_ITEMS = 3;
@@ -90,6 +90,90 @@ const VIDEO_MODEL_SPECS = {
     allowsAutoDuration: true,
     referenceVideoMaxReserve: 15,
   },
+  "Strawberry1.0": {
+    kind: "berry",
+    resolutions: ["480p", "720p", "1080p"],
+    defaultResolution: "1080p",
+    minDuration: 2,
+    maxDuration: 30,
+    defaultDuration: 5,
+    allowsAutoDuration: true,
+    referenceVideoMaxReserve: 15,
+  },
+  "Strawberry1.0_SD": {
+    kind: "berry",
+    resolutions: ["720p", "1080p", "2k", "4k"],
+    defaultResolution: "1080p",
+    minDuration: 2,
+    maxDuration: 30,
+    defaultDuration: 5,
+    allowsAutoDuration: true,
+    referenceVideoMaxReserve: 15,
+  },
+  "Strawberry1.0_HD": {
+    kind: "berry",
+    resolutions: ["1080p", "2k", "4k"],
+    defaultResolution: "1080p",
+    minDuration: 2,
+    maxDuration: 30,
+    defaultDuration: 5,
+    allowsAutoDuration: true,
+    referenceVideoMaxReserve: 15,
+  },
+  "Strawberry1.0_FHD": {
+    kind: "berry",
+    resolutions: ["2k", "4k"],
+    defaultResolution: "2k",
+    minDuration: 2,
+    maxDuration: 30,
+    defaultDuration: 5,
+    allowsAutoDuration: true,
+    referenceVideoMaxReserve: 15,
+  },
+  "Strawberry1.0_Turbo": {
+    kind: "berry",
+    resolutions: ["480p", "720p", "1080p"],
+    defaultResolution: "1080p",
+    minDuration: 2,
+    maxDuration: 30,
+    defaultDuration: 5,
+    allowsAutoDuration: true,
+    referenceVideoMaxReserve: 15,
+    separateInputSeconds: true,
+  },
+  "Strawberry1.0_SD_Turbo": {
+    kind: "berry",
+    resolutions: ["720p", "1080p", "2k", "4k"],
+    defaultResolution: "1080p",
+    minDuration: 2,
+    maxDuration: 30,
+    defaultDuration: 5,
+    allowsAutoDuration: true,
+    referenceVideoMaxReserve: 15,
+    separateInputSeconds: true,
+  },
+  "Strawberry1.0_HD_Turbo": {
+    kind: "berry",
+    resolutions: ["1080p", "2k", "4k"],
+    defaultResolution: "1080p",
+    minDuration: 2,
+    maxDuration: 30,
+    defaultDuration: 5,
+    allowsAutoDuration: true,
+    referenceVideoMaxReserve: 15,
+    separateInputSeconds: true,
+  },
+  "Strawberry1.0_FHD_Turbo": {
+    kind: "berry",
+    resolutions: ["2k", "4k"],
+    defaultResolution: "2k",
+    minDuration: 2,
+    maxDuration: 30,
+    defaultDuration: 5,
+    allowsAutoDuration: true,
+    referenceVideoMaxReserve: 15,
+    separateInputSeconds: true,
+  },
   "Berry0.2_i2v_pro": {
     kind: "i2v_video",
     seedZeroRandom: true,
@@ -168,7 +252,13 @@ const IMAGE_MODELS = Object.keys(IMAGE_MODEL_SPECS);
 const PROMPT_MODELS = Object.keys(PROMPT_MODEL_SPECS);
 const TASK_MODELS = VIDEO_MODELS.concat(IMAGE_MODELS, PROMPT_MODELS);
 
-const CHAT_FULL_MODELS = ["Papaya1.0", "Quenepa3.8_max", "deepseek_v4_flash_0731"];
+const CHAT_FULL_MODELS = [
+  "Papaya1.0",
+  "Quenepa3.8_max",
+  "Quenepa3.8_flash",
+  "deepseek_v4_flash_0731",
+  "deepseek_v4.1_flash",
+];
 const CHAT_NO_RESPONSES_MODELS = ["Quenepa_plus_character"];
 
 const MODEL_BY_FOLD = {};
@@ -178,6 +268,11 @@ const SECONDS_FIELD = {
   type: "number",
   unit: "second",
   description: { en: "Video generation unit price", zh: "视频生成单价" },
+};
+const INPUT_VIDEO_SECONDS_FIELD = {
+  type: "number",
+  unit: "second",
+  description: { en: "Reference video input unit price", zh: "参考视频输入单价" },
 };
 const VSR_SECONDS_FIELD = {
   type: "number",
@@ -228,7 +323,7 @@ export const meta = {
     en: "MioRouter (mtree) video generation, FlashVSR super-resolution, image generation/editing/swap, prompt optimization, and chat models",
     zh: "MioRouter（mtree）视频生成、FlashVSR 超分、图片生成/编辑/换脸换头、提示词优化与对话模型",
   },
-  version: "1.0.0",
+  version: "1.1.2",
   author: { name: "AccelsRouter" },
   website: "https://miorouter.com/guides/en/docs/models",
   baseUrl: "https://api.miorouter.com",
@@ -273,7 +368,7 @@ export const meta = {
   },
   usageProfiles: [
     {
-      models: ["Berry1.0", "Berry1.0_Turbo", "Blueberry1.1"],
+      models: ["Berry1.0", "Berry1.0_Turbo", "Strawberry1.0", "Blueberry1.1"],
       schema: { seconds: SECONDS_FIELD, resolution: resolutionField(["480p", "720p", "1080p"]) },
       examples: [
         { label: "480p · 5s", facts: { seconds: 5, resolution: "480p" } },
@@ -282,7 +377,7 @@ export const meta = {
       ],
     },
     {
-      models: ["Berry1.0_SD", "Berry1.0_SD_Turbo"],
+      models: ["Berry1.0_SD", "Berry1.0_SD_Turbo", "Strawberry1.0_SD"],
       schema: { seconds: SECONDS_FIELD, resolution: resolutionField(["720p", "1080p", "2k", "4k"]) },
       examples: [
         { label: "720p · 5s", facts: { seconds: 5, resolution: "720p" } },
@@ -292,7 +387,7 @@ export const meta = {
       ],
     },
     {
-      models: ["Berry1.0_HD", "Berry1.0_HD_Turbo"],
+      models: ["Berry1.0_HD", "Berry1.0_HD_Turbo", "Strawberry1.0_HD"],
       schema: { seconds: SECONDS_FIELD, resolution: resolutionField(["1080p", "2k", "4k"]) },
       examples: [
         { label: "1080p · 5s", facts: { seconds: 5, resolution: "1080p" } },
@@ -301,11 +396,63 @@ export const meta = {
       ],
     },
     {
-      models: ["Berry1.0_FHD", "Berry1.0_FHD_Turbo"],
+      models: ["Berry1.0_FHD", "Berry1.0_FHD_Turbo", "Strawberry1.0_FHD"],
       schema: { seconds: SECONDS_FIELD, resolution: resolutionField(["2k", "4k"]) },
       examples: [
         { label: "2k · 5s", facts: { seconds: 5, resolution: "2k" } },
         { label: "4k · 5s", facts: { seconds: 5, resolution: "4k" } },
+      ],
+    },
+    {
+      models: ["Strawberry1.0_Turbo"],
+      schema: {
+        seconds: SECONDS_FIELD,
+        input_seconds: INPUT_VIDEO_SECONDS_FIELD,
+        resolution: resolutionField(["480p", "720p", "1080p"]),
+      },
+      examples: [
+        { label: "480p · 5s (3s ref)", facts: { seconds: 5, input_seconds: 3, resolution: "480p" } },
+        { label: "720p · 5s (3s ref)", facts: { seconds: 5, input_seconds: 3, resolution: "720p" } },
+        { label: "1080p · 5s (3s ref)", facts: { seconds: 5, input_seconds: 3, resolution: "1080p" } },
+      ],
+    },
+    {
+      models: ["Strawberry1.0_SD_Turbo"],
+      schema: {
+        seconds: SECONDS_FIELD,
+        input_seconds: INPUT_VIDEO_SECONDS_FIELD,
+        resolution: resolutionField(["720p", "1080p", "2k", "4k"]),
+      },
+      examples: [
+        { label: "720p · 5s (3s ref)", facts: { seconds: 5, input_seconds: 3, resolution: "720p" } },
+        { label: "1080p · 5s (3s ref)", facts: { seconds: 5, input_seconds: 3, resolution: "1080p" } },
+        { label: "2k · 5s (3s ref)", facts: { seconds: 5, input_seconds: 3, resolution: "2k" } },
+        { label: "4k · 5s (3s ref)", facts: { seconds: 5, input_seconds: 3, resolution: "4k" } },
+      ],
+    },
+    {
+      models: ["Strawberry1.0_HD_Turbo"],
+      schema: {
+        seconds: SECONDS_FIELD,
+        input_seconds: INPUT_VIDEO_SECONDS_FIELD,
+        resolution: resolutionField(["1080p", "2k", "4k"]),
+      },
+      examples: [
+        { label: "1080p · 5s (3s ref)", facts: { seconds: 5, input_seconds: 3, resolution: "1080p" } },
+        { label: "2k · 5s (3s ref)", facts: { seconds: 5, input_seconds: 3, resolution: "2k" } },
+        { label: "4k · 5s (3s ref)", facts: { seconds: 5, input_seconds: 3, resolution: "4k" } },
+      ],
+    },
+    {
+      models: ["Strawberry1.0_FHD_Turbo"],
+      schema: {
+        seconds: SECONDS_FIELD,
+        input_seconds: INPUT_VIDEO_SECONDS_FIELD,
+        resolution: resolutionField(["2k", "4k"]),
+      },
+      examples: [
+        { label: "2k · 5s (3s ref)", facts: { seconds: 5, input_seconds: 3, resolution: "2k" } },
+        { label: "4k · 5s (3s ref)", facts: { seconds: 5, input_seconds: 3, resolution: "4k" } },
       ],
     },
     {
@@ -638,6 +785,61 @@ function applyCommonPayloadFields(payload, merged) {
   }
 }
 
+// MioRouter carries keyframes and reference material as typed media for
+// Berry 1.0, Strawberry 1.0 and Blueberry.
+function buildTypedVideoMedia(model, req) {
+  if (req.media !== undefined && !Array.isArray(req.media)) throw new Error("media must be an array");
+  const entries = (req.media || []).slice();
+  const images = [...new Set([req.image, req.input_reference]
+    .concat(Array.isArray(req.images) ? req.images : []).filter(isNonEmptyMedia))];
+  const references = [
+    ["reference_image", req.reference_images],
+    ["reference_video", req.reference_videos ?? req.videos],
+    ["reference_audio", req.reference_audios],
+  ];
+  for (const [type, sources] of references) {
+    if (sources == null) continue;
+    if (!Array.isArray(sources)) throw new Error(type + " inputs must be an array");
+    for (const url of sources) entries.push({ type: type, url: url });
+  }
+  if (req.media && req.media.length && images.length) throw new Error("cannot mix media with input_reference or images");
+  if (isNonEmptyMedia(req.first_frame) && images.length) throw new Error("provide the first frame only once");
+  if (isNonEmptyMedia(req.last_frame) && images.length > 1) throw new Error("provide the last frame only once");
+  if (entries.length || images.length > 2) {
+    entries.unshift(...images.map((url) => ({ type: "reference_image", url: url })));
+  } else {
+    if (images.length) entries.push({ type: "first_frame", url: images[0] });
+    if (images.length === 2) entries.push({ type: "last_frame", url: images[1] });
+  }
+  for (const type of ["first_frame", "last_frame"]) {
+    if (isNonEmptyMedia(req[type])) entries.push({ type: type, url: req[type] });
+  }
+  const limits = {
+    first_frame: 1, last_frame: 1, reference_image: 10, reference_video: 5, reference_audio: 5, file: 1, link: 1,
+  };
+  const counts = {};
+  const media = entries.map(function (entry, index) {
+    const field = "media[" + index + "]";
+    if (!entry || typeof entry !== "object" || Array.isArray(entry)) throw new Error(field + " must be an object");
+    const type = trimmed(entry.type);
+    if (!hasOwn(limits, type)) throw new Error(field + ".type is unsupported");
+    counts[type] = (counts[type] || 0) + 1;
+    if (counts[type] > limits[type]) throw new Error("too many " + type + " media inputs");
+    const image = type === "first_frame" || type === "last_frame" || type === "reference_image";
+    const url = image ? mediaValue(entry.url, field + ".url") : httpURLValue(entry.url, field + ".url");
+    return { type: type, url: url };
+  });
+  if (model === "Blueberry1.1" && (media.length !== 1 || !counts.first_frame)) {
+    throw new Error(model + " requires exactly one first frame");
+  }
+  if (counts.last_frame && !counts.first_frame) throw new Error("last_frame requires first_frame");
+  if (counts.first_frame && media.length > counts.first_frame + (counts.last_frame || 0)) {
+    throw new Error("cannot mix keyframe fields (first_frame, last_frame) with reference fields");
+  }
+  if (counts.file && counts.link) throw new Error("file and link media cannot be combined");
+  return media;
+}
+
 function buildVideoPayload(model, spec, merged, raw) {
   const payload = {};
   if (hasOwn(merged, "prompt") && merged.prompt !== null && merged.prompt !== undefined) {
@@ -686,12 +888,16 @@ function buildVideoPayload(model, spec, merged, raw) {
 
   let hasReferenceVideos = false;
   if (spec.kind === "i2v_video" || spec.kind === "lora") {
-    const rawImage = firstImageCandidate(merged);
-    if (!isNonEmptyMedia(rawImage)) throw new Error(model + " requires image");
+    const rawImage = isNonEmptyMedia(merged.first_frame) ? merged.first_frame : firstImageCandidate(merged);
+    const firstField = model === "Berry0.7_i2v_pro" ? "first_frame" : "image";
+    if (!isNonEmptyMedia(rawImage)) throw new Error(model + " requires " + firstField);
     if (!trimmed(payload.prompt)) throw new Error("prompt is required");
-    payload.image = mediaValue(rawImage, "image");
-    if (isNonEmptyMedia(merged.last_frame)) payload.last_frame = mediaValue(merged.last_frame, "last_frame");
-    else if (isNonEmptyMedia(merged.last_image)) payload.last_image = mediaValue(merged.last_image, "last_image");
+    payload[firstField] = mediaValue(rawImage, firstField);
+    const last = isNonEmptyMedia(merged.last_frame) ? merged.last_frame : merged.last_image;
+    if (isNonEmptyMedia(last)) {
+      if (firstField === "first_frame") throw new Error(model + " does not accept a last frame");
+      payload.last_image = mediaValue(last, "last_image");
+    }
     if (spec.kind === "lora") {
       for (const field of ["loras", "high_noise_loras", "low_noise_loras"]) {
         const parsed = parseLoraList(merged[field], field);
@@ -699,49 +905,11 @@ function buildVideoPayload(model, spec, merged, raw) {
       }
     }
   } else {
-    let firstFrame = merged.first_frame;
-    let lastFrame = merged.last_frame;
-    const rawRefVideos = merged.reference_videos !== undefined ? merged.reference_videos : merged.videos;
-    const refImages = [];
-    if (Array.isArray(merged.reference_images)) {
-      for (let i = 0; i < merged.reference_images.length; i++) refImages.push(mediaValue(merged.reference_images[i], "reference_images[" + i + "]"));
-    }
-    const refVideos = [];
-    if (Array.isArray(rawRefVideos)) {
-      for (let i = 0; i < rawRefVideos.length; i++) refVideos.push(httpURLValue(rawRefVideos[i], "reference_videos[" + i + "]"));
-    }
-    if (!isNonEmptyMedia(firstFrame) && !isNonEmptyMedia(lastFrame) && refImages.length === 0 && refVideos.length === 0) {
-      const candidates = [];
-      if (isNonEmptyMedia(merged.image)) candidates.push(merged.image);
-      if (isNonEmptyMedia(merged.input_reference) && merged.input_reference !== merged.image) candidates.push(merged.input_reference);
-      if (Array.isArray(merged.images)) {
-        for (const item of merged.images) if (isNonEmptyMedia(item) && !candidates.includes(item)) candidates.push(item);
-      }
-      if (candidates.length === 1 || candidates.length === 2) {
-        firstFrame = candidates[0];
-        if (candidates.length === 2) lastFrame = candidates[1];
-      } else if (candidates.length > 2) {
-        for (let i = 0; i < candidates.length; i++) refImages.push(mediaValue(candidates[i], "images[" + i + "]"));
-      }
-    }
-    if (isNonEmptyMedia(lastFrame) && !isNonEmptyMedia(firstFrame)) throw new Error("last_frame requires first_frame");
-    if ((isNonEmptyMedia(firstFrame) || isNonEmptyMedia(lastFrame)) && (refImages.length > 0 || refVideos.length > 0)) {
-      throw new Error("cannot mix keyframe fields (first_frame, last_frame) with reference fields");
-    }
-    if (isNonEmptyMedia(firstFrame)) payload.first_frame = mediaValue(firstFrame, "first_frame");
-    if (isNonEmptyMedia(lastFrame)) payload.last_frame = mediaValue(lastFrame, "last_frame");
-    if (refImages.length) payload.reference_images = refImages;
-    if (refVideos.length) {
-      payload.reference_videos = refVideos;
-      hasReferenceVideos = true;
-    }
-    if (Array.isArray(merged.reference_audios) && merged.reference_audios.length > 0) {
-      payload.reference_audios = merged.reference_audios.map(function (item, idx) {
-        return httpURLValue(item, "reference_audios[" + idx + "]");
-      });
-    }
-    if (!trimmed(payload.prompt) && !payload.first_frame && refImages.length === 0 && refVideos.length === 0) {
-      throw new Error(model + " requires at least one of prompt, first_frame, or reference inputs");
+    const media = buildTypedVideoMedia(model, merged);
+    if (media.length > 0) payload.media = media;
+    hasReferenceVideos = media.some((entry) => entry.type === "reference_video");
+    if (!trimmed(payload.prompt) && media.length === 0) {
+      throw new Error(model + " requires prompt or media");
     }
   }
 
@@ -769,13 +937,26 @@ function buildVideoPayload(model, spec, merged, raw) {
   }
   applyCommonPayloadFields(payload, merged);
 
-  const billedDuration = Math.min(
-    MAX_DURATION_SECONDS,
-    (duration === -1 ? spec.maxDuration : duration) + (hasReferenceVideos ? spec.referenceVideoMaxReserve || 0 : 0)
-  );
-  const facts = { seconds: billedDuration, resolution: resolution };
+  const outputDuration = Math.min(MAX_DURATION_SECONDS, duration === -1 ? spec.maxDuration : duration);
+  let facts;
+  if (spec.separateInputSeconds) {
+    const inputReserve = hasReferenceVideos ? Math.min(MAX_DURATION_SECONDS, spec.referenceVideoMaxReserve || 15) : 0;
+    facts = { seconds: outputDuration, input_seconds: inputReserve, resolution: resolution };
+  } else {
+    const billedDuration = Math.min(
+      MAX_DURATION_SECONDS,
+      outputDuration + (hasReferenceVideos ? spec.referenceVideoMaxReserve || 0 : 0)
+    );
+    facts = { seconds: billedDuration, resolution: resolution };
+  }
 
-  const action = hasReferenceVideos || (payload.reference_images && payload.reference_images.length) ? "reference_to_video" : payload.first_frame || payload.image ? "image_to_video" : "text_to_video";
+  const hasMediaRefs = Array.isArray(payload.media) && payload.media.some(function (m) {
+    return m.type === "reference_image" || m.type === "reference_video" || m.type === "reference_audio";
+  });
+  const hasMediaFrames = Array.isArray(payload.media) && payload.media.some(function (m) {
+    return m.type === "first_frame" || m.type === "last_frame";
+  });
+  const action = hasReferenceVideos || hasMediaRefs ? "reference_to_video" : hasMediaFrames || payload.first_frame || payload.image ? "image_to_video" : "text_to_video";
   return { payload: payload, action: action, facts: facts, hasReferenceVideos: hasReferenceVideos };
 }
 
@@ -829,15 +1010,33 @@ function buildImagePayload(model, spec, merged, raw) {
       payload.image = inputs[0];
       payload.reference_images = inputs.slice(1);
     }
-    const resInput = merged.resolution !== undefined ? merged.resolution : raw.size || merged.size;
+    const rawSize = raw.size || merged.size;
+    let resInput = merged.resolution !== undefined ? merged.resolution : rawSize;
+    if ((resInput === undefined || resInput === null || trimmed(resInput) === "") && (merged.width !== undefined || merged.height !== undefined)) {
+      const w = parseDimension(merged.width, 1024, 256, 4096, "width");
+      const h = parseDimension(merged.height, 1024, 256, 4096, "height");
+      resInput = w + "x" + h;
+    }
     const mappedRes = parseImageResolutionFromSize(resInput);
     if (resInput !== undefined && resInput !== null && trimmed(resInput) !== "" && !mappedRes) {
       throw new Error("resolution must be 1k or 2k");
     }
-    const res = mappedRes || spec.defaultResolution;
-    if (spec.resolutionBilled || mappedRes) {
-      payload.resolution = res.toUpperCase();
+    // Quenepa_image_3.0 / 3.0_pro do not accept input.payload.resolution upstream;
+    // 1k/2k is a billing tier derived from size/dimensions, while size/width/height
+    // are forwarded when explicitly supplied.
+    if (rawSize !== undefined && rawSize !== null && trimmed(rawSize) !== "") {
+      const s = trimmed(rawSize);
+      if (s.toLowerCase() !== "1k" && s.toLowerCase() !== "2k") {
+        payload.size = s;
+      }
     }
+    if (merged.width !== undefined && merged.width !== null && merged.width !== "") {
+      payload.width = parseDimension(merged.width, 1024, 256, 4096, "width");
+    }
+    if (merged.height !== undefined && merged.height !== null && merged.height !== "") {
+      payload.height = parseDimension(merged.height, 1024, 256, 4096, "height");
+    }
+    const res = mappedRes || spec.defaultResolution;
     applyCommonPayloadFields(payload, merged);
     const facts = { image_count: n, input_images: inputs.length };
     if (spec.resolutionBilled) facts.resolution = res;
@@ -862,9 +1061,18 @@ function buildImagePayload(model, spec, merged, raw) {
 }
 
 function buildPromptPayload(merged) {
-  const prompt = typeof merged.prompt === "string" ? merged.prompt : "";
-  if (!trimmed(prompt)) throw new Error("prompt is required");
-  const payload = { prompt: prompt };
+  const text =
+    typeof merged.text === "string" && trimmed(merged.text)
+      ? merged.text
+      : typeof merged.prompt === "string"
+        ? merged.prompt
+        : "";
+  if (!trimmed(text)) throw new Error("text or prompt is required");
+  const payload = { text: text };
+  const rawImage = firstImageCandidate(merged);
+  if (isNonEmptyMedia(rawImage)) {
+    payload.image = mediaValue(rawImage, "image");
+  }
   applyCommonPayloadFields(payload, merged);
   return { payload: payload, action: "prompt_optimization", facts: { calls: 1 } };
 }
@@ -908,16 +1116,77 @@ function formatMioError(body, fallback) {
   return msg || fallback;
 }
 
+function extractMediaValue(item) {
+  if (typeof item === "string") return trimmed(item);
+  if (!item || typeof item !== "object") return "";
+  const direct = trimmed(
+    item.url ||
+    item.image_url ||
+    item.img_url ||
+    item.image ||
+    item.video_url ||
+    item.video ||
+    item.b64_json ||
+    item.b64_image
+  );
+  if (direct) return direct;
+  if (item.image_url && typeof item.image_url === "object") {
+    return trimmed(item.image_url.url);
+  }
+  if (item.video_url && typeof item.video_url === "object") {
+    return trimmed(item.video_url.url);
+  }
+  return "";
+}
+
 function firstStringArray(value) {
   const out = [];
-  if (typeof value === "string" && trimmed(value)) {
-    out.push(trimmed(value));
-  } else if (Array.isArray(value)) {
+  if (typeof value === "string") {
+    if (trimmed(value)) out.push(trimmed(value));
+    return out;
+  }
+  if (Array.isArray(value)) {
     for (const item of value) {
-      if (typeof item === "string" && trimmed(item)) out.push(trimmed(item));
-      else if (item && typeof item === "object" && trimmed(item.url || item.b64_json)) {
-        out.push(trimmed(item.url || item.b64_json));
+      const s = extractMediaValue(item);
+      if (s) out.push(s);
+    }
+    return out;
+  }
+  if (value && typeof value === "object") {
+    const direct = extractMediaValue(value);
+    if (direct) {
+      out.push(direct);
+      return out;
+    }
+    for (const nested of [
+      value.image_urls,
+      value.image_url,
+      value.images,
+      value.video_urls,
+      value.video_url,
+      value.videos,
+      value.results,
+      value.data,
+      value.urls,
+    ]) {
+      if (nested !== undefined && nested !== null) {
+        const sub = firstStringArray(nested);
+        if (sub.length) return sub;
       }
+    }
+  }
+  return out;
+}
+
+function extractChoicesImages(choices) {
+  const out = [];
+  if (!Array.isArray(choices)) return out;
+  for (const choice of choices) {
+    const content = choice && choice.message && choice.message.content;
+    if (!Array.isArray(content)) continue;
+    for (const part of content) {
+      const s = extractMediaValue(part);
+      if (s) out.push(s);
     }
   }
   return out;
@@ -926,7 +1195,27 @@ function firstStringArray(value) {
 function extractVideos(body) {
   const obj = plainObject(body);
   const output = plainObject(obj.output);
-  for (const cand of [output.video_url, output.videos, output.video, obj.videos, obj.video_url, output.url]) {
+  for (const cand of [
+    output.video_url,
+    output.video_urls,
+    output.videos,
+    output.video,
+    output.results,
+    output.result,
+    output.data,
+    output.media_url,
+    output.media_urls,
+    output.output_url,
+    output.output_urls,
+    output.urls,
+    output.url,
+    obj.videos,
+    obj.video_url,
+    obj.video_urls,
+    obj.data,
+    obj.results,
+    obj.result,
+  ]) {
     const urls = firstStringArray(cand);
     if (urls.length) return urls;
   }
@@ -936,10 +1225,35 @@ function extractVideos(body) {
 function extractImages(body) {
   const obj = plainObject(body);
   const output = plainObject(obj.output);
-  for (const cand of [output.image_url, output.images, output.image, output.results, obj.images, obj.results, output.url]) {
+  for (const cand of [
+    output.image_url,
+    output.image_urls,
+    output.images,
+    output.image,
+    output.results,
+    output.result,
+    output.data,
+    output.artifacts,
+    output.media_url,
+    output.media_urls,
+    output.output_url,
+    output.output_urls,
+    output.urls,
+    output.url,
+    obj.image_url,
+    obj.image_urls,
+    obj.images,
+    obj.results,
+    obj.result,
+    obj.data,
+    obj.urls,
+    obj.url,
+  ]) {
     const urls = firstStringArray(cand);
     if (urls.length) return urls;
   }
+  const fromChoices = extractChoicesImages(output.choices || obj.choices);
+  if (fromChoices.length) return fromChoices;
   return [];
 }
 
@@ -1036,6 +1350,48 @@ export function extractUsageOnComplete(task, _taskResult, body) {
       if (spec.resolutionBilled && trimmed(usage.resolution)) {
         const res = parseImageResolutionFromSize(usage.resolution);
         if (res) settled.resolution = res;
+      }
+    }
+    return settled;
+  }
+
+  if (spec.separateInputSeconds) {
+    const reservedOut = Math.min(MAX_DURATION_SECONDS, reportedNumber(stateFacts.seconds) || spec.maxDuration || 30);
+    const reservedIn = Math.min(MAX_DURATION_SECONDS, reportedNumber(stateFacts.input_seconds));
+    let reportedIn = reportedNumber(
+      usage.input_video_duration !== undefined ? usage.input_video_duration : usage.input_seconds
+    );
+    let reportedOut = reportedNumber(
+      usage.output_video_duration !== undefined
+        ? usage.output_video_duration
+        : usage.output_seconds !== undefined
+          ? usage.output_seconds
+          : output.duration !== undefined
+            ? output.duration
+            : obj.duration
+    );
+    const reportedTotal = reportedNumber(usage.total_duration !== undefined ? usage.total_duration : usage.total_seconds);
+    if (reportedOut <= 0 && reportedTotal > 0) {
+      reportedOut = reportedIn > 0 && reportedTotal > reportedIn ? reportedTotal - reportedIn : reportedTotal;
+    }
+    if (reportedOut <= 0) {
+      reportedOut = reportedNumber(usage.duration !== undefined ? usage.duration : usage.seconds);
+    }
+    if (reportedOut <= 0 || reportedOut > MAX_DURATION_SECONDS) return {};
+    const settledIn =
+      reservedIn > 0
+        ? reportedIn > 0 && reportedIn <= MAX_DURATION_SECONDS
+          ? Math.min(reportedIn, reservedIn)
+          : reservedIn
+        : 0;
+    const settled = Object.assign({}, stateFacts, {
+      seconds: Math.min(reportedOut, reservedOut),
+      input_seconds: settledIn,
+    });
+    if (trimmed(usage.resolution)) {
+      const res = parseVideoResolutionFromSize(usage.resolution);
+      if (res && Array.isArray(spec.resolutions) && spec.resolutions.includes(res)) {
+        settled.resolution = res;
       }
     }
     return settled;
@@ -1302,6 +1658,13 @@ function parseMultipartForm(ctx, filePolicy) {
       req[name] = values[0];
     }
   }
+  if (req.media !== undefined) {
+    try {
+      req.media = JSON.parse(req.media);
+    } catch {
+      throw new Error("media must be a JSON array");
+    }
+  }
   if (req.metadata !== undefined) {
     let parsed;
     try {
@@ -1340,6 +1703,7 @@ const FORWARDED_FIELDS = [
   "seed",
   "mode",
   "video",
+  "media",
   "first_frame",
   "last_frame",
   "last_image",
@@ -1405,7 +1769,7 @@ export const protocols = {
       for (const field of FORWARDED_FIELDS) {
         if (hasOwn(req, field)) requestBody[field] = req[field];
       }
-      const hasMedia = images.length > 0 || isNonEmptyMedia(requestBody.first_frame) || isNonEmptyMedia(requestBody.video);
+      const hasMedia = images.length > 0 || isNonEmptyMedia(requestBody.first_frame) || isNonEmptyMedia(requestBody.video) || (Array.isArray(requestBody.media) && requestBody.media.length > 0);
       return {
         kind: "submit",
         model: canonical,

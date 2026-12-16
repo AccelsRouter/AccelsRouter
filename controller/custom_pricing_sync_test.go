@@ -70,14 +70,30 @@ func TestCustomPricingSyncHostMatching(t *testing.T) {
 }
 
 func TestFetchCustomAlibabaModelsPaginatesWithBearerKey(t *testing.T) {
+	prevDelay, prevBase := customAlibabaPageDelay, customAlibabaRetryBase
+	customAlibabaPageDelay, customAlibabaRetryBase = 0, time.Millisecond
+	t.Cleanup(func() {
+		customAlibabaPageDelay, customAlibabaRetryBase = prevDelay, prevBase
+	})
+
 	pages := map[string]string{
 		"1": `{"success":true,"output":{"total":3,"models":[{"model":"a"},{"model":"b"}]}}`,
 		"2": `{"success":true,"output":{"total":3,"models":[{"model":"c"}]}}`,
 	}
+	page2Calls := 0
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		assert.Equal(t, "/api/v1/models", r.URL.Path)
 		assert.Equal(t, "Bearer sk-test", r.Header.Get("Authorization"))
-		_, _ = w.Write([]byte(pages[r.URL.Query().Get("page_no")]))
+		pageNo := r.URL.Query().Get("page_no")
+		if pageNo == "2" {
+			page2Calls++
+			if page2Calls == 1 {
+				w.Header().Set("Retry-After", "0")
+				w.WriteHeader(http.StatusTooManyRequests)
+				return
+			}
+		}
+		_, _ = w.Write([]byte(pages[pageNo]))
 	}))
 	defer server.Close()
 
@@ -85,6 +101,7 @@ func TestFetchCustomAlibabaModelsPaginatesWithBearerKey(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, models, 3)
 	assert.Equal(t, "c", models[2].Model)
+	assert.Equal(t, 2, page2Calls)
 }
 
 func TestConvertCustomBytePlusPricesToBillingExpr(t *testing.T) {
@@ -838,7 +855,7 @@ func TestParseCustomMiniMaxPricing(t *testing.T) {
 	m3, ok := prices["minimax-m3"]
 	require.True(t, ok)
 	require.Len(t, m3.Tiers, 2)
-	assert.Equal(t, 512000.0, m3.Tiers[0].Upper)
+	assert.Equal(t, 524288.0, m3.Tiers[0].Upper)
 	assert.Equal(t, 0.30, m3.Tiers[0].Input)
 	assert.Equal(t, 0.0, m3.Tiers[1].Upper)
 	assert.Equal(t, 0.60, m3.Tiers[1].Input)
@@ -856,6 +873,12 @@ func TestParseCustomMiniMaxPricing(t *testing.T) {
 	assert.Equal(t, 0.0035, prices["image-01-live"].Input)
 	assert.Equal(t, 100.0, prices["speech-2.8-hd"].Input)
 	assert.Equal(t, 60.0, prices["speech-2.8-turbo"].Input)
+	speechHDExpr, ok := customVendorSyncExpr("speech-2.8-hd", prices["speech-2.8-hd"])
+	require.True(t, ok)
+	assert.Equal(t, `tier("base", u("characters") * 100 / 1000000)`, speechHDExpr)
+	speechTurboExpr, ok := customVendorSyncExpr("speech-2.8-turbo", prices["speech-2.8-turbo"])
+	require.True(t, ok)
+	assert.Equal(t, `tier("base", u("characters") * 60 / 1000000)`, speechTurboExpr)
 
 	expr, ok := customVendorSyncExpr("minimax-m4", m4)
 	require.True(t, ok)
@@ -863,7 +886,13 @@ func TestParseCustomMiniMaxPricing(t *testing.T) {
 
 	m3Expr, ok := customVendorSyncExpr("minimax-m3", m3)
 	require.True(t, ok)
-	assert.Equal(t, `len <= 512000 ? tier("base", p * 0.3 + c * 1.2 + cr * 0.06) : tier("tier_2", p * 0.6 + c * 2.4 + cr * 0.12)`, m3Expr)
+	assert.Equal(t, `len <= 524288 ? tier("base", p * 0.3 + c * 1.2 + cr * 0.06) : tier("tier_2", p * 0.6 + c * 2.4 + cr * 0.12)`, m3Expr)
+
+	// An expression written with `p <= 524288` instead of `len <= 524288` must
+	// still select the upper tier at 524289 when probing output price.
+	currentWithP := `p <= 524288 ? tier("base", p * 0.3088 + c * 1.2353 + cr * 0.0618) : tier("tier_2", p * 0.6176 + c * 2.4706 + cr * 0.1235)`
+	_, _, _, _, below := customChargesBelow(currentWithP, m3Expr, nil)
+	assert.False(t, below)
 }
 
 // An upstream's usage expression for a model no local task plugin serves is

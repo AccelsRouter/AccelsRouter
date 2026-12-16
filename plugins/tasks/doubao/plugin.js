@@ -970,11 +970,33 @@ export function buildSubmitRequest(ctx) {
   // The host protocols map the prompt, images and seconds onto Ark's fields.
   const metadata = req.metadata || {};
   const body = Object.assign({ model: req.model || "", content: [] }, metadata);
-  const imageContent = [];
-  const images = Array.isArray(req.images) ? req.images : [];
-  for (const url of images) imageContent.push({ type: "image_url", image_url: { url: url } });
+  // Fork: Ark only accepts frames as typed content, never as top-level fields.
   const metadataContent = Array.isArray(body.content) ? body.content : [];
+  const images = Array.isArray(req.images) ? req.images : [];
+  if (images.length && body.first_frame) throw new Error("provide the first frame only once");
+  if (images.length > 1 && body.last_frame) throw new Error("provide the last frame only once");
+  const first = images[0] || body.first_frame;
+  const last = images[1] || body.last_frame;
+  delete body.first_frame;
+  delete body.last_frame;
+  if (images.length > 2) throw new Error("use metadata.content with reference_image roles for more than two images");
+  const imageContent = [];
+  const seedance25 = /seedance[-_]2[.-]5/i.test(ctx.upstreamModel || body.model);
+  if (first) {
+    const frame = { type: "image_url", image_url: { url: first } };
+    if (last || seedance25) frame.role = "first_frame";
+    imageContent.push(frame);
+  }
+  if (last) imageContent.push({ type: "image_url", image_url: { url: last }, role: "last_frame" });
   body.content = imageContent.concat(metadataContent).filter((item) => item && item.type !== "text");
+  const keyframes = body.content.filter((item) => item.type === "image_url" && (!item.role || item.role === "first_frame" || item.role === "last_frame"));
+  const firstFrames = keyframes.filter((item) => item.role !== "last_frame").length;
+  const lastFrames = keyframes.length - firstFrames;
+  if (firstFrames > 1 || lastFrames > 1 || (lastFrames && !firstFrames)) throw new Error("provide one first frame and at most one last frame");
+  if (keyframes.length && body.content.some((item) => /^(reference_|video_url$|audio_url$)/.test(item.role || item.type))) {
+    throw new Error("cannot mix first/last frames with reference media");
+  }
+  if (keyframes.length && seedance25) body.ratio = "adaptive";
   const hasReference = body.content.length > 0;
   if (trimmed(req.prompt) || !hasReference) body.content.push({ type: "text", text: req.prompt || "" });
   if (Array.isArray(body.content)) body.content = rewriteDraftTaskContent(body.content, ctx.originTasks);
@@ -1377,6 +1399,30 @@ const legacyRenderers = {
   },
 };
 
+// Expand public reference fields before usage estimation so video inputs are billed.
+function videoMetadata(req) {
+  const metadata = Object.assign({}, req.metadata || {});
+  if (Array.isArray(metadata.content)) metadata.content = metadata.content.slice();
+  for (const key of ["first_frame", "last_frame"]) {
+    if (req[key] == null) continue;
+    if (metadata[key] != null) throw new Error(key + " must be provided once");
+    metadata[key] = req[key];
+  }
+  for (const kind of ["image", "video", "audio"]) {
+    const field = "reference_" + kind + "s";
+    const urls = req[field];
+    if (urls == null) continue;
+    if (!Array.isArray(urls)) throw new Error(field + " must be an array");
+    const type = kind + "_url";
+    for (const url of urls) {
+      if (typeof url !== "string" || !url.trim()) throw new Error(field + " requires non-empty URLs");
+      if (!metadata.content) metadata.content = [];
+      metadata.content.push({ type: type, role: "reference_" + kind, [type]: { url: url.trim() } });
+    }
+  }
+  return metadata;
+}
+
 protocols.openai_video = {
   decodeRequest: function (ctx) {
     if (!ctx.body || (ctx.body.kind !== "json" && ctx.body.kind !== "multipart")) throw new Error("JSON or multipart body required");
@@ -1389,6 +1435,7 @@ protocols.openai_video = {
       const requestBody = Object.assign({}, req, { model: ctx.model });
       // vendorBody carries a native request's own body; clients of this protocol cannot set it.
       delete requestBody.vendorBody;
+      requestBody.metadata = videoMetadata(req);
       // buildSubmitRequest reads seconds; duration is accepted as its alias.
       if (seconds !== undefined) requestBody.seconds = seconds;
       // The OpenAI first-frame reference (input_reference, a URL or data URL)
@@ -1410,7 +1457,7 @@ protocols.openai_video = {
     const req = {};
     const fields = ctx.body.fields || {};
     for (const name of Object.keys(fields)) {
-      req[name] = first(name);
+      req[name] = ["reference_images", "reference_videos", "reference_audios"].includes(name) ? fields[name] : first(name);
     }
     if (req.metadata !== undefined) {
       let parsed;
@@ -1446,6 +1493,7 @@ protocols.openai_video = {
       throw new Error("seconds must be -1 or between 1 and 3600");
     // vendorBody carries a native request's own body; clients of this protocol cannot set it.
     delete req.vendorBody;
+    req.metadata = videoMetadata(req);
     return {
       kind: "submit",
       model: ctx.model,

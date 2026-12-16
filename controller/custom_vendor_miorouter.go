@@ -8,7 +8,7 @@ import (
 	"github.com/QuantumNous/new-api/model"
 )
 
-const customMioRouterProvider = "MioRouter pricing doc (2026-11-17)"
+const customMioRouterProvider = "MioRouter pricing doc (2026-12-10)"
 
 func isCustomMioRouterHost(host string) bool {
 	host = strings.ToLower(strings.TrimSpace(host))
@@ -36,6 +36,25 @@ func customMioRouterVideoPrice(rates []struct {
 		tiers = append(tiers, customVendorTier{
 			When:  map[string]string{"resolution": rate.res},
 			Usage: map[string]float64{"seconds": rate.price},
+		})
+	}
+	return customVendorPrice{
+		Provider: customMioRouterProvider,
+		Input:    tiers[0].Usage["seconds"],
+		Tiers:    tiers,
+	}
+}
+
+func customMioRouterSplitVideoPrice(rates []struct {
+	res      string
+	inPrice  float64
+	outPrice float64
+}) customVendorPrice {
+	tiers := make([]customVendorTier, 0, len(rates))
+	for _, rate := range rates {
+		tiers = append(tiers, customVendorTier{
+			When:  map[string]string{"resolution": rate.res},
+			Usage: map[string]float64{"seconds": rate.outPrice, "input_seconds": rate.inPrice},
 		})
 	}
 	return customVendorPrice{
@@ -88,8 +107,20 @@ func fetchCustomMioRouterVendorPrices() map[string]customVendorPrice {
 		}{res: res, price: price}
 	}
 
+	splitRes := func(res string, inPrice, outPrice float64) struct {
+		res      string
+		inPrice  float64
+		outPrice float64
+	} {
+		return struct {
+			res      string
+			inPrice  float64
+			outPrice float64
+		}{res: res, inPrice: inPrice, outPrice: outPrice}
+	}
+
 	return map[string]customVendorPrice{
-		// Video models (14)
+		// Video models (22)
 		"Berry1.0": customMioRouterVideoPrice([]struct {
 			res   string
 			price float64
@@ -122,6 +153,42 @@ func fetchCustomMioRouterVendorPrices() map[string]customVendorPrice {
 			res   string
 			price float64
 		}{res("2k", 0.28), res("4k", 0.30)}),
+		"Strawberry1.0": customMioRouterVideoPrice([]struct {
+			res   string
+			price float64
+		}{res("480p", 0.053), res("720p", 0.106), res("1080p", 0.212)}),
+		"Strawberry1.0_SD": customMioRouterVideoPrice([]struct {
+			res   string
+			price float64
+		}{res("720p", 0.06), res("1080p", 0.07), res("2k", 0.075), res("4k", 0.10)}),
+		"Strawberry1.0_HD": customMioRouterVideoPrice([]struct {
+			res   string
+			price float64
+		}{res("1080p", 0.12), res("2k", 0.13), res("4k", 0.15)}),
+		"Strawberry1.0_FHD": customMioRouterVideoPrice([]struct {
+			res   string
+			price float64
+		}{res("2k", 0.23), res("4k", 0.25)}),
+		"Strawberry1.0_Turbo": customMioRouterSplitVideoPrice([]struct {
+			res      string
+			inPrice  float64
+			outPrice float64
+		}{splitRes("480p", 0.043, 0.072), splitRes("720p", 0.089, 0.148), splitRes("1080p", 0.178, 0.296)}),
+		"Strawberry1.0_SD_Turbo": customMioRouterSplitVideoPrice([]struct {
+			res      string
+			inPrice  float64
+			outPrice float64
+		}{splitRes("720p", 0.043, 0.075), splitRes("1080p", 0.043, 0.085), splitRes("2k", 0.043, 0.10), splitRes("4k", 0.043, 0.12)}),
+		"Strawberry1.0_HD_Turbo": customMioRouterSplitVideoPrice([]struct {
+			res      string
+			inPrice  float64
+			outPrice float64
+		}{splitRes("1080p", 0.089, 0.14), splitRes("2k", 0.089, 0.15), splitRes("4k", 0.089, 0.17)}),
+		"Strawberry1.0_FHD_Turbo": customMioRouterSplitVideoPrice([]struct {
+			res      string
+			inPrice  float64
+			outPrice float64
+		}{splitRes("2k", 0.178, 0.28), splitRes("4k", 0.178, 0.30)}),
 		"Berry0.2_i2v_pro": customMioRouterVideoPrice([]struct {
 			res   string
 			price float64
@@ -200,6 +267,20 @@ func fetchCustomMioRouterVendorPrices() map[string]customVendorPrice {
 				},
 			},
 		},
+		"Quenepa3.8_flash": {
+			Provider:  customMioRouterProvider,
+			Input:     0.15,
+			Output:    customMioRouterFloatPtr(0.47),
+			CacheRead: customMioRouterFloatPtr(0.016),
+			Tiers: []customVendorTier{
+				{
+					Input:      0.15,
+					Output:     customMioRouterFloatPtr(0.47),
+					CacheRead:  customMioRouterFloatPtr(0.016),
+					CacheWrite: customMioRouterFloatPtr(0.20),
+				},
+			},
+		},
 		"deepseek_v4_flash_0731": {
 			Provider:  customMioRouterProvider,
 			Input:     0.44,
@@ -217,6 +298,26 @@ func fetchCustomMioRouterVendorPrices() map[string]customVendorPrice {
 					Input:     0.22,
 					Output:    customMioRouterFloatPtr(0.66),
 					CacheRead: customMioRouterFloatPtr(0.022),
+				},
+			},
+		},
+		"deepseek_v4.1_flash": {
+			Provider:  customMioRouterProvider,
+			Input:     0.30,
+			Output:    customMioRouterFloatPtr(1.20),
+			CacheRead: customMioRouterFloatPtr(0.006),
+			Tiers: []customVendorTier{
+				{
+					Band:      "peak",
+					Input:     0.30,
+					Output:    customMioRouterFloatPtr(1.20),
+					CacheRead: customMioRouterFloatPtr(0.006),
+				},
+				{
+					Band:      "off_peak",
+					Input:     0.15,
+					Output:    customMioRouterFloatPtr(0.60),
+					CacheRead: customMioRouterFloatPtr(0.003),
 				},
 			},
 		},

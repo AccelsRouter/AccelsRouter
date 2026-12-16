@@ -188,10 +188,9 @@ export async function getSupplierModelCatalog(params: {
 }
 
 export async function compareSupplierModel(
-  modelName: string,
-  sort: string
+  modelName: string
 ): Promise<ApiResponse<SupplierModelOffer[]>> {
-  const query = new URLSearchParams({ model_name: modelName, sort })
+  const query = new URLSearchParams({ model_name: modelName })
   const res = await api.get(
     `/api/admin/suppliers/models/compare?${query.toString()}`
   )

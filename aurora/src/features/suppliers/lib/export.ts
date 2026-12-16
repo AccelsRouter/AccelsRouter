@@ -37,9 +37,8 @@ export function supplierModelCsvHeader(t: Translate): string[] {
     t('Channel'),
     t('Discount (% of list price)'),
     t('Concurrency'),
-    'RPM',
-    'TPM',
     t('Enabled'),
+    t('Tested'),
     t('Remarks'),
   ]
 }
@@ -79,9 +78,8 @@ export function supplierModelCsvRow(
     channelText(model.channel_id, channel?.name),
     discountText(model.discount_pct),
     model.concurrency === null ? '' : String(model.concurrency),
-    model.rpm === null ? '' : String(model.rpm),
-    model.tpm === null ? '' : String(model.tpm),
     model.enabled ? t('Yes') : t('No'),
+    model.tested ? t('Yes') : t('No'),
     model.remark,
   ]
 }
@@ -100,9 +98,8 @@ export function supplierModelExportRow(
     channelText(item.channel_id, item.channel_name),
     discountText(item.discount_pct),
     item.concurrency === null ? '' : String(item.concurrency),
-    item.rpm === null ? '' : String(item.rpm),
-    item.tpm === null ? '' : String(item.tpm),
     item.enabled ? t('Yes') : t('No'),
+    item.tested ? t('Yes') : t('No'),
     item.remark,
   ]
 }

@@ -287,11 +287,28 @@ export function buildSubmitRequest(ctx) {
   // Reject output tiers the model does not offer before any quota is reserved.
   videoResolution(ctx);
   const body = Object.assign({ model: req.model || "", content: [] }, metadata);
-  const imageContent = [];
-  const images = Array.isArray(req.images) ? req.images : [];
-  for (const url of images) imageContent.push({ type: "image_url", image_url: { url: url }, role: "first_frame" });
+  // Fork: Ark only accepts frames as typed content, never as top-level fields.
   const metadataContent = Array.isArray(body.content) ? body.content : [];
+  const images = Array.isArray(req.images) ? req.images : [];
+  if (images.length && body.first_frame) throw new Error("provide the first frame only once");
+  if (images.length > 1 && body.last_frame) throw new Error("provide the last frame only once");
+  const first = images[0] || body.first_frame;
+  const last = images[1] || body.last_frame;
+  delete body.first_frame;
+  delete body.last_frame;
+  if (images.length > 2) throw new Error("use metadata.content with reference_image roles for more than two images");
+  const imageContent = [];
+  if (first) imageContent.push({ type: "image_url", image_url: { url: first }, role: "first_frame" });
+  if (last) imageContent.push({ type: "image_url", image_url: { url: last }, role: "last_frame" });
   body.content = imageContent.concat(metadataContent).filter((item) => item && item.type !== "text");
+  const keyframes = body.content.filter((item) => item.type === "image_url" && (!item.role || item.role === "first_frame" || item.role === "last_frame"));
+  const firstFrames = keyframes.filter((item) => item.role !== "last_frame").length;
+  const lastFrames = keyframes.length - firstFrames;
+  if (firstFrames > 1 || lastFrames > 1 || (lastFrames && !firstFrames)) throw new Error("provide one first frame and at most one last frame");
+  if (keyframes.length && body.content.some((item) => /^(reference_|video_url$|audio_url$)/.test(item.role || item.type))) {
+    throw new Error("cannot mix first/last frames with reference media");
+  }
+  if (keyframes.length && /seedance[-_]2[.-]5/i.test(ctx.upstreamModel || body.model)) body.ratio = "adaptive";
   const hasReference = body.content.length > 0;
   if (trimmed(req.prompt) || !hasReference) body.content.push({ type: "text", text: req.prompt || "" });
   if (req.size && !body.resolution) body.resolution = normalizeResolution(req.size);
@@ -399,6 +416,30 @@ const legacyRenderers = {
   },
 };
 
+// Expand public reference fields before usage estimation so video inputs are billed.
+function videoMetadata(req) {
+  const metadata = Object.assign({}, req.metadata || {});
+  if (Array.isArray(metadata.content)) metadata.content = metadata.content.slice();
+  for (const key of ["first_frame", "last_frame"]) {
+    if (req[key] == null) continue;
+    if (metadata[key] != null) throw new Error(key + " must be provided once");
+    metadata[key] = req[key];
+  }
+  for (const kind of ["image", "video", "audio"]) {
+    const field = "reference_" + kind + "s";
+    const urls = req[field];
+    if (urls == null) continue;
+    if (!Array.isArray(urls)) throw new Error(field + " must be an array");
+    const type = kind + "_url";
+    for (const url of urls) {
+      if (typeof url !== "string" || !url.trim()) throw new Error(field + " requires non-empty URLs");
+      if (!metadata.content) metadata.content = [];
+      metadata.content.push({ type: type, role: "reference_" + kind, [type]: { url: url.trim() } });
+    }
+  }
+  return metadata;
+}
+
 export const protocols = {
   openai_responses: {
     decodeRequest: function (ctx) {
@@ -476,6 +517,10 @@ export const protocols = {
         req = {};
         const fields = ctx.body.fields || {};
         for (const name of Object.keys(fields)) {
+          if (["reference_images", "reference_videos", "reference_audios"].includes(name)) {
+            req[name] = fields[name];
+            continue;
+          }
           if (fields[name].length > 1) throw new Error(name + " must be provided once");
           req[name] = fields[name][0];
         }
@@ -508,16 +553,16 @@ export const protocols = {
       for (const image of [req.image, req.input_reference].concat(Array.isArray(req.images) ? req.images : [])) {
         if (trimmed(image) && !images.includes(trimmed(image))) images.push(trimmed(image));
       }
-      const metadata = Object.assign({}, req.metadata || {});
+      const metadata = videoMetadata(req);
       if (Object.prototype.hasOwnProperty.call(req, "resolution")) metadata.resolution = req.resolution;
       else if (req.size && !metadata.resolution) metadata.resolution = normalizeResolution(req.size);
       if (Object.prototype.hasOwnProperty.call(req, "ratio")) metadata.ratio = req.ratio;
-      if (!prompt && !images.length && !Array.isArray(metadata.content)) throw new Error("prompt is required");
+      if (!prompt && !images.length && !metadata.first_frame && !Array.isArray(metadata.content)) throw new Error("prompt is required");
       const requestBody = { model: ctx.model, prompt: prompt, metadata: metadata };
       if (images.length) requestBody.images = images;
       if (seconds !== undefined) requestBody.seconds = Number(seconds);
       if (Object.prototype.hasOwnProperty.call(req, "size")) requestBody.size = req.size;
-      const hasReference = images.length > 0 || (Array.isArray(metadata.content) && metadata.content.some((item) => item && item.type !== "text"));
+      const hasReference = images.length > 0 || Boolean(metadata.first_frame) || (Array.isArray(metadata.content) && metadata.content.some((item) => item && item.type !== "text"));
       return { kind: "submit", model: ctx.model, action: hasReference ? "image_to_video" : "text_to_video", requestBody: requestBody };
     },
     render: function (ctx, task) {

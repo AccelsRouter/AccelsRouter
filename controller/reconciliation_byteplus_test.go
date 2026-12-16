@@ -27,6 +27,8 @@ func TestBytePlusBillEntries(t *testing.T) {
 		{ExpenseTime: "2026-10-09 12:55:00-2026-10-09 13:00:00", ConfigName: "Seedream-4.0", ChargeItemCode: "Seedream_4.0_t2i", Count: "3", Unit: "images", PayableAmount: "0.09"},
 		// Day 20-29: the start stamp itself contains "-20".
 		{ExpenseTime: "2026-10-20 16:10:00-2026-10-20 16:15:00", ConfigName: "DeepSeek-V4.1-flash", ChargeItemCode: "DeepSeek_V4.1_flash_inference_peak_prompt_ap-southeast-1_realtime", Count: "1", Unit: "K tokens", PayableAmount: "0.001"},
+		// Video generation tokens (ModelArk_video_generation) without "output"/"completion" in ChargeItemCode belong to CompletionTokens.
+		{ExpenseTime: "2026-10-20 16:10:00-2026-10-20 16:15:00", Product: "ModelArk_video_generation", ConfigName: "dreamina-seedance-2-5", ChargeItemCode: "dreamina_seedance_2_5_video_token_ap-southeast-1", Count: "108", Unit: "K tokens", DiscountBillAmount: "1.1652", PayableAmount: "1.1652"},
 		// Not model usage: a resource-pack purchase and object storage.
 		{ExpenseTime: "2026-10-01 00:00:00-2026-10-01 00:05:00", BillCategory: "Consumption-purchase", Product: "ModelArk_resource_packages", ConfigName: "Seed-2.0-pro-free-inference-res-pack", Count: "500000", Unit: "tokens", PayableAmount: "0.00"},
 		{ExpenseTime: "2026-10-01 00:00:00-2026-10-01 00:05:00", BillCategory: "Consumption-usage", Product: "TOS", ConfigName: "TOS", ChargeItemCode: "standard_storage_ap-southeast-1", Count: "0.046", Unit: "GiB", PayableAmount: "0.00"},
@@ -43,6 +45,7 @@ func TestBytePlusBillEntries(t *testing.T) {
 		{Wall: w2, Model: "Seed-2.0-lite", CompletionTokens: 1234, Cost: 0, Payable: 0.1},
 		{Wall: w2, Model: "Seedream-4.0", UsageUnit: "images", UsageAmount: 3, Cost: 0, Payable: 0.09},
 		{Wall: w3, Model: "DeepSeek-V4.1-flash", PromptTokens: 1000, Cost: 0, Payable: 0.001},
+		{Wall: w3, Model: "dreamina-seedance-2-5", CompletionTokens: 108000, Cost: 1.1652, Payable: 1.1652},
 	}, entries)
 
 	_, err = bytePlusBillEntries([]bytePlusBillRow{{ExpenseTime: "-", ConfigName: "x", Count: "1", Unit: "K tokens", PayableAmount: "0"}})

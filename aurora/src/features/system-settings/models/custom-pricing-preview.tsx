@@ -39,6 +39,7 @@ import {
   getTimeBandPrices,
   getUsagePriceText,
   getUnitPriceText,
+  getVendorCacheDiff,
   matchesVendorPrice,
   type PriceSegment,
   type TierPriceLine,
@@ -189,11 +190,14 @@ export function CustomPricingPreview() {
               provider: string
               input: number
               output: number | null
+              cache_read?: number | null
               syncable?: boolean
               tiers?: Array<{
                 upper: number
                 input: number
                 output: number | null
+                cache_read?: number | null
+                cache_write?: number | null
                 band?: string
                 usage?: Record<string, number>
                 when?: Record<string, string>
@@ -224,7 +228,9 @@ export function CustomPricingPreview() {
             const offPeak = band('off_peak')
             const usage = price.tiers?.find((tier) => tier.usage)?.usage
             let usageKind: VendorPrice['usage'] = 'image'
-            if (usage && 'tokens' in usage) usageKind = 'token'
+            if (usage && ('tokens' in usage || 'characters' in usage)) {
+              usageKind = 'token'
+            }
             if (usage && 'generated_3d_files' in usage) usageKind = '3d-file'
             const lengthTiers = price.tiers?.filter(
               (tier) => !tier.band && !tier.usage
@@ -232,7 +238,11 @@ export function CustomPricingPreview() {
             return [
               model,
               {
-                price: { input: price.input, output: price.output },
+                price: {
+                  input: price.input,
+                  output: price.output,
+                  cacheRead: price.cache_read ?? null,
+                },
                 source: price.provider,
                 syncable: price.syncable === true,
                 ...(usage && {
@@ -244,16 +254,28 @@ export function CustomPricingPreview() {
                 tiers: lengthTiers?.length
                   ? lengthTiers.map((tier) => ({
                       upper: tier.upper,
-                      price: { input: tier.input, output: tier.output },
+                      price: {
+                        input: tier.input,
+                        output: tier.output,
+                        cacheRead: tier.cache_read ?? null,
+                        cacheWrite: tier.cache_write ?? null,
+                      },
                     }))
                   : undefined,
                 bands:
                   peak && offPeak
                     ? {
-                        peak: { input: peak.input, output: peak.output },
+                        peak: {
+                          input: peak.input,
+                          output: peak.output,
+                          cacheRead: peak.cache_read ?? null,
+                          cacheWrite: peak.cache_write ?? null,
+                        },
                         offPeak: {
                           input: offPeak.input,
                           output: offPeak.output,
+                          cacheRead: offPeak.cache_read ?? null,
+                          cacheWrite: offPeak.cache_write ?? null,
                         },
                       }
                     : undefined,
@@ -775,7 +797,11 @@ export function CustomPricingPreview() {
 
   // A vendor price with tiers is shown for the tier covering each range; one
   // without covers the base range only.
-  const vendorCell = (model: string, segment?: PriceSegment) => {
+  const vendorCell = (
+    model: string,
+    segment?: PriceSegment,
+    currentForCacheDiff?: PricingSyncValues
+  ) => {
     const entry = vendor[model]
     const tier =
       entry?.tiers && segment
@@ -826,7 +852,44 @@ export function CustomPricingPreview() {
       >
         {tierLines ? tierList(tierLines) : text}
         {entry?.bands && !hidden && peakLabel(unitText(entry.bands.offPeak))}
+        {!segment &&
+          currentForCacheDiff &&
+          cacheDiffLines(model, currentForCacheDiff, 'vendor')}
       </td>
+    )
+  }
+
+  const cacheDiffLines = (
+    model: string,
+    current: PricingSyncValues,
+    side: 'current' | 'vendor'
+  ) => {
+    const entry = vendor[model]
+    if (!entry || entry.usage) return null
+    const diff = getVendorCacheDiff(current, entry)
+    if (!diff) return null
+    const items: string[] = []
+    if (
+      diff.vendorCacheRead !== undefined &&
+      diff.currentCacheRead !== undefined
+    ) {
+      const val =
+        side === 'current' ? diff.currentCacheRead : diff.vendorCacheRead
+      items.push(`${t('Cache Read')} ${formatUnit(val)}`)
+    }
+    if (
+      diff.vendorCacheWrite !== undefined &&
+      diff.currentCacheWrite !== undefined
+    ) {
+      const val =
+        side === 'current' ? diff.currentCacheWrite : diff.vendorCacheWrite
+      items.push(`${t('Cache Write')} ${formatUnit(val)}`)
+    }
+    if (!items.length) return null
+    return (
+      <div className='text-[11px] text-amber-600 dark:text-amber-400'>
+        {items.join(' · ')}
+      </div>
     )
   }
 
@@ -1166,8 +1229,20 @@ export function CustomPricingPreview() {
                             <td className='text-muted-foreground text-right tabular-nums'>
                               {currentCell(row)}
                               {row.sellOffPeak && peakLabel(row.sellOffPeak)}
+                              {row.problems.includes('vendor') &&
+                                cacheDiffLines(
+                                  row.model,
+                                  row.current,
+                                  'current'
+                                )}
                             </td>
-                            {vendorCell(row.model)}
+                            {vendorCell(
+                              row.model,
+                              undefined,
+                              row.problems.includes('vendor')
+                                ? row.current
+                                : undefined
+                            )}
                             <td />
                           </>
                         )}

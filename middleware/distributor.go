@@ -915,13 +915,22 @@ func SetupContextForSelectedChannel(c *gin.Context, channel *model.Channel, mode
 		var selected *jsplugin.LoadedPlugin
 		var generation *jsplugin.RoutingGeneration
 		if value, exists := c.Get(jsplugin.ContextKeyPinnedEndpoint); exists {
-			if pinned, ok := value.(jsplugin.PinnedEndpoint); ok && index < len(pinned.Candidates) && pinned.Candidates[index].Plugin != pinned.Plugin {
+			if pinned, ok := value.(jsplugin.PinnedEndpoint); ok && index < len(pinned.Candidates) {
 				candidate := pinned.Candidates[index]
-				previousPlugin, selected, generation = pinned.Plugin.Meta.Key, candidate.Plugin, pinned.Generation
-				pinned.Plugin = candidate.Plugin
-				pinned.Protocol = candidate.Protocol
-				pinned.Operation = candidate.Operation
-				c.Set(jsplugin.ContextKeyPinnedEndpoint, pinned)
+				desiredMapped := ""
+				if candidate.Model != "" && candidate.Model != pinned.Model {
+					desiredMapped = candidate.Model
+				}
+				if candidate.Plugin != pinned.Plugin || pinned.MappedModel != desiredMapped {
+					if candidate.Plugin != pinned.Plugin {
+						previousPlugin, selected, generation = pinned.Plugin.Meta.Key, candidate.Plugin, pinned.Generation
+					}
+					pinned.Plugin = candidate.Plugin
+					pinned.Protocol = candidate.Protocol
+					pinned.Operation = candidate.Operation
+					pinned.MappedModel = desiredMapped
+					c.Set(jsplugin.ContextKeyPinnedEndpoint, pinned)
+				}
 			}
 		} else if value, exists := c.Get(jsplugin.ContextKeyPinnedRoute); exists {
 			if pinned, ok := value.(jsplugin.PinnedRoute); ok && pinned.Plugin != nil && pinned.Candidates[index].Plugin != pinned.Plugin {

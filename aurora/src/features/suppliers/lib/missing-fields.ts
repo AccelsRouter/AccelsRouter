@@ -48,8 +48,6 @@ function isBlankModel(model: SupplierModel): boolean {
     !model.source &&
     model.discount_pct === null &&
     model.concurrency === null &&
-    model.rpm === null &&
-    model.tpm === null &&
     !model.remark.trim()
   )
 }
