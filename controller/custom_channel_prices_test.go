@@ -387,10 +387,12 @@ func TestMuleRouterChannelPricingSyncRecordAndReconciliation(t *testing.T) {
 	})
 	require.True(t, handled)
 	require.NoError(t, err)
-	require.Contains(t, syncData, "wan2.2-i2v-spicy")
-	require.Contains(t, syncData, "carrothub-papaya-1.0")
-	wanEntry := syncData["wan2.2-i2v-spicy"].(map[string]any)
-	assert.Contains(t, wanEntry["billing_expr"], `+ 0.001`)
+	effectiveMule := effectivePricingSyncData(syncData)
+	muleModes := effectiveMule[billing_setting.BillingModeField].(map[string]any)
+	muleExprs := effectiveMule[billing_setting.BillingExprField].(map[string]any)
+	assert.Equal(t, billing_setting.BillingModeTieredExpr, muleModes["wan2.2-i2v-spicy"])
+	assert.Equal(t, billing_setting.BillingModeTieredExpr, muleModes["carrothub-papaya-1.0"])
+	assert.Contains(t, muleExprs["wan2.2-i2v-spicy"], `+ 0.001`)
 
 	base := "https://api.mulerouter.ai"
 	channel := &model.Channel{
@@ -472,49 +474,43 @@ func TestMioRouterCatalogSyncChannelRecordingAndReconciliation(t *testing.T) {
 	})
 	require.True(t, handled)
 	require.NoError(t, err)
-	require.Len(t, syncData, 45)
+	effective := effectivePricingSyncData(syncData)
+	syncModes := effective[billing_setting.BillingModeField].(map[string]any)
+	syncExprs := effective[billing_setting.BillingExprField].(map[string]any)
+	require.Len(t, syncModes, 45)
+	require.Len(t, syncExprs, 45)
 
-	dsEntry := syncData["deepseek_v4_flash_0731"].(map[string]any)
-	assert.Contains(t, dsEntry["billing_expr"], `hour("Asia/Shanghai") >= 8 && hour("Asia/Shanghai") < 22`)
-	assert.Contains(t, dsEntry["billing_expr"], `p * 0.44 + cr * 0.044 + c * 1.32`)
-	assert.Contains(t, dsEntry["billing_expr"], `p * 0.22 + cr * 0.022 + c * 0.66`)
+	assert.Contains(t, syncExprs["deepseek_v4_flash_0731"], `hour("Asia/Shanghai") >= 8 && hour("Asia/Shanghai") < 22`)
+	assert.Contains(t, syncExprs["deepseek_v4_flash_0731"], `p * 0.44 + cr * 0.044 + c * 1.32`)
+	assert.Contains(t, syncExprs["deepseek_v4_flash_0731"], `p * 0.22 + cr * 0.022 + c * 0.66`)
 
-	ds41Entry := syncData["deepseek_v4.1_flash"].(map[string]any)
-	assert.Contains(t, ds41Entry["billing_expr"], `hour("Asia/Shanghai") >= 8 && hour("Asia/Shanghai") < 22`)
-	assert.Contains(t, ds41Entry["billing_expr"], `p * 0.3 + cr * 0.006 + c * 1.2`)
-	assert.Contains(t, ds41Entry["billing_expr"], `p * 0.15 + cr * 0.003 + c * 0.6`)
+	assert.Contains(t, syncExprs["deepseek_v4.1_flash"], `hour("Asia/Shanghai") >= 8 && hour("Asia/Shanghai") < 22`)
+	assert.Contains(t, syncExprs["deepseek_v4.1_flash"], `p * 0.3 + cr * 0.006 + c * 1.2`)
+	assert.Contains(t, syncExprs["deepseek_v4.1_flash"], `p * 0.15 + cr * 0.003 + c * 0.6`)
 
-	q38Entry := syncData["Quenepa3.8_max"].(map[string]any)
-	assert.Equal(t, `tier("base", p * 2 + c * 6 + cr * 0.25 + cc * 2.5)`, q38Entry["billing_expr"])
+	assert.Equal(t, `tier("base", p * 2 + c * 6 + cr * 0.25 + cc * 2.5)`, syncExprs["Quenepa3.8_max"])
+	assert.Equal(t, `tier("base", p * 0.15 + c * 0.47 + cr * 0.016 + cc * 0.2)`, syncExprs["Quenepa3.8_flash"])
 
-	q38FlashEntry := syncData["Quenepa3.8_flash"].(map[string]any)
-	assert.Equal(t, `tier("base", p * 0.15 + c * 0.47 + cr * 0.016 + cc * 0.2)`, q38FlashEntry["billing_expr"])
+	assert.Contains(t, syncExprs["Strawberry1.0_SD_Turbo"], `u("seconds") * 0.085`)
+	assert.Contains(t, syncExprs["Strawberry1.0_SD_Turbo"], `u("input_seconds") * 0.043`)
 
-	strawSDTurboEntry := syncData["Strawberry1.0_SD_Turbo"].(map[string]any)
-	assert.Contains(t, strawSDTurboEntry["billing_expr"], `u("seconds") * 0.085`)
-	assert.Contains(t, strawSDTurboEntry["billing_expr"], `u("input_seconds") * 0.043`)
+	assert.Contains(t, syncExprs["Berry0.7_i2v_pro"], `u("seconds") * 0.13`)
+	assert.Contains(t, syncExprs["Berry0.7_i2v_pro"], `u("seconds") * 0.2`)
 
-	berry07ProEntry := syncData["Berry0.7_i2v_pro"].(map[string]any)
-	assert.Contains(t, berry07ProEntry["billing_expr"], `u("seconds") * 0.13`)
-	assert.Contains(t, berry07ProEntry["billing_expr"], `u("seconds") * 0.2`)
-
-	berry06FlashEntry := syncData["Berry0.6_i2v_flash"].(map[string]any)
-	assert.Contains(t, berry06FlashEntry["billing_expr"], `u("audio") == true`)
-	assert.Contains(t, berry06FlashEntry["billing_expr"], `u("seconds") * 0.05`)
-	assert.Contains(t, berry06FlashEntry["billing_expr"], `u("seconds") * 0.025`)
-	assert.Contains(t, berry06FlashEntry["billing_expr"], `u("seconds") * 0.075`)
-	assert.Contains(t, berry06FlashEntry["billing_expr"], `u("seconds") * 0.0375`)
+	assert.Contains(t, syncExprs["Berry0.6_i2v_flash"], `u("audio") == true`)
+	assert.Contains(t, syncExprs["Berry0.6_i2v_flash"], `u("seconds") * 0.05`)
+	assert.Contains(t, syncExprs["Berry0.6_i2v_flash"], `u("seconds") * 0.025`)
+	assert.Contains(t, syncExprs["Berry0.6_i2v_flash"], `u("seconds") * 0.075`)
+	assert.Contains(t, syncExprs["Berry0.6_i2v_flash"], `u("seconds") * 0.0375`)
 
 	for _, name := range []string{"Berry0.7_i2v", "Berry0.7", "Berry0.7_videoedit", "Berry0.5_i2v_preview"} {
-		require.Contains(t, syncData, name)
+		require.Contains(t, syncExprs, name)
 	}
 
-	q3ProEntry := syncData["Quenepa_image_3.0_pro"].(map[string]any)
-	assert.Contains(t, q3ProEntry["billing_expr"], `u("image_count") * 0.04 + u("input_images") * 0.003`)
-	assert.Contains(t, q3ProEntry["billing_expr"], `u("image_count") * 0.075 + u("input_images") * 0.003`)
+	assert.Contains(t, syncExprs["Quenepa_image_3.0_pro"], `u("image_count") * 0.04 + u("input_images") * 0.003`)
+	assert.Contains(t, syncExprs["Quenepa_image_3.0_pro"], `u("image_count") * 0.075 + u("input_images") * 0.003`)
 
-	promptEntry := syncData["Zimage1.0_pro_prompt"].(map[string]any)
-	assert.Equal(t, `tier("base", u("calls") * 0.001)`, promptEntry["billing_expr"])
+	assert.Equal(t, `tier("base", u("calls") * 0.001)`, syncExprs["Zimage1.0_pro_prompt"])
 
 	now := time.Now().UTC().Unix()
 	for _, name := range []string{"Berry1.0_SD_Turbo", "Papaya1.0", "Quenepa_image_3.0"} {
@@ -535,7 +531,7 @@ func TestMioRouterCatalogSyncChannelRecordingAndReconciliation(t *testing.T) {
 	require.NoError(t, db.Create(channel).Error)
 
 	// Syncing from a MioRouter channel with model_mapping also emits prices
-	// under each mapped external model name.
+	// under each mapped external model name in ratio_sync's effective format.
 	mappedSync, handled, err := fetchCustomPricingSync(t.Context(), nil, dto.UpstreamDTO{
 		ID:      channel.Id,
 		Name:    channel.Name,
@@ -543,9 +539,11 @@ func TestMioRouterCatalogSyncChannelRecordingAndReconciliation(t *testing.T) {
 	})
 	require.True(t, handled)
 	require.NoError(t, err)
-	assert.Equal(t, mappedSync["Berry1.0"], mappedSync["wan3.0-video"])
-	assert.Equal(t, mappedSync["Berry0.6_i2v_flash"], mappedSync["wan2.6-I2V-flash"])
-	assert.Equal(t, mappedSync["Quenepa3.8_max"], mappedSync["qwen3.8-max"])
+	effectiveMapped := effectivePricingSyncData(mappedSync)
+	mappedExprs := effectiveMapped[billing_setting.BillingExprField].(map[string]any)
+	assert.Equal(t, mappedExprs["Berry1.0"], mappedExprs["wan3.0-video"])
+	assert.Equal(t, mappedExprs["Berry0.6_i2v_flash"], mappedExprs["wan2.6-I2V-flash"])
+	assert.Equal(t, mappedExprs["Quenepa3.8_max"], mappedExprs["qwen3.8-max"])
 
 	// Skips /api/pricing HTTP call and records catalog prices under the channel.
 	written, err := recordCustomChannelPrices(t.Context())
