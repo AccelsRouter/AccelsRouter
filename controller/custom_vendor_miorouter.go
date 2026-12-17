@@ -201,6 +201,32 @@ func fetchCustomMioRouterVendorPrices() map[string]customVendorPrice {
 			res   string
 			price float64
 		}{res("720p", 0.13), res("1080p", 0.20)}),
+		"Berry0.7_i2v": customMioRouterVideoPrice([]struct {
+			res   string
+			price float64
+		}{res("720p", 0.10), res("1080p", 0.15)}),
+		"Berry0.7": customMioRouterVideoPrice([]struct {
+			res   string
+			price float64
+		}{res("720p", 0.10), res("1080p", 0.15)}),
+		"Berry0.6_i2v_flash": {
+			Provider: customMioRouterProvider,
+			Input:    0.05,
+			Tiers: []customVendorTier{
+				{When: map[string]string{"resolution": "720p", "audio": "true"}, Usage: map[string]float64{"seconds": 0.05}},
+				{When: map[string]string{"resolution": "720p", "audio": "false"}, Usage: map[string]float64{"seconds": 0.025}},
+				{When: map[string]string{"resolution": "1080p", "audio": "true"}, Usage: map[string]float64{"seconds": 0.075}},
+				{When: map[string]string{"resolution": "1080p", "audio": "false"}, Usage: map[string]float64{"seconds": 0.0375}},
+			},
+		},
+		"Berry0.7_videoedit": customMioRouterVideoPrice([]struct {
+			res   string
+			price float64
+		}{res("720p", 0.10), res("1080p", 0.15)}),
+		"Berry0.5_i2v_preview": customMioRouterVideoPrice([]struct {
+			res   string
+			price float64
+		}{res("480p", 0.05), res("720p", 0.10), res("1080p", 0.15)}),
 		"Blueberry1.1": customMioRouterVideoPrice([]struct {
 			res   string
 			price float64
@@ -326,8 +352,8 @@ func fetchCustomMioRouterVendorPrices() map[string]customVendorPrice {
 	}
 }
 
-func customMioRouterPricingSyncData() (map[string]any, error) {
-	prices := make(map[string]customVendorPrice)
+func customMioRouterPricingSyncData(channelID int) (map[string]any, error) {
+	prices := fetchCustomMioRouterVendorPrices()
 	if model.DB != nil {
 		var rows []model.CustomVendorPrice
 		if err := model.DB.Where("source = ?", "miorouter").Find(&rows).Error; err != nil {
@@ -349,18 +375,48 @@ func customMioRouterPricingSyncData() (map[string]any, error) {
 			}
 		}
 	}
-	if len(prices) == 0 {
-		prices = fetchCustomMioRouterVendorPrices()
-	}
+	canonicalExprs := make(map[string]string, len(prices))
+	byFold := make(map[string]string, len(prices))
 	data := make(map[string]any, len(prices))
 	for name, price := range prices {
 		expr, ok := customVendorSyncExpr(name, price)
 		if !ok {
 			continue
 		}
+		canonicalExprs[name] = expr
+		byFold[strings.ToLower(name)] = name
 		data[name] = map[string]any{
 			"billing_mode": "expression",
 			"billing_expr": expr,
+		}
+	}
+	if channelID > 0 && model.DB != nil {
+		if ch, err := model.GetChannelById(channelID, false); err == nil && ch != nil && !model.IsByokChannel(channelID) {
+			if raw := ch.GetModelMapping(); raw != "" && raw != "{}" {
+				mapping := make(map[string]string)
+				if err := common.UnmarshalJsonStr(raw, &mapping); err == nil {
+					for served, mapped := range mapping {
+						served = strings.TrimSpace(served)
+						mapped = strings.TrimSpace(mapped)
+						if served == "" || mapped == "" {
+							continue
+						}
+						expr, ok := canonicalExprs[mapped]
+						if !ok {
+							if canonical, found := byFold[strings.ToLower(mapped)]; found {
+								expr, ok = canonicalExprs[canonical]
+							}
+						}
+						if !ok {
+							continue
+						}
+						data[served] = map[string]any{
+							"billing_mode": "expression",
+							"billing_expr": expr,
+						}
+					}
+				}
+			}
 		}
 	}
 	return data, nil
