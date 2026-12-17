@@ -6,6 +6,7 @@ import (
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/model"
+	"github.com/QuantumNous/new-api/setting/billing_setting"
 )
 
 const customMioRouterProvider = "MioRouter pricing doc (2026-12-10)"
@@ -377,7 +378,8 @@ func customMioRouterPricingSyncData(channelID int) (map[string]any, error) {
 	}
 	canonicalExprs := make(map[string]string, len(prices))
 	byFold := make(map[string]string, len(prices))
-	data := make(map[string]any, len(prices))
+	modes := make(map[string]string, len(prices))
+	exprs := make(map[string]string, len(prices))
 	for name, price := range prices {
 		expr, ok := customVendorSyncExpr(name, price)
 		if !ok {
@@ -385,10 +387,8 @@ func customMioRouterPricingSyncData(channelID int) (map[string]any, error) {
 		}
 		canonicalExprs[name] = expr
 		byFold[strings.ToLower(name)] = name
-		data[name] = map[string]any{
-			"billing_mode": "expression",
-			"billing_expr": expr,
-		}
+		modes[name] = billing_setting.BillingModeTieredExpr
+		exprs[name] = expr
 	}
 	if channelID > 0 && model.DB != nil {
 		if ch, err := model.GetChannelById(channelID, false); err == nil && ch != nil && !model.IsByokChannel(channelID) {
@@ -410,14 +410,15 @@ func customMioRouterPricingSyncData(channelID int) (map[string]any, error) {
 						if !ok {
 							continue
 						}
-						data[served] = map[string]any{
-							"billing_mode": "expression",
-							"billing_expr": expr,
-						}
+						modes[served] = billing_setting.BillingModeTieredExpr
+						exprs[served] = expr
 					}
 				}
 			}
 		}
 	}
-	return data, nil
+	return map[string]any{
+		billing_setting.BillingModeField: modes,
+		billing_setting.BillingExprField: exprs,
+	}, nil
 }
