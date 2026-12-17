@@ -427,6 +427,24 @@ func TestParseCustomByteDancePricing(t *testing.T) {
 	_, ok = customVendorSyncExpr("doubao-seedance-2-0-fast", volcengine["doubao-seedance-2-0-fast"])
 	assert.False(t, ok)
 
+	current, err := parseCustomVolcenginePricing([]byte(`
+|模型名称|条件|输入<br><br>非音频<br>元/M token|输入<br>音频|缓存命中<br>非音频|缓存命中<br>音频|输出|
+|---|---|---|---|---|---|---|
+|Doubao-Seed-2.1-lite|输入长度 [0, 1024]|0.80|12|0.16|2.40|2.70|
+
+|模型|输出视频分辨率|在线推理单价<br>输入不含视频|在线推理单价<br>输入包含视频|
+|---|---|---|---|
+|Doubao-Seedance-2.0-fast|480p、720p|37.00|22.00|
+|Doubao-Seedance-2.5|480p、720p|70|42|
+||1080p|77|-|
+`))
+	require.NoError(t, err)
+	for _, name := range []string{"doubao-seed-2-1-lite", "doubao-seedance-2-0-fast"} {
+		require.Contains(t, current, name)
+		assert.Equal(t, volcengine[name], current[name])
+	}
+	assert.NotContains(t, current, "doubao-seedance-2-5", "a missing tier must not silently change the model price")
+
 	// Without the rate nothing is read: the payment exchange rate is no substitute.
 	setRate("")
 	_, err = parseCustomVolcenginePricing(customVendorFixture(t, "volcengine.md"))
@@ -502,6 +520,29 @@ func assertCustomVendorPrice(t *testing.T, prices map[string]customVendorPrice, 
 	assert.InDelta(t, input, price.Input, 1e-9, model)
 	require.NotNil(t, price.Output, model)
 	assert.InDelta(t, output, *price.Output, 1e-9, model)
+}
+
+func TestCustomGoogleHTMLPricing(t *testing.T) {
+	page := "## Pro\n*[`gemini-3.1-pro-preview`](/docs/models/pro)*\n" + `
+<table>
+<tr><th>Feature</th><th>Free Tier</th><th>Paid Tier, per 1M tokens in USD</th></tr>
+<tr><th>Input price</th><th>Free</th><th>$2.00, prompts <= 200k tokens<br>$4.00, prompts > 200k tokens</th></tr>
+<tr><td>Output price (including thinking tokens)</td><td>Free</td><td>$12, prompts &lt;= 200k<br>$18, prompts &gt; 200k</td></tr>
+<tr><td>Context caching price</td><td>Free</td><td>$0.20, prompts <= 200k<br>$0.40, prompts > 200k</td></tr>
+</table>
+Batch
+<table><tr><th>Input price</th><th>Free</th><th>$1</th></tr></table>`
+	prices, err := parseCustomGooglePricing([]byte(page), time.Date(2026, 12, 16, 12, 0, 0, 0, time.UTC))
+	require.NoError(t, err)
+	assertCustomVendorPrice(t, prices, "gemini-3.1-pro-preview", 2, 12)
+	tiers := prices["gemini-3.1-pro-preview"].Tiers
+	require.Len(t, tiers, 2)
+	assert.Equal(t, 200000.0, tiers[0].Upper)
+	assert.Equal(t, 4.0, tiers[1].Input)
+	require.NotNil(t, tiers[1].Output)
+	assert.Equal(t, 18.0, *tiers[1].Output)
+	require.NotNil(t, tiers[1].CacheRead)
+	assert.Equal(t, 0.4, *tiers[1].CacheRead)
 }
 
 func TestCustomVendorPageParsers(t *testing.T) {

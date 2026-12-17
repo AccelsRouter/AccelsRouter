@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"html"
 	"maps"
 	"net/http"
 	"regexp"
@@ -23,6 +24,9 @@ const (
 )
 
 var (
+	customGoogleRow       = regexp.MustCompile(`(?is)<tr\b[^>]*>(.*?)</tr>`)
+	customGoogleCell      = regexp.MustCompile(`(?is)<t[hd]\b[^>]*>(.*?)</t[hd]>`)
+	customGoogleMarkup    = regexp.MustCompile(`</?[a-zA-Z][^>]*>`)
 	customGoogleTag       = regexp.MustCompile(`\{%[^%]*%\}`)
 	customGoogleModelID   = regexp.MustCompile("\\*\\[`([^`]+)`\\]")
 	customGoogleAmount    = regexp.MustCompile(`\$([0-9][0-9,]*(?:\.[0-9]+)?)`)
@@ -133,6 +137,58 @@ func customGoogleCellPrices(cell string, day time.Time) (text, audio, image *cus
 	return text, audio, image, true
 }
 
+// Only the first table is standard pricing. Later tables can contain batch
+// discounts. Keep literal prompt comparisons (<= and >) when removing tags.
+func customGoogleStandardPrices(section string) (string, map[string]string) {
+	head, rest, legacy := strings.Cut(section, "{% table %}")
+	var rows [][]string
+	paid := 2
+	if legacy {
+		table, _, _ := strings.Cut(rest, "{% /table %}")
+		if !strings.Contains(table, "per 1M tokens") {
+			return head, nil
+		}
+		for row := range strings.SplitSeq(table, "\n  ---") {
+			parts := strings.Split("\n"+row, "\n  * ")
+			if len(parts) == 4 {
+				rows = append(rows, parts[1:])
+			}
+		}
+	} else {
+		head, rest, _ = strings.Cut(section, "<table")
+		table, _, closed := strings.Cut(rest, "</table>")
+		if !closed {
+			return head, nil
+		}
+		for _, row := range customGoogleRow.FindAllStringSubmatch(table, -1) {
+			var cells []string
+			for _, cell := range customGoogleCell.FindAllStringSubmatch(row[1], -1) {
+				text := html.UnescapeString(customGoogleMarkup.ReplaceAllString(cell[1], " "))
+				cells = append(cells, strings.Join(strings.Fields(text), " "))
+			}
+			rows = append(rows, cells)
+		}
+		if len(rows) == 0 {
+			return head, nil
+		}
+		paid = customColumn(rows[0], "paid tier")
+		if paid < 1 || !strings.Contains(customCell(rows[0], paid), "per 1M tokens") {
+			return head, nil
+		}
+		rows = rows[1:]
+	}
+	cells := make(map[string]string)
+	for _, row := range rows {
+		label := strings.ToLower(strings.TrimSpace(customCell(row, 0)))
+		for _, kind := range []string{"input price", "output price", "context caching price"} {
+			if strings.HasPrefix(label, kind) {
+				cells[kind] = customCell(row, paid)
+			}
+		}
+	}
+	return head, cells
+}
+
 // parseCustomGooglePricing reads the Gemini Developer API pricing page: one
 // section per model, whose first table is the standard paid tier. Only token
 // prices that can be read exactly are kept: text input, output, context
@@ -145,27 +201,10 @@ func parseCustomGooglePricing(page []byte, now time.Time) (map[string]customVend
 	day := time.Date(pacific.Year(), pacific.Month(), pacific.Day(), 0, 0, 0, 0, time.UTC)
 	prices := make(map[string]customVendorPrice)
 	for section := range strings.SplitSeq("\n"+string(page), "\n## ") {
-		head, rest, found := strings.Cut(section, "{% table %}")
-		if !found {
-			continue
-		}
+		head, cells := customGoogleStandardPrices(section)
 		ids := customGoogleModelID.FindAllStringSubmatch(head, -1)
-		table, _, _ := strings.Cut(rest, "{% /table %}")
-		if len(ids) == 0 || !strings.Contains(table, "per 1M tokens") {
+		if len(ids) == 0 || len(cells) == 0 {
 			continue
-		}
-		cells := make(map[string]string)
-		for row := range strings.SplitSeq(table, "\n  ---") {
-			parts := strings.Split("\n"+row, "\n  * ")
-			if len(parts) != 4 {
-				continue
-			}
-			label := strings.ToLower(strings.TrimSpace(parts[1]))
-			for _, kind := range []string{"input price", "output price", "context caching price"} {
-				if strings.HasPrefix(label, kind) {
-					cells[kind] = parts[3]
-				}
-			}
 		}
 		if customGoogleNonToken.MatchString(customGooglePricedPart(cells["output price"])) || strings.Contains(cells["input price"], "/min") {
 			continue

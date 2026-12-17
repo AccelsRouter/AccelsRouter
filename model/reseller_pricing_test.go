@@ -50,17 +50,19 @@ func TestModelAllowedBy(t *testing.T) {
 // Round-trip: invalid ratios/tokens are dropped; empty map serializes to "".
 func TestRetailDiscountsSerialization(t *testing.T) {
 	stored, err := MarshalRetailDiscounts(map[string]float64{
-		"deepseek": 0.6, "  Claude ": 0.9, "bad": 1.5, "zero": 0, "": 0.5,
+		"deepseek": 0.6, "  Claude ": 0.9, "markup": 1.5, "max": 2, "bad": 2.01, "zero": 0, "": 0.5,
 	})
 	require.NoError(t, err)
 	parsed := ParseRetailDiscounts(stored)
 	assert.Equal(t, 0.6, parsed["deepseek"])
 	assert.Equal(t, 0.9, parsed["claude"], "trimmed + lowercased")
-	assert.NotContains(t, parsed, "bad", ">1 dropped")
+	assert.Equal(t, 1.5, parsed["markup"])
+	assert.Equal(t, 2.0, parsed["max"])
+	assert.NotContains(t, parsed, "bad", ">2 dropped")
 	assert.NotContains(t, parsed, "zero", "<=0 dropped")
-	assert.Len(t, parsed, 2)
+	assert.Len(t, parsed, 4)
 
-	empty, err := MarshalRetailDiscounts(map[string]float64{"bad": 2})
+	empty, err := MarshalRetailDiscounts(map[string]float64{"bad": 2.01})
 	require.NoError(t, err)
 	assert.Equal(t, "", empty)
 	assert.Empty(t, ParseRetailDiscounts(""))

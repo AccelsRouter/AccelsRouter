@@ -283,7 +283,7 @@ function OfferDialog(props: {
   onDone: () => void
 }) {
   const { t } = useTranslation()
-  const [email, setEmail] = useState('')
+  const [invitee, setInvitee] = useState('')
   const [discounts, setDiscounts] = useState<Record<string, number>>({})
   const [valid, setValid] = useState(true)
   const [handover, setHandover] = useState('')
@@ -293,7 +293,7 @@ function OfferDialog(props: {
   const target = props.open ? String(props.applicant?.id ?? 'invite') : null
   if (target !== seededFor) {
     setSeededFor(target)
-    setEmail('')
+    setInvitee('')
     setDiscounts({})
     setValid(true)
     setHandover('')
@@ -307,7 +307,11 @@ function OfferDialog(props: {
   })
   const wholesale = self?.wholesale_ratios ?? {}
 
-  const emailOk = /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email.trim())
+  const trimmedInvitee = invitee.trim()
+  const emailInvalid =
+    trimmedInvitee.includes('@') &&
+    !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(trimmedInvitee)
+  const inviteeOk = trimmedInvitee.length > 0 && !emailInvalid
   const send = useMutation({
     mutationFn: async () => {
       if (props.applicant) {
@@ -315,7 +319,7 @@ function OfferDialog(props: {
         return ''
       }
       const result = await inviteExistingCustomer({
-        email: email.trim(),
+        invitee: trimmedInvitee,
         discounts,
       })
       return result.emailed ? '' : bindLink(result.code)
@@ -352,7 +356,7 @@ function OfferDialog(props: {
                   'They confirm this offer before becoming your customer. Prices can be adjusted afterwards.'
                 )
               : t(
-                  'The owner of the organization, or the person, behind this address is invited to become your customer under this offer. Nothing changes for them until they confirm.'
+                  'The owner of the organization, or the person, matching this email, username, or user ID is invited to become your customer under this offer. Nothing changes for them until they confirm.'
                 )}
           </DialogDescription>
         </DialogHeader>
@@ -360,7 +364,7 @@ function OfferDialog(props: {
           <div className='flex flex-col gap-2'>
             <span className='text-sm'>
               {t(
-                'No email could be sent. Give this link to the invited address; only its own account can answer it.'
+                'No email could be sent. Give this link to the invited account; only that account can answer it.'
               )}
             </span>
             <div className='flex items-center gap-2'>
@@ -371,12 +375,18 @@ function OfferDialog(props: {
         ) : (
           <div className='flex flex-col gap-4'>
             {!props.applicant && (
-              <Field label={t('Email of the customer')}>
+              <Field label={t('Customer email, username, or user ID')}>
                 <Input
-                  type='email'
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
+                  type='text'
+                  value={invitee}
+                  placeholder={t('e.g. alice@example.com, alice, or 1024')}
+                  onChange={(e) => setInvitee(e.target.value)}
                 />
+                {emailInvalid && (
+                  <p className='text-destructive text-xs'>
+                    {t('Please enter a valid email address')}
+                  </p>
+                )}
               </Field>
             )}
             <Field label={t('Discount per model series (optional)')}>
@@ -405,7 +415,7 @@ function OfferDialog(props: {
             <Button
               className='gap-1.5'
               disabled={
-                send.isPending || !valid || (!props.applicant && !emailOk)
+                send.isPending || !valid || (!props.applicant && !inviteeOk)
               }
               onClick={() => send.mutate()}
             >

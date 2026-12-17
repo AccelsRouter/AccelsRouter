@@ -150,6 +150,8 @@ export type OrgInvitation = {
   role: string // member | admin
   monthly_budget: number
   invited_email: string
+  invited_user_id?: number
+  invited_username?: string
   status: InvitationStatus
   expires_at: number
   accepted_user_id: number
@@ -166,8 +168,10 @@ export type InvitationPreview = {
   relation: string
   role: string
   expires_at: number
-  // The address the invitation is scoped to; only this account may accept.
+  // The address or user the invitation is scoped to; only this account may accept.
   invited_email: string
+  invited_user_id?: number
+  invited_username?: string
 }
 
 // One row of a usage breakdown (by workspace, model, or member). Mirrors the

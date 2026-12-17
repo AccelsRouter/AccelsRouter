@@ -48,7 +48,7 @@ func sendOrgInvitationEmail(invitedEmail, orgName, code string) bool {
 			"<p>如果链接无法点击，请复制到浏览器打开：<br/>%s</p>",
 		orgName, link, invitedEmail, link)
 	if err := common.SendEmail(subject, invitedEmail, content); err != nil {
-		common.SysLog("org invitation email failed: " + err.Error())
+		common.SysLog("org invitation email failed")
 		return false
 	}
 	return true
@@ -271,10 +271,13 @@ func AdminRejectOrgApplication(c *gin.Context) {
 // ---- invitations (org console: create/list/revoke) ----
 
 type inviteRequest struct {
-	Relation      string `json:"relation"`
-	Role          string `json:"role"`
-	MonthlyBudget int    `json:"monthly_budget"`
-	InvitedEmail  string `json:"invited_email"`
+	Relation        string `json:"relation"`
+	Role            string `json:"role"`
+	MonthlyBudget   int    `json:"monthly_budget"`
+	InvitedEmail    string `json:"invited_email"`
+	InvitedUsername string `json:"invited_username"`
+	InvitedUserId   int    `json:"invited_user_id"`
+	Invitee         string `json:"invitee"`
 }
 
 // CreateMyOrgInvitation — POST /api/organization/invitations
@@ -304,10 +307,61 @@ func CreateMyOrgInvitation(c *gin.Context) {
 	if req.Role == "" {
 		req.Role = model.OrgRoleMember
 	}
+
+	rawTarget := strings.TrimSpace(req.Invitee)
+	if rawTarget == "" {
+		rawTarget = strings.TrimSpace(req.InvitedEmail)
+	}
+	inviteByUser := req.InvitedUserId > 0 || strings.TrimSpace(req.InvitedUsername) != "" || (rawTarget != "" && !strings.Contains(rawTarget, "@"))
+	if inviteByUser {
+		targetUser, err := model.FindInviteeUser(req.InvitedUserId, req.InvitedUsername, rawTarget)
+		if err != nil {
+			common.ApiError(c, err)
+			return
+		}
+		if targetUser == nil || targetUser.Status != common.UserStatusEnabled {
+			common.ApiError(c, model.ErrInviteeUnavailable)
+			return
+		}
+		if existing, err := model.GetOrgAccountByUser(targetUser.Id); err != nil {
+			common.ApiError(c, err)
+			return
+		} else if existing != nil {
+			common.ApiError(c, model.ErrInviteeUnavailable)
+			return
+		}
+		inv := &model.OrgInvitation{
+			OrgId:         org.Id,
+			Relation:      req.Relation,
+			Role:          req.Role,
+			MonthlyBudget: req.MonthlyBudget,
+			InvitedUserId: targetUser.Id,
+			CreatedBy:     c.GetInt("id"),
+		}
+		if err := model.CreateOrgInvitation(inv); err != nil {
+			common.ApiErrorMsg(c, err.Error())
+			return
+		}
+		emailed := sendOrgInvitationEmail(model.NormalizeEmail(strings.TrimSpace(targetUser.Email)), orgNameForInvitee(org), inv.Code)
+		common.ApiSuccess(c, gin.H{
+			"code":            inv.Code,
+			"invited_user_id": inv.InvitedUserId,
+			"expires_at":      inv.ExpiresAt,
+			"emailed":         emailed,
+			"provisioned":     false,
+		})
+		return
+	}
+
+	if rawTarget == "" {
+		common.ApiErrorMsg(c, "请输入受邀用户的邮箱、用户名或用户 ID")
+		return
+	}
+
 	// Invite = open the account (same as a distributor inviting a customer's
 	// operator): an email with no user yet gets an account attached to this
 	// org and an activation link; a registered email keeps the consent flow.
-	inv, _, err := model.ProvisionInvitedAccount(org.Id, req.InvitedEmail, req.Relation, req.Role, req.MonthlyBudget, c.GetInt("id"))
+	inv, _, err := model.ProvisionInvitedAccount(org.Id, rawTarget, req.Relation, req.Role, req.MonthlyBudget, c.GetInt("id"))
 	if err == nil {
 		emailed := sendOrgActivationEmail(inv.InvitedEmail, orgNameForInvitee(org), inv.Code, inv.ExpiresAt)
 		model.RecordOrgAudit(org.Id, c.GetInt("id"), "invitation.provision", fmt.Sprintf("inv:%d", inv.Id), inv.InvitedEmail)
@@ -320,7 +374,7 @@ func CreateMyOrgInvitation(c *gin.Context) {
 	}
 	inv = &model.OrgInvitation{
 		OrgId: org.Id, Relation: req.Relation, Role: req.Role,
-		MonthlyBudget: req.MonthlyBudget, InvitedEmail: strings.TrimSpace(req.InvitedEmail),
+		MonthlyBudget: req.MonthlyBudget, InvitedEmail: rawTarget,
 		CreatedBy: c.GetInt("id"),
 	}
 	if err := model.CreateOrgInvitation(inv); err != nil {
@@ -414,9 +468,13 @@ func PreviewOrgInvitation(c *gin.Context) {
 		common.ApiError(c, err)
 		return
 	}
-	if inv == nil || inv.Status != model.OrgInvitationPending {
-		common.ApiErrorMsg(c, "邀请无效或已失效")
+	if inv == nil || inv.Status != model.OrgInvitationPending || (inv.ExpiresAt > 0 && inv.ExpiresAt <= time.Now().Unix()) ||
+		!inv.MatchesInvitee(model.DB, c.GetInt("id")) {
+		common.ApiError(c, common.NewMessage("This invitation is invalid or has expired."))
 		return
+	}
+	if inv.InvitedUserId > 0 {
+		inv.InvitedEmail = ""
 	}
 	org, _ := model.GetOrganizationById(inv.OrgId)
 	orgName := ""
@@ -426,13 +484,14 @@ func PreviewOrgInvitation(c *gin.Context) {
 		orgType = org.Type
 	}
 	common.ApiSuccess(c, gin.H{
-		"org_name":      orgName,
-		"org_type":      orgType,
-		"reseller_name": model.ResellerLabelOfCustomer(inv.OrgId),
-		"relation":      inv.Relation,
-		"role":          inv.Role,
-		"expires_at":    inv.ExpiresAt,
-		"invited_email": inv.InvitedEmail,
+		"org_name":        orgName,
+		"org_type":        orgType,
+		"reseller_name":   model.ResellerLabelOfCustomer(inv.OrgId),
+		"relation":        inv.Relation,
+		"role":            inv.Role,
+		"expires_at":      inv.ExpiresAt,
+		"invited_email":   inv.InvitedEmail,
+		"invited_user_id": inv.InvitedUserId,
 	})
 }
 

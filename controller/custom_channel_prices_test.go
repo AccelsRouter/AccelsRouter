@@ -456,7 +456,7 @@ func TestMioRouterCatalogSyncChannelRecordingAndReconciliation(t *testing.T) {
 	require.NoError(t, db.AutoMigrate(&model.CustomChannelPrice{}, &model.QuotaData{}))
 
 	prices := fetchCustomMioRouterVendorPrices()
-	require.Len(t, prices, 40)
+	require.Len(t, prices, 45)
 	for name, price := range prices {
 		expr, ok := customVendorSyncExpr(name, price)
 		require.True(t, ok, "sync expression for %s", name)
@@ -472,7 +472,7 @@ func TestMioRouterCatalogSyncChannelRecordingAndReconciliation(t *testing.T) {
 	})
 	require.True(t, handled)
 	require.NoError(t, err)
-	require.Len(t, syncData, 40)
+	require.Len(t, syncData, 45)
 
 	dsEntry := syncData["deepseek_v4_flash_0731"].(map[string]any)
 	assert.Contains(t, dsEntry["billing_expr"], `hour("Asia/Shanghai") >= 8 && hour("Asia/Shanghai") < 22`)
@@ -498,6 +498,17 @@ func TestMioRouterCatalogSyncChannelRecordingAndReconciliation(t *testing.T) {
 	assert.Contains(t, berry07ProEntry["billing_expr"], `u("seconds") * 0.13`)
 	assert.Contains(t, berry07ProEntry["billing_expr"], `u("seconds") * 0.2`)
 
+	berry06FlashEntry := syncData["Berry0.6_i2v_flash"].(map[string]any)
+	assert.Contains(t, berry06FlashEntry["billing_expr"], `u("audio") == true`)
+	assert.Contains(t, berry06FlashEntry["billing_expr"], `u("seconds") * 0.05`)
+	assert.Contains(t, berry06FlashEntry["billing_expr"], `u("seconds") * 0.025`)
+	assert.Contains(t, berry06FlashEntry["billing_expr"], `u("seconds") * 0.075`)
+	assert.Contains(t, berry06FlashEntry["billing_expr"], `u("seconds") * 0.0375`)
+
+	for _, name := range []string{"Berry0.7_i2v", "Berry0.7", "Berry0.7_videoedit", "Berry0.5_i2v_preview"} {
+		require.Contains(t, syncData, name)
+	}
+
 	q3ProEntry := syncData["Quenepa_image_3.0_pro"].(map[string]any)
 	assert.Contains(t, q3ProEntry["billing_expr"], `u("image_count") * 0.04 + u("input_images") * 0.003`)
 	assert.Contains(t, q3ProEntry["billing_expr"], `u("image_count") * 0.075 + u("input_images") * 0.003`)
@@ -512,14 +523,29 @@ func TestMioRouterCatalogSyncChannelRecordingAndReconciliation(t *testing.T) {
 	}
 
 	base := "https://api.miorouter.com"
+	mappingJSON := `{"wan3.0-video":"Berry1.0","wan2.6-I2V-flash":"Berry0.6_i2v_flash","qwen3.8-max":"Quenepa3.8_max"}`
 	channel := &model.Channel{
-		Name:   "miorouter",
-		Key:    "sk-miorouter",
-		Status: common.ChannelStatusEnabled,
-		Models: "Berry1.0_SD_Turbo,Papaya1.0",
+		Name:         "miorouter",
+		Key:          "sk-miorouter",
+		Status:       common.ChannelStatusEnabled,
+		Models:       "Berry1.0_SD_Turbo,Papaya1.0",
+		ModelMapping: &mappingJSON,
 	}
 	channel.BaseURL = &base
 	require.NoError(t, db.Create(channel).Error)
+
+	// Syncing from a MioRouter channel with model_mapping also emits prices
+	// under each mapped external model name.
+	mappedSync, handled, err := fetchCustomPricingSync(t.Context(), nil, dto.UpstreamDTO{
+		ID:      channel.Id,
+		Name:    channel.Name,
+		BaseURL: base,
+	})
+	require.True(t, handled)
+	require.NoError(t, err)
+	assert.Equal(t, mappedSync["Berry1.0"], mappedSync["wan3.0-video"])
+	assert.Equal(t, mappedSync["Berry0.6_i2v_flash"], mappedSync["wan2.6-I2V-flash"])
+	assert.Equal(t, mappedSync["Quenepa3.8_max"], mappedSync["qwen3.8-max"])
 
 	// Skips /api/pricing HTTP call and records catalog prices under the channel.
 	written, err := recordCustomChannelPrices(t.Context())
@@ -573,7 +599,7 @@ func TestMioRouterCatalogSyncChannelRecordingAndReconciliation(t *testing.T) {
 	mioPluginCh.SetSetting(dto.ChannelSettings{TaskPluginKey: "miorouter"})
 	mioIDs, err := fetchChannelUpstreamModelIDs(mioPluginCh)
 	require.NoError(t, err)
-	assert.Len(t, mioIDs, 40)
+	assert.Len(t, mioIDs, 45)
 	assert.Contains(t, mioIDs, "Papaya1.0")
 	assert.Contains(t, mioIDs, "Quenepa_plus_character")
 	assert.Contains(t, mioIDs, "Quenepa3.8_max")
@@ -601,7 +627,7 @@ func TestMioRouterCatalogSyncChannelRecordingAndReconciliation(t *testing.T) {
 	for _, opt := range optResp.Data {
 		byKey[opt.Key] = opt.Models
 	}
-	assert.Len(t, byKey["miorouter"], 40)
+	assert.Len(t, byKey["miorouter"], 45)
 	assert.Contains(t, byKey["miorouter"], "Papaya1.0")
 	assert.Contains(t, byKey["miorouter"], "deepseek_v4_flash_0731")
 	assert.Contains(t, byKey["miorouter"], "deepseek_v4.1_flash")

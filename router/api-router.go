@@ -373,7 +373,7 @@ func SetApiRouter(router *gin.Engine) {
 			orgRoute.POST("/apply", middleware.CriticalRateLimit(), controller.ApplyForOrganization)
 			orgRoute.GET("/apply/self", controller.GetMyOrgApplication)
 			orgRoute.GET("/invitations", controller.ListMyOrgInvitations)
-			orgRoute.POST("/invitations", middleware.CriticalRateLimit(), controller.CreateMyOrgInvitation)
+			orgRoute.POST("/invitations", middleware.CriticalRateLimit(), middleware.UserCriticalRateLimit("invite"), controller.CreateMyOrgInvitation)
 			orgRoute.DELETE("/invitations/:id", controller.RevokeMyOrgInvitation)
 			orgRoute.POST("/invitations/:id/resend", middleware.CriticalRateLimit(), controller.ResendMyOrgInvitation)
 			orgRoute.GET("/invitations/preview", controller.PreviewOrgInvitation)
@@ -445,7 +445,7 @@ func SetApiRouter(router *gin.Engine) {
 			resellerRoute.GET("/join-code", controller.GetMyResellerJoinCode)
 			resellerRoute.PUT("/join-code", controller.UpdateMyResellerJoinCode)
 			resellerRoute.GET("/bind-requests", controller.ListMyResellerBindRequests)
-			resellerRoute.POST("/bind-requests", middleware.CriticalRateLimit(), controller.InviteExistingCustomer)
+			resellerRoute.POST("/bind-requests", middleware.CriticalRateLimit(), middleware.UserCriticalRateLimit("invite"), controller.InviteExistingCustomer)
 			resellerRoute.POST("/bind-requests/:id/approve", controller.OfferToBindApplicant)
 			resellerRoute.DELETE("/bind-requests/:id", controller.CloseMyResellerBindRequest)
 		}
