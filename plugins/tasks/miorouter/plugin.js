@@ -369,7 +369,7 @@ export const meta = {
     en: "MioRouter (mtree) video generation, FlashVSR super-resolution, image generation/editing/swap, prompt optimization, and chat models",
     zh: "MioRouter（mtree）视频生成、FlashVSR 超分、图片生成/编辑/换脸换头、提示词优化与对话模型",
   },
-  version: "1.2.0",
+  version: "1.2.1",
   author: { name: "AccelsRouter" },
   website: "https://miorouter.com/guides/en/docs/models",
   baseUrl: "https://api.miorouter.com",
@@ -1034,7 +1034,9 @@ function buildImagePayload(model, spec, merged, raw) {
   const payload = {};
   const n = merged.n === undefined || merged.n === null ? 1 : parseIntStrict(merged.n, "n");
   if (n < 1 || n > MAX_IMAGE_N) throw new Error("n must be an integer between 1 and " + MAX_IMAGE_N);
-  if (merged.n !== undefined && merged.n !== null) payload.n = n;
+  // OpenAI /v1/images/generations clients routinely send n=1, while MioRouter
+  // single-image endpoints reject input.payload.n; only forward when n > 1.
+  if (n > 1) payload.n = n;
 
   if (spec.kind === "swap") {
     const rawImage = firstImageCandidate(merged);
