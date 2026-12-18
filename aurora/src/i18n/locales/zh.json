@@ -9986,7 +9986,9 @@
     "Credit limits are consumed per request. Your wallet pays at your cost price.": "二级按进价消耗额度，你的钱包按一级成本逐笔扣费。",
     "Eligible users can accept in Organization within 7 days.": "符合条件的用户可在 7 天内前往「组织」接受邀请。",
     "Invite distributor": "邀请分销商",
-    "Distributor operation unavailable": "分销操作未完成，请检查权限、邀请状态和输入内容。"
+    "Distributor operation unavailable": "分销操作未完成，请检查权限、邀请状态和输入内容。",
+    "Tier 1 distributors": "一级分销商",
+    "Purchase rate (%)": "进价比例 (%)"
   },
   "Only an account or organization with zero balance and no prior platform payments can join a prepaid distributor": "仅余额为零且从未向平台充值过的账号或组织可加入预付分销商",
   "Let new or zero-balance accounts with no prior platform payments join as your prepaid customers, by email invitation or with your join link.": "通过邮件邀请或加入链接，让新注册或零余额且未向平台充值过的账号加入成为您的预付客户。",

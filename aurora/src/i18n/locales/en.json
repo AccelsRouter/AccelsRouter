@@ -9963,7 +9963,9 @@
     "Credit limits are consumed per request. Your wallet pays at your cost price.": "Credit limits are consumed per request. Your wallet pays at your cost price.",
     "Eligible users can accept in Organization within 7 days.": "Eligible users can accept in Organization within 7 days.",
     "Invite distributor": "Invite distributor",
-    "Distributor operation unavailable": "Distributor operation unavailable"
+    "Distributor operation unavailable": "Distributor operation unavailable",
+    "Tier 1 distributors": "Tier 1 distributors",
+    "Purchase rate (%)": "Purchase rate (%)"
   },
   "Only an account or organization with zero balance and no prior platform payments can join a prepaid distributor": "Only an account or organization with zero balance and no prior platform payments can join a prepaid distributor",
   "Let new or zero-balance accounts with no prior platform payments join as your prepaid customers, by email invitation or with your join link.": "Let new or zero-balance accounts with no prior platform payments join as your prepaid customers, by email invitation or with your join link.",

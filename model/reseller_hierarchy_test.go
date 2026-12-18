@@ -65,7 +65,7 @@ func TestResellerHierarchy(t *testing.T) {
 			// TIER_* must point to dedicated, disposable databases only.
 			schemas := []any{&Organization{}, &OrgUsageDaily{}, &User{}, &Token{}, &WorkspaceToken{}, &ResellerAdmin{}, &CreditLedger{}, &OrgAuditLog{}}
 
-			schemas = append(schemas, &SubResellerOffer{}, &ResellerSettlementItem{}, &ResellerSettlementAdjustment{}, &TopUp{}, &OrgTopUp{})
+			schemas = append(schemas, &SubResellerOffer{}, &UserSession{}, &ResellerSettlementItem{}, &ResellerSettlementAdjustment{}, &TopUp{}, &OrgTopUp{})
 			for range 2 {
 				require.NoError(t, db.AutoMigrate(schemas...))
 				require.NoError(t, migrateDistributorUsageIndex(db))
@@ -80,8 +80,9 @@ func TestResellerHierarchy(t *testing.T) {
 			assert.Equal(t, int64(32), old.CostQuota)
 			assert.Zero(t, old.ParentCostQuota)
 			assert.True(t, db.Migrator().HasIndex(&Organization{}, "ParentResellerId"))
-			assert.True(t, db.Migrator().HasIndex(&OrgUsageDaily{}, "idx_oud_party"))
+			assert.True(t, db.Migrator().HasIndex(&OrgUsageDaily{}, "idx_oud_chain"))
 			assert.False(t, db.Migrator().HasIndex(&OrgUsageDaily{}, "idx_oud_key"))
+			assert.False(t, db.Migrator().HasIndex(&OrgUsageDaily{}, "idx_oud_party"))
 			require.Error(t, db.Create(&OrgUsageDaily{OrgId: 1, DayBucket: 1, ModelName: "test"}).Error)
 			require.NoError(t, db.Create(&ResellerAdmin{UserId: 10, ResellerOrgId: 1, Status: OrgStatusActive}).Error)
 			require.NoError(t, db.Create(&User{Id: 11, Username: "tier-two", Status: common.UserStatusEnabled, AuthVersion: 1}).Error)
@@ -99,7 +100,11 @@ func TestResellerHierarchy(t *testing.T) {
 			require.Len(t, offers, 1)
 			id := offers[0].Id
 			require.Error(t, ResolveSubResellerOffer(id, 12, true))
+			require.NoError(t, db.Create(&UserSession{SID: "prior", UserID: 11, UserAuthVersion: 1, Status: UserSessionStatusActive, ExpiresAt: common.GetTimestamp() + 3600}).Error)
 			require.NoError(t, ResolveSubResellerOffer(id, 11, true))
+			active, err := CountActiveUserSessions(11, common.GetTimestamp())
+			require.NoError(t, err)
+			assert.Zero(t, active)
 			require.Error(t, ResolveSubResellerOffer(id, 11, true))
 			var user User
 			require.NoError(t, db.First(&user, 11).Error)
@@ -123,12 +128,12 @@ func TestResellerHierarchy(t *testing.T) {
 				require.NoError(t, GrantSubReseller(1, child.Id, 10, 500, key))
 			}
 			require.Error(t, GrantSubReseller(1, child.Id, 10, 400, key))
-			ok, err := ApplyChainQuota(1, child.Id, 0, 60, 600, 0, true)
+			failed, err := ApplyChainQuota(true, WalletDelta{child.Id, 600}, WalletDelta{1, 60})
 			require.NoError(t, err)
-			assert.False(t, ok)
-			ok, err = ApplyChainQuota(1, child.Id, 0, 60, 80, 0, true)
+			assert.Equal(t, child.Id, failed)
+			failed, err = ApplyChainQuota(true, WalletDelta{child.Id, 80}, WalletDelta{1, 60})
 			require.NoError(t, err)
-			assert.True(t, ok)
+			assert.Zero(t, failed)
 			parent, err := GetOrganizationById(1)
 			require.NoError(t, err)
 			assert.Equal(t, 940, parent.WalletQuota)
@@ -178,6 +183,39 @@ func TestResellerHierarchy(t *testing.T) {
 			_, changed, err = CloseSettlementPeriod(period, now+2)
 			require.NoError(t, err)
 			assert.Zero(t, changed)
+
+			// A direct customer moves from the primary to its child in one month.
+			const next = ts + 40*86400
+			require.NoError(t, RecordOrgUsageDaily(next, customer.Id, 1, 1, 12, "chat", 100, 90, 60, 30, 1, 1))
+			require.NoError(t, RecordOrgUsageDaily(next+1, customer.Id, 1, child.Id, 12, "chat", 100, 90, 80, 10, 1, 1, ParentUsage{ID: 1, Cost: 60, Commission: 20}))
+			month := SettlementPeriodOf(next)
+			for i := range 2 {
+				_, adjusted, err := CloseSettlementPeriod(month, next+40*86400+int64(i))
+				require.NoError(t, err)
+				assert.Zero(t, adjusted)
+			}
+			var merged ResellerSettlementItem
+			require.NoError(t, db.Where("period = ? AND reseller_org_id = ?", month, 1).First(&merged).Error)
+			assert.EqualValues(t, 50, merged.CommissionQuota)
+			assert.EqualValues(t, 200, merged.StandardQuota)
+			assert.EqualValues(t, 170, merged.ChargedQuota)
+			assert.EqualValues(t, 120, merged.CostQuota)
+			assert.EqualValues(t, 2, merged.Requests)
+			require.NoError(t, RecordOrgUsageDaily(next+2, customer.Id, 1, child.Id, 12, "chat", 100, 90, 80, 10, 1, 1, ParentUsage{ID: 99, Cost: 65, Commission: 15}))
+			var parties int64
+			require.NoError(t, db.Model(&OrgUsageDaily{}).Where("day_bucket = ? AND reseller_org_id = ?", usageBucketOf(next), child.Id).Count(&parties).Error)
+			assert.EqualValues(t, 2, parties)
+			reportRows, _, _, err := reconResellerDiscounts(next-1, next+3)
+			require.NoError(t, err)
+			require.Len(t, reportRows, 2)
+			for _, r := range reportRows {
+				assert.NotEqual(t, child.Id, r.OrgId)
+				if r.OrgId == 1 {
+					assert.EqualValues(t, 120, r.ReceivedQuota)
+					assert.EqualValues(t, 170, r.ChargedQuota)
+				}
+			}
+
 		})
 	}
 }

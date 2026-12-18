@@ -58,9 +58,8 @@ const (
 	LedgerTypeChargeback = "chargeback"
 )
 
-// Organization is the paying entity for managed accounts. Deliberately has NO
-// parent_org_id: relationships between organizations exist only as ledger
-// rows, which keeps request-time payer resolution single-hop.
+// Organization owns its wallet. A tier-two distributor also records its
+// primary distributor for routing, limits and chain settlement.
 type Organization struct {
 	ParentResellerId int    `json:"parent_reseller_id" gorm:"index;not null;default:0"`
 	Id               int    `json:"id" gorm:"primarykey"`

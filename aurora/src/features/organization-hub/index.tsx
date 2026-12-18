@@ -32,7 +32,7 @@ import { SectionPageLayout } from '@/components/layout'
 import { OrganizationConsole } from '@/features/organization-console'
 import { getOrgContext } from '@/features/organization-console/api'
 import { ResellerConsole } from '@/features/reseller-console'
-import { DistributorInvitations } from '@/features/reseller-console/network'
+import { DistributorInvitations } from '@/features/reseller-console/distributor-invitations'
 
 export type OrgHubView = 'org' | 'reseller'
 

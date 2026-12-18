@@ -8428,7 +8428,9 @@
     "Credit limits are consumed per request. Your wallet pays at your cost price.": "За каждый предоплаченный запрос лимит уменьшается по цене закупки, а баланс — по себестоимости.",
     "Eligible users can accept in Organization within 7 days.": "Приглашение можно принять в разделе «Организация» в течение 7 дней.",
     "Invite distributor": "Пригласить дистрибьютора",
-    "Distributor operation unavailable": "Операция недоступна. Проверьте права и введённые данные."
+    "Distributor operation unavailable": "Операция недоступна. Проверьте права и введённые данные.",
+    "Tier 1 distributors": "Дистрибьюторы первого уровня",
+    "Purchase rate (%)": "Закупочная ставка (%)"
   },
   "Only an account or organization with zero balance and no prior platform payments can join a prepaid distributor": "К предоплатному дистрибьютору может присоединиться только аккаунт или организация с нулевым балансом и без прошлых платежей платформе",
   "Let new or zero-balance accounts with no prior platform payments join as your prepaid customers, by email invitation or with your join link.": "Приглашайте новые аккаунты или аккаунты с нулевым балансом без прошлых платежей стать вашими предоплатными клиентами по e-mail или ссылке для вступления.",

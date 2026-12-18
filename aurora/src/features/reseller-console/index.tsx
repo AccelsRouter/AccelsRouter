@@ -27,6 +27,8 @@ import { useQuery } from '@tanstack/react-query'
 import { Loader2, Search } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { formatQuotaWithCurrency } from '@/lib/currency'
+import { distributorTierLabel } from '@/lib/distributor'
+import { formatPercent } from '@/lib/format'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -82,7 +84,9 @@ export function ResellerConsole({ initialTab }: { initialTab?: string }) {
   const pricing = usePricingData(isReseller)
 
   const wholesaleItems = useMemo(() => {
-    const entries = Object.entries(self?.wholesale_ratios ?? {})
+    const entries = Object.entries(self?.wholesale_ratios ?? {}).filter(
+      ([model]) => model !== '*'
+    )
     if (entries.length === 0) return []
     const vendorMap = new Map(
       pricing.models.map((m) => [m.model_name, m.vendor_name ?? ''])
@@ -149,10 +153,14 @@ export function ResellerConsole({ initialTab }: { initialTab?: string }) {
                 <div className='flex flex-wrap items-center gap-2'>
                   <span className='text-base font-semibold'>{self.name}</span>
                   <Badge variant='default'>
-                    {self.parent_reseller_id
-                      ? t('Tier 2 distributor')
-                      : t('Tier 1 distributor')}
+                    {distributorTierLabel(self.parent_reseller_id, t)}
                   </Badge>
+                  {(self.wholesale_ratios?.['*'] ?? 0) > 0 && (
+                    <Badge variant='outline'>
+                      {t('Purchase rate')}{' '}
+                      {formatPercent((self.wholesale_ratios?.['*'] ?? 1) * 100)}
+                    </Badge>
+                  )}
                   {!!self.parent_reseller_id && (
                     <span className='text-muted-foreground text-xs'>
                       {t('Tier 1 distributor')} #{self.parent_reseller_id}
@@ -210,7 +218,11 @@ export function ResellerConsole({ initialTab }: { initialTab?: string }) {
 
             <Tabs
               value={
-                tab === 'network' && self.parent_reseller_id ? 'customers' : tab
+                self.parent_reseller_id &&
+                (tab === 'network' ||
+                  (tab === 'earnings' && !self.direct_pay_enabled))
+                  ? 'customers'
+                  : tab
               }
               onValueChange={setTab}
             >

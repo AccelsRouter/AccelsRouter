@@ -17,6 +17,7 @@ import (
 	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/service"
 	"github.com/QuantumNous/new-api/setting"
+	"github.com/QuantumNous/new-api/setting/ratio_setting"
 	"github.com/gin-gonic/gin"
 	"github.com/xuri/excelize/v2"
 )
@@ -582,6 +583,32 @@ func RevokeMyCustomerInvitation(c *gin.Context) {
 // the reseller's own admin-configured offerable set (empty = unrestricted).
 // Only model NAMES are returned — never any channel/upstream information.
 func resellerOfferableModels(reseller *model.Organization, group string) []string {
+	catalog := distributorRouteCatalog(reseller, group)
+	if reseller.ParentResellerId <= 0 {
+		return catalog
+	}
+	parent, err := model.GetOrganizationById(reseller.ParentResellerId)
+	if err != nil {
+		common.SysError("distributor catalog lookup failed: " + err.Error())
+		return []string{}
+	}
+	if parent == nil || parent.Type != model.OrgTypeReseller || parent.Status != model.OrgStatusActive || parent.ParentResellerId != 0 {
+		return []string{}
+	}
+	allowed := parent.AllowedModelSet()
+	if allowed == nil {
+		return catalog
+	}
+	filtered := make([]string, 0, len(catalog))
+	for _, name := range catalog {
+		if model.ModelAllowedBy(allowed, name, ratio_setting.FormatMatchingModelName(name)) {
+			filtered = append(filtered, name)
+		}
+	}
+	return filtered
+}
+
+func distributorRouteCatalog(reseller *model.Organization, group string) []string {
 	if setting.ResellerRoutingEnabled {
 		if cfg := model.GetResellerRoutingCached(model.DistributorRouteID(reseller.Id, reseller.ParentResellerId)); cfg != nil && len(cfg.ChannelIdList) > 0 && !cfg.Fallback {
 			if effective, _, err := model.ResellerEffectiveModels(reseller, cfg.ChannelIdList, cfg.RuleList); err == nil {

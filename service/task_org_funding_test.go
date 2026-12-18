@@ -1,14 +1,14 @@
 package service
 
 import (
-	"github.com/QuantumNous/new-api/i18n"
-	"github.com/gin-gonic/gin"
 	"net/http/httptest"
 	"testing"
 
 	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/i18n"
 	"github.com/QuantumNous/new-api/model"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
+	"github.com/gin-gonic/gin"
 	"github.com/glebarez/sqlite"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -363,7 +363,7 @@ func TestTwoTierFunding(t *testing.T) {
 	}
 	for _, direct := range []bool{false, true} {
 		f := &OrgWalletFunding{orgId: 3, userId: 42, resellerOrgId: 2, parentID: 1, parentRatio: 0.6, wholesaleRatio: 0.8, discountRatio: 1.15, directPay: direct}
-		require.Error(t, f.PreConsume(900))
+		require.ErrorIs(t, f.PreConsume(900), errOrgWalletInsufficient)
 		balances(1000, 1000, 1000)
 		require.NoError(t, f.PreConsume(13))
 		require.NoError(t, f.PreConsume(37))
@@ -405,7 +405,36 @@ func TestTwoTierFunding(t *testing.T) {
 		assert.Zero(t, row.ChargedQuota)
 		assert.Zero(t, row.CommissionQuota)
 	}
+	for _, id := range []int{1, 2, 3} {
+		require.NoError(t, db.Model(&model.Organization{}).Where("id = ?", id).Update("wallet_quota", -1).Error)
+		for _, quota := range []int{1, 100} {
+			f := &OrgWalletFunding{orgId: 3, userId: 42, resellerOrgId: 2, parentID: 1, parentRatio: 0.1, wholesaleRatio: 0.2, discountRatio: 0.3}
+			err := f.PreConsume(quota)
+			require.Error(t, err)
+			assert.Equal(t, id, f.failedOrgID)
+			assert.Equal(t, 403, orgReserveError(err).StatusCode)
+			if id == 3 {
+				assert.ErrorIs(t, err, errOrgWalletInsufficient)
+			} else {
+				assert.ErrorIs(t, err, errResellerBalanceInsufficient)
+			}
+		}
+		require.NoError(t, db.Model(&model.Organization{}).Where("id = ?", id).Update("wallet_quota", 1000).Error)
+		balances(1000, 1000, 1000)
+	}
 	own := &OrgWalletFunding{orgId: 2, parentID: 1, parentRatio: 0.6, discountRatio: 0.8, userId: 42}
+	for _, id := range []int{1, 2} {
+		require.NoError(t, db.Model(&model.Organization{}).Where("id = ?", id).Update("wallet_quota", 0).Error)
+		err := own.PreConsume(100)
+		if id == 1 {
+			require.ErrorIs(t, err, errResellerBalanceInsufficient)
+		} else {
+			require.ErrorIs(t, err, errOrgWalletInsufficient)
+		}
+		assert.Equal(t, id, own.failedOrgID)
+		require.NoError(t, db.Model(&model.Organization{}).Where("id = ?", id).Update("wallet_quota", 1000).Error)
+		balances(1000, 1000, 1000)
+	}
 	require.NoError(t, own.PreConsume(100))
 	balances(940, 920, 1000)
 	require.NoError(t, own.Refund())
@@ -441,6 +470,16 @@ func TestTwoTierWorkspacePricing(t *testing.T) {
 	assert.Equal(t, 0.6, snapshot.ParentRatio)
 	assert.Equal(t, 0.8, snapshot.WholesaleRatio)
 	assert.Equal(t, 0.9, snapshot.DiscountRatio)
+	parent := db.Model(&model.Organization{}).Where("id = ?", 1)
+	require.NoError(t, parent.Updates(map[string]any{"allowed_models": `["gpt-4o-gizmo-*"]`, "wholesale_ratios": `{"*":0.6}`}).Error)
+	info.OriginModelName = "gpt-4o-gizmo-abc"
+	_, apiErr = tryOrgBillingSession(c, info, 0)
+	require.Nil(t, apiErr)
+	info.OriginModelName = "chat-pro"
+	_, apiErr = tryOrgBillingSession(c, info, 0)
+	require.NotNil(t, apiErr)
+	assert.Equal(t, 403, apiErr.StatusCode)
+	require.NoError(t, parent.Updates(map[string]any{"allowed_models": "", "wholesale_ratios": `{"chat":0.6}`}).Error)
 	for _, change := range []struct {
 		id           int
 		field, value string

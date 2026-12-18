@@ -34,6 +34,7 @@ import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import { formatQuotaWithCurrency, quotaFromUSD } from '@/lib/currency'
 import dayjs from '@/lib/dayjs'
+import { distributorTierLabel } from '@/lib/distributor'
 import { modelMatchesToken } from '@/lib/model-match'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -154,7 +155,7 @@ export function OrganizationsAdmin() {
               {t('Enterprise & resellers')}
             </NativeSelectOption>
             <NativeSelectOption value='primary'>
-              {t('Tier 1 distributor')}
+              {t('Tier 1 distributors')}
             </NativeSelectOption>
             <NativeSelectOption value='secondary'>
               {t('Tier 2 distributors')}
@@ -250,9 +251,7 @@ export function OrganizationsAdmin() {
                                   o.parent_reseller_id ? 'secondary' : 'default'
                                 }
                               >
-                                {o.parent_reseller_id
-                                  ? t('Tier 2 distributor')
-                                  : t('Tier 1 distributor')}
+                                {distributorTierLabel(o.parent_reseller_id, t)}
                               </Badge>
                               {!!o.parent_reseller_id && (
                                 <span className='text-muted-foreground text-xs'>

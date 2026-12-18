@@ -27,22 +27,22 @@ import (
 )
 
 type OrgUsageDaily struct {
-	ParentResellerId      int   `json:"parent_reseller_id" gorm:"index;not null;default:0"`
+	ParentResellerId      int   `json:"parent_reseller_id" gorm:"index;not null;default:0;uniqueIndex:idx_oud_chain,priority:7"`
 	ParentCostQuota       int64 `json:"parent_cost_quota" gorm:"not null;default:0"`
 	ParentCommissionQuota int64 `json:"parent_commission_quota" gorm:"not null;default:0"`
 	Id                    int   `json:"id" gorm:"primarykey"`
 	// DayBucket holds the bucket START at hour grain (see usageBucketOf). The
 	// column keeps its original day_bucket name for schema stability across
 	// SQLite/MySQL/PostgreSQL; renaming would need a hand-written migration.
-	DayBucket   int64  `json:"day_bucket" gorm:"uniqueIndex:idx_oud_party,priority:1;not null"`
-	OrgId       int    `json:"org_id" gorm:"uniqueIndex:idx_oud_party,priority:2;index;not null"`
-	WorkspaceId int    `json:"workspace_id" gorm:"uniqueIndex:idx_oud_party,priority:3;not null"`
-	ModelName   string `json:"model_name" gorm:"type:varchar(255);uniqueIndex:idx_oud_party,priority:4;not null"`
-	UserId      int    `json:"user_id" gorm:"uniqueIndex:idx_oud_party,priority:5;not null"`
+	DayBucket   int64  `json:"day_bucket" gorm:"uniqueIndex:idx_oud_chain,priority:1;not null"`
+	OrgId       int    `json:"org_id" gorm:"uniqueIndex:idx_oud_chain,priority:2;index;not null"`
+	WorkspaceId int    `json:"workspace_id" gorm:"uniqueIndex:idx_oud_chain,priority:3;not null"`
+	ModelName   string `json:"model_name" gorm:"type:varchar(255);uniqueIndex:idx_oud_chain,priority:4;not null"`
+	UserId      int    `json:"user_id" gorm:"uniqueIndex:idx_oud_chain,priority:5;not null"`
 	// ResellerOrgId is denormalized (functionally determined by OrgId) so the
 	// admin/reseller aggregation can group by it directly. 0 = not a reseller
 	// customer.
-	ResellerOrgId int   `json:"reseller_org_id" gorm:"index;uniqueIndex:idx_oud_party,priority:6"`
+	ResellerOrgId int   `json:"reseller_org_id" gorm:"index;uniqueIndex:idx_oud_chain,priority:6"`
 	StandardQuota int64 `json:"standard_quota"`
 	ChargedQuota  int64 `json:"charged_quota"`
 	CostQuota     int64 `json:"cost_quota"`
@@ -64,11 +64,15 @@ func (OrgUsageDaily) TableName() string { return "org_usage_daily" }
 // the unique key including the distributor, so late refunds stay scoped.
 func migrateDistributorUsageIndex(db *gorm.DB) error {
 	m := db.Migrator()
-	if !m.HasIndex(&OrgUsageDaily{}, "idx_oud_party") {
+	if !m.HasIndex(&OrgUsageDaily{}, "idx_oud_chain") {
 		return errors.New("missing distributor usage index")
 	}
-	if m.HasIndex(&OrgUsageDaily{}, "idx_oud_key") {
-		return m.DropIndex(&OrgUsageDaily{}, "idx_oud_key")
+	for _, key := range []string{"idx_oud_key", "idx_oud_party"} {
+		if m.HasIndex(&OrgUsageDaily{}, key) {
+			if err := m.DropIndex(&OrgUsageDaily{}, key); err != nil {
+				return err
+			}
+		}
 	}
 	return nil
 }
@@ -131,10 +135,10 @@ func upsertOrgUsageDaily(createdAt int64, orgId, workspaceId, resellerOrgId, use
 
 	increment := func() (int64, error) {
 		res := DB.Model(&OrgUsageDaily{}).
-			Where("day_bucket = ? AND org_id = ? AND workspace_id = ? AND model_name = ? AND user_id = ? AND reseller_org_id = ?",
-				day, orgId, workspaceId, modelName, userId, resellerOrgId).
-			Updates(map[string]interface{}{
-				"parent_reseller_id":      upstream.ID,
+			Where("day_bucket = ? AND org_id = ? AND workspace_id = ? AND model_name = ? AND user_id = ? AND reseller_org_id = ? AND parent_reseller_id = ?",
+				day, orgId, workspaceId, modelName, userId, resellerOrgId, upstream.ID).
+			Updates(map[string]any{
+
 				"parent_cost_quota":       gorm.Expr("parent_cost_quota + ?", upstream.Cost),
 				"parent_commission_quota": gorm.Expr("parent_commission_quota + ?", upstream.Commission),
 				"standard_quota":          gorm.Expr("standard_quota + ?", standard),
@@ -145,7 +149,6 @@ func upsertOrgUsageDaily(createdAt int64, orgId, workspaceId, resellerOrgId, use
 				"requests":          gorm.Expr("requests + ?", requests),
 				"prompt_tokens":     gorm.Expr("prompt_tokens + ?", prompt),
 				"completion_tokens": gorm.Expr("completion_tokens + ?", completion),
-				"reseller_org_id":   resellerOrgId,
 			})
 		return res.RowsAffected, res.Error
 	}
@@ -201,7 +204,7 @@ type oudRow struct {
 	CompletionTokens                       int64
 }
 
-func fetchOrgUsageDaily(where string, args []interface{}, from, to int64) ([]oudRow, error) {
+func fetchOrgUsageDaily(where string, args []any, from, to int64) ([]oudRow, error) {
 	q := DB.Model(&OrgUsageDaily{}).Where(where, args...)
 	if from > 0 {
 		q = q.Where("day_bucket >= ?", usageBucketOf(from))
@@ -241,7 +244,7 @@ func GetOrgUsageFromDaily(orgId int, from, to int64) (*OrgUsageReport, error) {
 		ByModel:     []OrgUsageBucket{},
 		ByMember:    []OrgUsageBucket{},
 	}
-	rows, err := fetchOrgUsageDaily("org_id = ?", []interface{}{orgId}, from, to)
+	rows, err := fetchOrgUsageDaily("org_id = ?", []any{orgId}, from, to)
 	if err != nil {
 		return nil, err
 	}
@@ -289,7 +292,7 @@ func GetResellerUsageFromDaily(resellerOrgId int, from, to int64) (*OrgUsageRepo
 	}
 	// Customer rows carry reseller_org_id; the reseller's OWN key rows are
 	// billed to the reseller org itself (org_id), so both are its usage.
-	rows, err := fetchOrgUsageDaily("reseller_org_id = ? OR org_id = ? OR parent_reseller_id = ?", []interface{}{resellerOrgId, resellerOrgId, resellerOrgId}, from, to)
+	rows, err := fetchOrgUsageDaily("reseller_org_id = ? OR org_id = ? OR parent_reseller_id = ?", []any{resellerOrgId, resellerOrgId, resellerOrgId}, from, to)
 	if err != nil {
 		return nil, err
 	}

@@ -176,7 +176,30 @@ func commissionSums(start, end int64, resellerOrgId int) ([]CommissionSums, erro
 		return nil, err
 	}
 	upstream, err := tierCommissionSums(start, end, resellerOrgId, true)
-	return append(direct, upstream...), err
+	if err != nil {
+		return nil, err
+	}
+	// The same customer can buy directly and through a child in one month.
+	// Combine both sources before looking up the single monthly settlement.
+	type party struct{ reseller, customer int }
+	positions := make(map[party]int, len(direct))
+	for i, row := range direct {
+		positions[party{row.ResellerOrgId, row.OrgId}] = i
+	}
+	for _, row := range upstream {
+		i, found := positions[party{row.ResellerOrgId, row.OrgId}]
+		if !found {
+			direct = append(direct, row)
+			continue
+		}
+		total := &direct[i]
+		total.Standard += row.Standard
+		total.Charged += row.Charged
+		total.Cost += row.Cost
+		total.Commission += row.Commission
+		total.Requests += row.Requests
+	}
+	return direct, nil
 }
 
 func tierCommissionSums(start, end int64, resellerOrgId int, parent bool) ([]CommissionSums, error) {
@@ -246,23 +269,33 @@ func CloseSettlementPeriod(period string, now int64) (items, adjustments int, er
 			items += int(created.RowsAffected)
 			continue
 		}
-		var adjusted struct{ Total int64 }
-		if err := DB.Model(&ResellerSettlementAdjustment{}).
-			Select("COALESCE(SUM(quota), 0) AS total").
-			Where("type = ? AND period = ? AND reseller_org_id = ? AND customer_org_id = ?", SettlementAdjustLateUsage, period, sum.ResellerOrgId, sum.OrgId).
-			Scan(&adjusted).Error; err != nil {
+		// Serialize concurrent closes on the immutable item before reading
+		// past adjustments. Two late changes may arrive in the same second.
+		changed := false
+		err = DB.Transaction(func(tx *gorm.DB) error {
+			if err := lockForUpdate(tx).First(&item, item.Id).Error; err != nil {
+				return err
+			}
+			var adjusted struct{ Total int64 }
+			if err := tx.Model(&ResellerSettlementAdjustment{}).Select("COALESCE(SUM(quota), 0) AS total").
+				Where("type = ? AND period = ? AND reseller_org_id = ? AND customer_org_id = ?", SettlementAdjustLateUsage, period, sum.ResellerOrgId, sum.OrgId).Scan(&adjusted).Error; err != nil {
+				return err
+			}
+			drift := sum.Commission - item.CommissionQuota - adjusted.Total
+			if drift == 0 {
+				return nil
+			}
+			changed = true
+			return tx.Create(&ResellerSettlementAdjustment{
+				ResellerOrgId: sum.ResellerOrgId, CustomerOrgId: sum.OrgId, Type: SettlementAdjustLateUsage,
+				Ref: fmt.Sprintf("%s:%d:%d:%s", period, sum.ResellerOrgId, sum.OrgId, common.GetUUID()), Period: period, Quota: drift, CreatedTime: now,
+			}).Error
+		})
+		if err != nil {
 			return items, adjustments, err
 		}
-		drift := sum.Commission - item.CommissionQuota - adjusted.Total
-		if drift == 0 {
+		if !changed {
 			continue
-		}
-		if err := DB.Create(&ResellerSettlementAdjustment{
-			ResellerOrgId: sum.ResellerOrgId, CustomerOrgId: sum.OrgId,
-			Type: SettlementAdjustLateUsage, Ref: fmt.Sprintf("%s:%d:%d:%d", period, sum.ResellerOrgId, sum.OrgId, now),
-			Period: period, Quota: drift, CreatedTime: now,
-		}).Error; err != nil {
-			return items, adjustments, err
 		}
 		adjustments++
 	}

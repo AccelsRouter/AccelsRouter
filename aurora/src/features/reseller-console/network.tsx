@@ -1,158 +1,42 @@
-import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Network, Plus, Loader2 } from 'lucide-react'
+import { Network } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
-import { toast } from 'sonner'
-import { useAuthStore } from '@/stores/auth-store'
-import { formatQuotaWithCurrency, quotaFromUSD } from '@/lib/currency'
+import { formatQuotaWithCurrency } from '@/lib/currency'
 import { formatNumber, formatTimestamp } from '@/lib/format'
+import { handleServerError } from '@/lib/handle-server-error'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
-import { ConfirmDialog } from '@/components/confirm-dialog'
 import { EmptyState } from '@/components/empty-state'
+import { ErrorState } from '@/components/error-state'
+import { LoadingState } from '@/components/loading-state'
 import {
-  distributorOffers,
   cancelDistributorOffer,
-  resolveDistributorOffer,
   listSubResellers,
-  inviteDistributor,
-  grantDistributor,
-  type DistributorOffer,
-  type SubReseller,
 } from '@/features/organization-console/api'
-import { Field, MONEY_OPTS } from '@/features/organization-console/shared'
+import { MONEY_OPTS } from '@/features/organization-console/shared'
+import { GrantCreditDialog, InviteDistributorDialog } from './network-dialogs'
 
-export function DistributorInvitations() {
-  const { t } = useTranslation()
-  const user = useAuthStore((s) => s.auth.user?.id)
-  const [selected, setSelected] = useState<DistributorOffer>()
-  const offers = useQuery({
-    queryKey: ['distributor-offers', user],
-    queryFn: distributorOffers,
-    enabled: !!user,
-  })
-  const decision = useMutation({
-    mutationFn: ({ id, accept }: { id: number; accept: boolean }) =>
-      resolveDistributorOffer(id, accept),
-    onSuccess: (_, v) => {
-      if (v.accept) {
-        useAuthStore.getState().auth.reset()
-        window.location.assign('/sign-in')
-      } else {
-        void offers.refetch()
-      }
-    },
-    onError: (e) => toast.error(e.message),
-  })
-  return (
-    <>
-      {offers.data?.map((o) => (
-        <section
-          key={o.id}
-          className='bg-primary/5 border-primary/20 flex flex-wrap items-center justify-between gap-3 rounded-xl border p-4'
-        >
-          <div>
-            <p className='font-semibold'>
-              {o.parent_name} · {t('Tier 2 distributor')} · {o.name}
-            </p>
-            <p className='text-muted-foreground text-sm'>
-              {t('Purchase rate')} {formatNumber(o.percent)}% ·{' '}
-              {t('Expires at')} {formatTimestamp(o.expires_at)}
-            </p>
-          </div>
-          <div className='flex gap-2'>
-            <Button
-              variant='outline'
-              disabled={decision.isPending}
-              onClick={() => decision.mutate({ id: o.id, accept: false })}
-            >
-              {t('Decline')}
-            </Button>
-            <Button
-              onClick={() => setSelected(o)}
-              disabled={decision.isPending}
-            >
-              {t('Accept invitation')}
-            </Button>
-          </div>
-        </section>
-      ))}
-      <ConfirmDialog
-        open={!!selected}
-        onOpenChange={(open) => {
-          if (!open) setSelected(undefined)
-        }}
-        title={selected?.name}
-        desc={t(
-          'Accepting disables personal API keys and requires signing in again.'
-        )}
-        confirmText={t('Accept invitation')}
-        isLoading={decision.isPending}
-        handleConfirm={() =>
-          selected && decision.mutate({ id: selected.id, accept: true })
-        }
-      />
-    </>
-  )
-}
-
-export function DistributorNetwork({ id }: { id: number }) {
+export function DistributorNetwork(props: { id: number }) {
   const { t } = useTranslation()
   const client = useQueryClient()
   const list = useQuery({
-    queryKey: ['sub-resellers', id],
+    queryKey: ['sub-resellers', props.id],
     queryFn: listSubResellers,
-  })
-  const [dialog, setDialog] = useState<'invite' | SubReseller>()
-  const [name, setName] = useState('')
-  const [user, setUser] = useState('')
-  const [rate, setRate] = useState('100')
-  const [usd, setUsd] = useState('')
-  const [request, setRequest] = useState('')
-  const quota = quotaFromUSD(Number(usd) || 0)
-  const child = typeof dialog === 'object' ? dialog : null
-  const submit = useMutation({
-    mutationFn: () =>
-      child
-        ? grantDistributor(child.id, quota, request)
-        : inviteDistributor(Number(user), name.trim(), Number(rate)),
-    onSuccess: () => {
-      void list.refetch()
-      if (child) {
-        void client.invalidateQueries({ queryKey: ['reseller-ledger'] })
-      } else {
-        toast.success(
-          t('Eligible users can accept in Organization within 7 days.')
-        )
-      }
-      setDialog(undefined)
-      setName('')
-      setRate('100')
-      setUser('')
-      setUsd('')
-    },
-    onError: (e) => toast.error(e.message),
   })
   const cancel = useMutation({
     mutationFn: cancelDistributorOffer,
     onSuccess: () => {
-      void list.refetch()
+      void client.invalidateQueries({ queryKey: ['sub-resellers', props.id] })
     },
-    onError: (e) => toast.error(e.message),
+    onError: (e) => handleServerError(e),
   })
   const rows = list.data?.children ?? []
   const sales = rows.reduce((n, row) => n + row.sales, 0)
   const cost = rows.reduce((n, row) => n + row.cost, 0)
   const money = (value: number) => formatQuotaWithCurrency(value, MONEY_OPTS)
-  const invalid = child
-    ? !Number.isSafeInteger(quota) || quota <= 0
-    : !Number.isSafeInteger(Number(user)) ||
-      Number(user) <= 0 ||
-      name.trim().length < 3 ||
-      !Number.isInteger(Number(rate)) ||
-      Number(rate) < 1 ||
-      Number(rate) > 200
+
+  if (list.isLoading) return <LoadingState />
+  if (list.isError) return <ErrorState onRetry={() => void list.refetch()} />
   return (
     <div className='space-y-5'>
       <div className='flex flex-wrap items-center justify-between gap-3'>
@@ -164,10 +48,7 @@ export function DistributorNetwork({ id }: { id: number }) {
             )}
           </p>
         </div>
-        <Button onClick={() => setDialog('invite')}>
-          <Plus />
-          {t('Invite distributor')}
-        </Button>
+        <InviteDistributorDialog id={props.id} />
       </div>
       {list.data?.pending.map((offer) => (
         <div
@@ -193,13 +74,7 @@ export function DistributorNetwork({ id }: { id: number }) {
           </Button>
         </div>
       ))}
-      {list.isLoading ? (
-        <Loader2 className='mx-auto animate-spin' />
-      ) : list.isError ? (
-        <Button variant='outline' onClick={() => list.refetch()}>
-          {t('Retry')}
-        </Button>
-      ) : rows.length === 0 ? (
+      {rows.length === 0 ? (
         <EmptyState
           icon={Network}
           bordered
@@ -251,91 +126,12 @@ export function DistributorNetwork({ id }: { id: number }) {
                     <dd>{money(r.sales - r.cost)}</dd>
                   </div>
                 </dl>
-                <Button
-                  variant='outline'
-                  disabled={r.status !== 'active'}
-                  onClick={() => {
-                    setRequest(crypto.randomUUID())
-                    setUsd('')
-                    setDialog(r)
-                  }}
-                >
-                  {t('Grant credit')}
-                </Button>
+                <GrantCreditDialog id={props.id} child={r} />
               </div>
             ))}
           </div>
         </>
       )}
-      <ConfirmDialog
-        open={!!dialog}
-        onOpenChange={(open) => {
-          if (!open) setDialog(undefined)
-        }}
-        title={child ? child.name : t('Invite distributor')}
-        desc={
-          child
-            ? t(
-                'Credit limits are consumed per request. Your wallet pays at your cost price.'
-              )
-            : t(
-                'The rate is a percentage of list price. Requests below cost are blocked.'
-              )
-        }
-        disabled={invalid}
-        confirmText={child ? t('Grant credit') : t('Invite distributor')}
-        isLoading={submit.isPending}
-        handleConfirm={() => submit.mutate()}
-      >
-        {child ? (
-          <div className='space-y-2'>
-            <Field label={t('Amount (USD)')}>
-              <Input
-                aria-label={t('Amount (USD)')}
-                type='number'
-                min='0'
-                value={usd}
-                onChange={(e) => setUsd(e.target.value)}
-              />
-            </Field>
-            {!invalid && (
-              <p className='text-muted-foreground text-sm'>
-                {money(child.wallet_quota)} →{' '}
-                {money(child.wallet_quota + quota)}
-              </p>
-            )}
-          </div>
-        ) : (
-          <div className='space-y-3'>
-            <Field label={t('User ID')}>
-              <Input
-                aria-label={t('User ID')}
-                inputMode='numeric'
-                value={user}
-                onChange={(e) => setUser(e.target.value)}
-              />
-            </Field>
-            <Field label={t('Organization name')}>
-              <Input
-                aria-label={t('Organization name')}
-                maxLength={64}
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-              />
-            </Field>
-            <Field label={t('Purchase rate') + ' (%)'}>
-              <Input
-                aria-label={t('Purchase rate')}
-                type='number'
-                min={1}
-                max={200}
-                value={rate}
-                onChange={(e) => setRate(e.target.value)}
-              />
-            </Field>
-          </div>
-        )}
-      </ConfirmDialog>
     </div>
   )
 }

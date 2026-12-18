@@ -1,8 +1,10 @@
 package model
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -38,16 +40,19 @@ func DistributorRouteID(id, parent int) int {
 	return id
 }
 
-func checkPrimary(tx *gorm.DB, parent, actor int) error {
+func lockPrimaryDistributor(tx *gorm.DB, parent, actor int) (*Organization, error) {
 	var p Organization
 	if err := lockForUpdate(tx).Where("id = ? AND type = ? AND status = ? AND parent_reseller_id = 0", parent, OrgTypeReseller, OrgStatusActive).First(&p).Error; err != nil {
-		return err
+		return nil, err
 	}
 	var admin ResellerAdmin
-	if err := lockForUpdate(tx).Where("user_id = ? AND reseller_org_id = ?", actor, parent).First(&admin).Error; err != nil || admin.Status == OrgStatusSuspended {
-		return ErrDistributor
+	if err := lockForUpdate(tx).Where("user_id = ? AND reseller_org_id = ?", actor, parent).First(&admin).Error; err != nil {
+		return nil, err
 	}
-	return nil
+	if admin.Status == OrgStatusSuspended {
+		return nil, ErrDistributor
+	}
+	return &p, nil
 }
 
 func InviteSubReseller(parent, actor, user int, name string, percent int) error {
@@ -56,7 +61,7 @@ func InviteSubReseller(parent, actor, user int, name string, percent int) error 
 		return ErrDistributor
 	}
 	return DB.Transaction(func(tx *gorm.DB) error {
-		if err := checkPrimary(tx, parent, actor); err != nil {
+		if _, err := lockPrimaryDistributor(tx, parent, actor); err != nil {
 			return err
 		}
 		now := common.GetTimestamp()
@@ -82,7 +87,7 @@ func CancelDistributorOffer(parent, actor, id int) error {
 		if err := lockForUpdate(tx).Where("id = ? AND parent_id = ?", id, parent).First(&offer).Error; err != nil {
 			return err
 		}
-		if err := checkPrimary(tx, parent, actor); err != nil {
+		if _, err := lockPrimaryDistributor(tx, parent, actor); err != nil {
 			return err
 		}
 		res := tx.Delete(&offer)
@@ -125,6 +130,10 @@ func ResolveSubResellerOffer(id, user int, accept bool) error {
 		if err := lockForUpdate(tx).Where("id = ? AND user_id = ? AND expires_at > ?", id, user, common.GetTimestamp()).First(&o).Error; err != nil {
 			return err
 		}
+		var u User
+		if err := tx.Select("id").Where("id = ? AND status = ? AND created_at <= ?", user, common.UserStatusEnabled, o.CreatedAt).First(&u).Error; err != nil {
+			return err
+		}
 		res := tx.Delete(&o)
 		if res.Error != nil {
 			return res.Error
@@ -134,10 +143,6 @@ func ResolveSubResellerOffer(id, user int, accept bool) error {
 		}
 		if !accept {
 			return nil
-		}
-		var u User
-		if err := tx.Select("id").Where("id = ? AND status = ? AND created_at <= ?", user, common.UserStatusEnabled, o.CreatedAt).First(&u).Error; err != nil {
-			return ErrDistributor
 		}
 		var p Organization
 		if err := lockForUpdate(tx).Where("id = ? AND type = ? AND status = ? AND parent_reseller_id = 0", o.ParentId, OrgTypeReseller, OrgStatusActive).First(&p).Error; err != nil {
@@ -167,6 +172,9 @@ func ResolveSubResellerOffer(id, user int, accept bool) error {
 	})
 	if err == nil && opened != nil {
 		settleOpenedOrganization(opened)
+		if _, err := RevokeAllUserSessions(user, "distributor_activated"); err != nil {
+			common.SysError("distributor session revocation failed: " + err.Error())
+		}
 		if err := PublishUserAuthCache(user); err != nil {
 			common.SysError("distributor activation cache refresh failed: " + err.Error())
 		}
@@ -214,44 +222,49 @@ func SubResellers(parent int) ([]SubReseller, error) {
 	return rows, nil
 }
 
-// All three wallet mutations share a transaction, in upstream-to-customer
-// order. Negative deltas refund; actual usage may overrun a reservation.
-func ApplyChainQuota(parent, child, customer, parentDelta, childDelta, customerDelta int, reserve bool) (bool, error) {
-	if parent <= 0 || child < 0 || customer < 0 || (child == 0 && childDelta != 0) || (customer == 0 && customerDelta != 0) || (reserve && (parentDelta < 0 || childDelta < 0 || customerDelta < 0)) {
-		return false, ErrDistributor
-	}
-	err := DB.Transaction(func(tx *gorm.DB) error {
-		for _, d := range []struct{ id, amount int }{{parent, parentDelta}, {child, childDelta}, {customer, customerDelta}} {
-			if d.id <= 0 {
+type WalletDelta struct {
+	OrgID  int
+	Amount int
+}
+
+// ApplyChainQuota locks wallets in the same order as TransferOrgCredit.
+// A declined reservation returns the affected organization after rollback.
+// Settlement records actual usage even when it exceeds the reservation.
+func ApplyChainQuota(reserve bool, deltas ...WalletDelta) (failedOrgID int, err error) {
+	slices.SortFunc(deltas, func(a, b WalletDelta) int { return cmp.Compare(a.OrgID, b.OrgID) })
+	err = DB.Transaction(func(tx *gorm.DB) error {
+		for i, d := range deltas {
+			if d.OrgID <= 0 || (i > 0 && deltas[i-1].OrgID == d.OrgID) || (reserve && d.Amount < 0) {
+				return ErrDistributor
+			}
+			if !reserve && d.Amount == 0 {
 				continue
 			}
-			q := tx.Model(&Organization{}).Where("id = ?", d.id)
+			q := tx.Model(&Organization{}).Where("id = ?", d.OrgID)
 			if reserve {
-				q = q.Where("status = ? AND wallet_quota >= ?", OrgStatusActive, d.amount)
+				q = q.Where("status = ? AND wallet_quota >= ?", OrgStatusActive, d.Amount)
 			}
-			if d.amount == 0 {
-				if reserve {
-					var org Organization
-					if err := lockForUpdate(q).Select("id").First(&org).Error; err != nil {
-						return err
-					}
-				}
-				continue
+			var result *gorm.DB
+			if d.Amount == 0 {
+				var org Organization
+				result = lockForUpdate(q).Select("id").Limit(1).Find(&org)
+			} else {
+				result = q.Updates(map[string]any{"wallet_quota": gorm.Expr("wallet_quota - ?", d.Amount), "updated_time": common.GetTimestamp()})
 			}
-			res := q.Updates(map[string]any{"wallet_quota": gorm.Expr("wallet_quota - ?", d.amount), "updated_time": common.GetTimestamp()})
-			if res.Error != nil {
-				return res.Error
+			if result.Error != nil {
+				return result.Error
 			}
-			if res.RowsAffected != 1 {
+			if result.RowsAffected != 1 {
+				failedOrgID = d.OrgID
 				return ErrDistributor
 			}
 		}
 		return nil
 	})
-	if reserve && errors.Is(err, ErrDistributor) {
-		return false, nil
+	if reserve && failedOrgID > 0 && errors.Is(err, ErrDistributor) {
+		return failedOrgID, nil
 	}
-	return err == nil, err
+	return 0, err
 }
 
 // A prepaid child gets a spending cap like a prepaid customer. The parent
@@ -262,7 +275,8 @@ func GrantSubReseller(parent, child, actor, quota int, request string) error {
 		return ErrDistributor
 	}
 	return DB.Transaction(func(tx *gorm.DB) error {
-		if err := checkPrimary(tx, parent, actor); err != nil {
+		primary, err := lockPrimaryDistributor(tx, parent, actor)
+		if err != nil {
 			return err
 		}
 		var org Organization
@@ -281,11 +295,7 @@ func GrantSubReseller(parent, child, actor, quota int, request string) error {
 			}
 			return ErrDistributor
 		}
-		var available int64
-		if err := tx.Model(&Organization{}).Where("id = ? AND wallet_quota >= ?", parent, quota).Count(&available).Error; err != nil {
-			return err
-		}
-		if available == 0 {
+		if quota > primary.WalletQuota {
 			return ErrDistributor
 		}
 		res = tx.Model(&Organization{}).Where("id = ? AND wallet_quota <= ?", child, common.MaxWalletQuota-quota).Updates(map[string]any{"wallet_quota": gorm.Expr("wallet_quota + ?", quota), "updated_time": common.GetTimestamp()})

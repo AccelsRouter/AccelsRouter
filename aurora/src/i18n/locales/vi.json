@@ -8428,7 +8428,9 @@
     "Credit limits are consumed per request. Your wallet pays at your cost price.": "Mỗi yêu cầu trả trước trừ hạn mức theo giá nhập và trừ ví của bạn theo giá vốn.",
     "Eligible users can accept in Organization within 7 days.": "Người đủ điều kiện có thể chấp nhận trong mục Tổ chức trong vòng 7 ngày.",
     "Invite distributor": "Mời nhà phân phối",
-    "Distributor operation unavailable": "Không thể thực hiện thao tác. Kiểm tra quyền và dữ liệu đã nhập."
+    "Distributor operation unavailable": "Không thể thực hiện thao tác. Kiểm tra quyền và dữ liệu đã nhập.",
+    "Tier 1 distributors": "Nhà phân phối cấp 1",
+    "Purchase rate (%)": "Tỷ lệ giá nhập (%)"
   },
   "Only an account or organization with zero balance and no prior platform payments can join a prepaid distributor": "Chỉ tài khoản hoặc tổ chức có số dư bằng 0 và chưa từng thanh toán cho nền tảng mới có thể tham gia nhà phân phối trả trước",
   "Let new or zero-balance accounts with no prior platform payments join as your prepaid customers, by email invitation or with your join link.": "Cho phép tài khoản mới hoặc số dư bằng 0 chưa từng thanh toán tham gia làm khách hàng trả trước qua lời mời email hoặc liên kết tham gia.",

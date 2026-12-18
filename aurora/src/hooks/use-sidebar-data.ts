@@ -54,6 +54,7 @@ import {
   ADMIN_PERMISSION_RESOURCES,
   hasPermission,
 } from '@/lib/admin-permissions'
+import { distributorTierLabel } from '@/lib/distributor'
 import { ROLE } from '@/lib/roles'
 import { useStatus } from '@/hooks/use-status'
 import {
@@ -223,9 +224,7 @@ export function useSidebarData(badges: SidebarBadges = {}): SidebarData {
     {
       title:
         isResellerAdmin && !isOrgMember
-          ? orgContext?.parent_reseller_id
-            ? t('Tier 2 distributor')
-            : t('Tier 1 distributor')
+          ? distributorTierLabel(orgContext?.parent_reseller_id, t)
           : t('Organization'),
       url: '/organization',
       activeUrls: ['/reseller'],

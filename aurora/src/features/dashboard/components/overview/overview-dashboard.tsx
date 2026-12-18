@@ -43,6 +43,7 @@ import { toast } from 'sonner'
 import { useAuthStore } from '@/stores/auth-store'
 import { getUserModels } from '@/lib/api'
 import { formatQuotaWithCurrency } from '@/lib/currency'
+import { distributorTierLabel } from '@/lib/distributor'
 import { handleServerError } from '@/lib/handle-server-error'
 import { MOTION_TRANSITION } from '@/lib/motion'
 import { ROLE } from '@/lib/roles'
@@ -63,7 +64,7 @@ import {
   getResellerSelf,
   getOrgSelf,
 } from '@/features/organization-console/api'
-import { DistributorInvitations } from '@/features/reseller-console/network'
+import { DistributorInvitations } from '@/features/reseller-console/distributor-invitations'
 import {
   useApiInfo,
   useDashboardContentVisibility,
@@ -769,9 +770,7 @@ export function OverviewDashboard() {
                 <div>
                   <p className='text-muted-foreground text-sm'>
                     {distributor
-                      ? context?.parent_reseller_id
-                        ? t('Tier 2 distributor')
-                        : t('Tier 1 distributor')
+                      ? distributorTierLabel(context?.parent_reseller_id, t)
                       : t('My Organization')}
                   </p>
                   <h2 className='mt-1 text-xl font-semibold'>

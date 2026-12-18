@@ -7,10 +7,11 @@ export function ratioForModel(
 ): number {
   const n = name.trim().toLowerCase()
   if (!n) return 1
-  if (Object.hasOwn(map, n)) return map[n]
-  let best = map['*'] ?? 1
+  const fallback = map['*']
+  let best = fallback > 0 && fallback <= 2 ? fallback : 1
   let bestLen = -1
   for (const [token, ratio] of Object.entries(map)) {
+    if (!token || token === '*' || !(ratio > 0 && ratio <= 2)) continue
     if (n.startsWith(token) && token.length > bestLen) {
       best = ratio
       bestLen = token.length

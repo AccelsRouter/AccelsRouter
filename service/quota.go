@@ -510,14 +510,7 @@ func recordOrgUsageDaily(relayInfo *relaycommon.RelayInfo, quota, promptTokens, 
 		commission = charged - cost
 	}
 	// Fork: store both margins on the same usage row without doubling traffic.
-	parent := model.ParentUsage{ID: relayInfo.ParentResellerId}
-	if parent.ID > 0 {
-		amount, _ := orgChargeAtRatio(quota, relayInfo.ParentRatio)
-		parent.Cost = int64(amount)
-		if relayInfo.OrgDirectPay {
-			parent.Commission = cost - parent.Cost
-		}
-	}
+	parent := parentUsage(relayInfo.ParentResellerId, relayInfo.ParentRatio, 0, quota, cost, relayInfo.OrgDirectPay)
 	if err := model.RecordOrgUsageDaily(
 		common.GetTimestamp(),
 		relayInfo.OrgId, relayInfo.OrgWorkspaceId, relayInfo.ResellerOrgId,

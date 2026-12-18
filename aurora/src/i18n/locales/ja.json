@@ -8428,7 +8428,9 @@
     "Credit limits are consumed per request. Your wallet pays at your cost price.": "前払いの利用ごとに二次店の枠を仕入れ価格で消費し、あなたの残高から原価を引きます。",
     "Eligible users can accept in Organization within 7 days.": "対象ユーザーは7日以内に「組織」で承認できます。",
     "Invite distributor": "販売代理店を招待",
-    "Distributor operation unavailable": "販売代理店の操作ができません。権限と入力内容をご確認ください。"
+    "Distributor operation unavailable": "販売代理店の操作ができません。権限と入力内容をご確認ください。",
+    "Tier 1 distributors": "一次販売代理店",
+    "Purchase rate (%)": "仕入率 (%)"
   },
   "Only an account or organization with zero balance and no prior platform payments can join a prepaid distributor": "残高がゼロでプラットフォームへの支払い履歴がないアカウントまたは組織のみが前払い販売代理店に参加できます",
   "Let new or zero-balance accounts with no prior platform payments join as your prepaid customers, by email invitation or with your join link.": "メール招待または参加リンクを使って、新規または残高ゼロ・支払い履歴なしのアカウントを前払い顧客として受け入れます。",
