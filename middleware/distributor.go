@@ -40,10 +40,11 @@ func Distribute() func(c *gin.Context) {
 				service.RecordRequestPolicyTermination(c, types.NewErrorWithStatusCode(errors.New("request rejected"), types.ErrorCodeInvalidRequest, c.Writer.Status(), types.ErrOptionWithSkipRetry()))
 			}
 		}()
+		requestPath := common.NormalizeRelayPath(c.Request.URL.Path)
 		constraints := service.GetChannelConstraints(c)
 		constraints.AddFilter(taskdto.ChannelFilter{
 			Kind:        taskdto.FilterRequestPath,
-			RequestPath: c.Request.URL.Path,
+			RequestPath: requestPath,
 		})
 		service.AppendTaskPluginIdentityFilter(c, c.GetString("expected_task_plugin_key"))
 		modelRequest, shouldSelectChannel, err := getModelRequest(c)
@@ -138,7 +139,7 @@ func Distribute() func(c *gin.Context) {
 					userId := c.GetInt("id")
 					// Fork: an auto model resolves to one of the models this user has
 					// a bound, enabled channel for.
-					if resolved, isAuto := service.ResolveAutoModelForUser(c, userId, modelRequest.Model, c.Request.URL.Path); isAuto {
+					if resolved, isAuto := service.ResolveAutoModelForUser(c, userId, modelRequest.Model, requestPath); isAuto {
 						if resolved == "" {
 							abortWithOpenAiMessage(c, http.StatusServiceUnavailable,
 								fmt.Sprintf("用户 %d 没有绑定支持模型 %s 的可用渠道", userId, modelRequest.Model),
@@ -155,12 +156,12 @@ func Distribute() func(c *gin.Context) {
 					var overBudget bool
 					var pcErr error
 					pricingChannel, pricingModel := service.WithAutoFailover(c, common.GetContextKeyString(c, constant.ContextKeyUsingGroup),
-						c.Request.URL.Path, modelRequest.Model,
+						requestPath, modelRequest.Model,
 						func(candidate string) (*model.Channel, bool, bool) {
-							ch := service.PricingAffinityChannel(c, userId, candidate, c.Request.URL.Path)
+							ch := service.PricingAffinityChannel(c, userId, candidate, requestPath)
 							overBudget, pcErr = false, nil
 							if ch == nil {
-								ch, overBudget, pcErr = model.GetChannelPricingChannelSeeded(userId, candidate, 0, c.Request.URL.Path, c.GetString(common.RequestIdKey))
+								ch, overBudget, pcErr = model.GetChannelPricingChannelSeeded(userId, candidate, 0, requestPath, c.GetString(common.RequestIdKey))
 							}
 							return ch, ch != nil, ch == nil && pcErr == nil
 						})
@@ -209,7 +210,7 @@ func Distribute() func(c *gin.Context) {
 					// name and the playground group override, but before affinity,
 					// channel selection, and everything billing-related, so no
 					// downstream consumer ever sees the virtual name.
-					if resolved, isAuto := service.ResolveAutoModel(c, usingGroup, modelRequest.Model, c.Request.URL.Path); isAuto {
+					if resolved, isAuto := service.ResolveAutoModel(c, usingGroup, modelRequest.Model, requestPath); isAuto {
 						if resolved == "" {
 							abortWithOpenAiMessage(c, http.StatusServiceUnavailable, i18n.T(c, i18n.MsgDistributorNoAvailableChannel, map[string]any{"Group": usingGroup, "Model": modelRequest.Model}), types.ErrorCodeModelNotFound)
 							return
@@ -244,7 +245,7 @@ func Distribute() func(c *gin.Context) {
 							// full price for their own key. Missing entry ⇒ don't adopt.
 							if bErr == nil && byokCh != nil && byokCh.Status == common.ChannelStatusEnabled &&
 								ratio_setting.ContainsGroupRatio(byokGroup) &&
-								channelSupportsRequestPath(byokCh, c.Request.URL.Path, modelRequest.Model) {
+								channelSupportsRequestPath(byokCh, requestPath, modelRequest.Model) {
 								// Capture the platform group BEFORE overwriting it, so
 								// an opted-in user can fall back to it on failover.
 								originalGroup := usingGroup
@@ -299,13 +300,13 @@ func Distribute() func(c *gin.Context) {
 				// candidate instead of failing the request. For any other request
 				// WithAutoFailover just runs the selection once.
 				var finalModel string
-				channel, finalModel = service.WithAutoFailover(c, usingGroup, c.Request.URL.Path, modelRequest.Model,
+				channel, finalModel = service.WithAutoFailover(c, usingGroup, requestPath, modelRequest.Model,
 					func(candidate string) (*model.Channel, bool, bool) {
 						ch, _, err := service.SelectChannelForRequest(c, candidate, &service.RetryParam{
 							Ctx:         c,
 							ModelName:   candidate,
 							TokenGroup:  usingGroup,
-							RequestPath: c.Request.URL.Path,
+							RequestPath: requestPath,
 							Retry:       common.GetPointer(0),
 						})
 						selectErr = err

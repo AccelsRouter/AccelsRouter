@@ -63,6 +63,8 @@ git merge --abort
 
 | 类别 | 改动 | 关键文件 | 备注 |
 |---|---|---|---|
+| rc.53 同步（2026-12-18） | 以 014325359 为基线。自动模型、BYOK 与采购渠道统一使用规范化路径，虚拟模型保留令牌白名单。组织钱包跳过个人余额提醒，保留组织日汇总。客户端错误同时过滤网络、厂商和路由信息，绘图记录隐藏渠道。 | `controller/model.go`、`middleware/{auth,distributor,utils}.go`、`common/utils.go`、`controller/midjourney.go`、`service/quota.go` | 豆包插件保留首尾帧、海外模型及上传支持，合入单图和草稿依赖处理。 |
+| Aurora 同步 rc.53 | 合入无输出失败开关和日志、AstrLink、插件只读路由展示、定价分页、页脚过滤、注册与找回密码的一次性验证。保留组织邀请预填、价格风险提示和主题页脚。 | `aurora/src/components/`、`aurora/src/features/`、`aurora/src/i18n/`、`middleware/turnstile-check.go` | Turnstile 沿用上游验证流程，保留服务端失败码诊断。 |
 | 部署 | GitHub Actions CICD 工作流 | `.github/workflows/deploy.yml` | ECR 推送 + ArgoCD 同步 |
 | 部署 | 禁用上游所有 workflow 自动触发 | `.github/workflows/*.yml` | 改为 `workflow_dispatch` only |
 | 部署 | Helm chart 配置 | （在 wspn-helm-deploy-eks-apps） | 外部仓库管理 |
