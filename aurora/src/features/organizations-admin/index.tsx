@@ -22,7 +22,7 @@ with create, edit, invoiced credit (top-up), and a per-org ledger dialog.
 
 Backend: /api/admin/organizations (see controller/organization_admin.go).
 */
-import { useEffect, useRef, useState } from 'react'
+import { useRef, useState } from 'react'
 import {
   keepPreviousData,
   useMutation,
@@ -412,9 +412,7 @@ function ResellerModelsSummaryCell(props: {
     const min = Math.min(...ratioValues)
     const max = Math.max(...ratioValues)
     rangeText =
-      min === max
-        ? min.toFixed(2)
-        : `${min.toFixed(2)}–${max.toFixed(2)}`
+      min === max ? min.toFixed(2) : `${min.toFixed(2)}–${max.toFixed(2)}`
   }
 
   if (allowed.length === 0 && boundChannels.length > 0) {
@@ -526,7 +524,10 @@ function EditOrgDialog(props: {
   )
   // The routing panel's save, registered by the panel; the dialog's Save
   // persists org fields and routing together.
-  const routingSaveRef = useRef<(() => Promise<void>) | null>(null)
+  const routingSaveRef = useRef<{
+    orgId: number
+    save: () => Promise<void>
+  } | null>(null)
 
   // Sync local form state when a different org is opened.
   if (org && org.id !== loadedId) {
@@ -546,7 +547,6 @@ function EditOrgDialog(props: {
     setCovered([])
     setBoundCount(0)
     setBoundProviders(new Map())
-    routingSaveRef.current = null
   }
 
   const offerableList = allowedModels
@@ -642,9 +642,13 @@ function EditOrgDialog(props: {
           toast.error(e instanceof Error ? e.message : String(e))
           return
         }
-      } else if (isReseller && routingSaveRef.current) {
+      } else if (
+        isReseller &&
+        routingSaveRef.current &&
+        routingSaveRef.current.orgId === org?.id
+      ) {
         try {
-          await routingSaveRef.current()
+          await routingSaveRef.current.save()
         } catch (e) {
           toast.error(e instanceof Error ? e.message : String(e))
           return
@@ -770,7 +774,9 @@ function EditOrgDialog(props: {
         >
           <DialogContent className='flex max-h-[85vh] w-[95vw] max-w-3xl flex-col overflow-hidden'>
             <DialogHeader>
-              <DialogTitle>{t('2. Offerable models (blank = all)')}</DialogTitle>
+              <DialogTitle>
+                {t('2. Offerable models (blank = all)')}
+              </DialogTitle>
             </DialogHeader>
             <div className='min-h-0 flex-1 overflow-y-auto py-1'>
               <ModelMultiPicker
@@ -955,7 +961,7 @@ function EditOrgDialog(props: {
                         }}
                         embedded
                         onSaveHandle={(fn) => {
-                          routingSaveRef.current = fn
+                          routingSaveRef.current = { orgId: org.id, save: fn }
                         }}
                         middle={
                           <section className='flex flex-col gap-3'>
@@ -984,12 +990,9 @@ function EditOrgDialog(props: {
             {coverageBlocked && (
               <span className='text-destructive mr-auto self-center text-xs'>
                 {useModelPicker
-                  ? t(
-                      '{{count}} selected models have no upstream channel.',
-                      {
-                        count: pickerDraft.uncoveredCount,
-                      }
-                    )
+                  ? t('{{count}} selected models have no upstream channel.', {
+                      count: pickerDraft.uncoveredCount,
+                    })
                   : boundCount === 0
                     ? t('Bind an upstream channel before saving.')
                     : t(
@@ -1316,7 +1319,7 @@ function AuditDialog(props: { org: Organization | null; onClose: () => void }) {
           </DialogTitle>
         </DialogHeader>
         <AuditPanel
-          queryKey={['admin-org-audit', org?.id, page]}
+          queryKey={['admin-org-audit', org?.id]}
           queryFn={({ pageSize }) =>
             adminListOrgAudit({ id: org!.id, page, pageSize })
           }
@@ -1505,13 +1508,9 @@ function SsoDomainsDialog(props: {
 
   // Keep the selection valid: once the enabled-provider list loads, snap to the
   // first available one if the current pick is not among them.
-  useEffect(() => {
-    if (providers && providers.length > 0) {
-      if (!providers.some((p) => p.slug === provider)) {
-        setProvider(providers[0].slug)
-      }
-    }
-  }, [providers, provider])
+  if (providers?.length && !providers.some((p) => p.slug === provider)) {
+    setProvider(providers[0].slug)
+  }
 
   const invalidate = () =>
     queryClient.invalidateQueries({

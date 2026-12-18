@@ -16,18 +16,20 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
+import { useEffect, useMemo, useRef, useState } from 'react'
+import type { z } from 'zod'
+import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { Link } from '@tanstack/react-router'
 import { Loader2, LogIn, KeyRound } from 'lucide-react'
-import { useEffect, useMemo, useRef, useState } from 'react'
-import { useForm } from 'react-hook-form'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
-import type { z } from 'zod'
-
-import { Dialog } from '@/components/dialog'
-import { PasswordInput } from '@/components/password-input'
-import { Turnstile } from '@/components/turnstile'
+import { handleServerError } from '@/lib/handle-server-error'
+import { isPasskeySupported as detectPasskeySupport } from '@/lib/passkey'
+import { AuthOperationError } from '@/lib/secure-verification'
+import { createServerError } from '@/lib/server-error-message'
+import { cn } from '@/lib/utils'
+import { useStatus } from '@/hooks/use-status'
 import { Button } from '@/components/ui/button'
 import {
   Form,
@@ -39,6 +41,9 @@ import {
 } from '@/components/ui/form'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { Dialog } from '@/components/dialog'
+import { PasswordInput } from '@/components/password-input'
+import { Turnstile } from '@/components/turnstile'
 import { login, wechatLoginByCode } from '@/features/auth/api'
 import { LegalConsent } from '@/features/auth/components/legal-consent'
 import { OAuthProviders } from '@/features/auth/components/oauth-providers'
@@ -53,12 +58,6 @@ import {
 } from '@/features/auth/passkey/assertion'
 import { PasskeyDomainSelector } from '@/features/auth/passkey/components/passkey-domain-selector'
 import type { AuthFormProps } from '@/features/auth/types'
-import { useStatus } from '@/hooks/use-status'
-import { handleServerError } from '@/lib/handle-server-error'
-import { isPasskeySupported as detectPasskeySupport } from '@/lib/passkey'
-import { AuthOperationError } from '@/lib/secure-verification'
-import { createServerError } from '@/lib/server-error-message'
-import { cn } from '@/lib/utils'
 
 export function UserAuthForm({
   className,
@@ -121,13 +120,18 @@ export function UserAuthForm({
   const hasAlternativeLogin =
     passkeyLoginEnabled || hasWeChatLogin || hasOAuthLogin
 
-  useEffect(() => {
-    if (requiresLegalConsent) {
-      setAgreedToLegal(false)
-    } else {
-      setAgreedToLegal(true)
-    }
-  }, [requiresLegalConsent])
+  // A changed legal notice requires a fresh decision before submission.
+  const [legalNotice, setLegalNotice] = useState({
+    hasUserAgreement,
+    hasPrivacyPolicy,
+  })
+  if (
+    legalNotice.hasUserAgreement !== hasUserAgreement ||
+    legalNotice.hasPrivacyPolicy !== hasPrivacyPolicy
+  ) {
+    setLegalNotice({ hasUserAgreement, hasPrivacyPolicy })
+    setAgreedToLegal(false)
+  }
 
   useEffect(() => {
     detectPasskeySupport()

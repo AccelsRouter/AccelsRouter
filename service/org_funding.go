@@ -155,9 +155,24 @@ func orgChargeAtRatio(amount int, ratio float64) (int, *common.QuotaClamp) {
 	return common.QuotaFromDecimalChecked(decimal.NewFromInt(int64(amount)).Mul(decimal.NewFromFloat(ratio)))
 }
 
-func (o *OrgWalletFunding) charge(amount int) int {
-	charged, _ := orgChargeAtRatio(amount, o.discountRatio)
-	return charged
+// orgAmounts represents cumulative retail and wholesale totals. The wholesale
+// amount is also needed for direct-pay reporting, even without a second debit.
+type orgAmounts struct {
+	retail, wholesale           int
+	retailClamp, wholesaleClamp *common.QuotaClamp
+}
+
+func priceOrgUsage(standard int, retailRatio, wholesaleRatio float64, hasWholesale bool) orgAmounts {
+	var amounts orgAmounts
+	amounts.retail, amounts.retailClamp = orgChargeAtRatio(standard, retailRatio)
+	if hasWholesale {
+		amounts.wholesale, amounts.wholesaleClamp = orgChargeAtRatio(standard, wholesaleRatio)
+	}
+	return amounts
+}
+
+func (o *OrgWalletFunding) amountsAt(standard int) orgAmounts {
+	return priceOrgUsage(standard, o.discountRatio, o.wholesaleRatio, o.resellerOrgId > 0)
 }
 
 func (o *OrgWalletFunding) wholesaleCharge(amount int) int {
@@ -175,17 +190,14 @@ func (o *OrgWalletFunding) PreConsume(stdAmount int) error {
 		return errOrgWalletInsufficient
 	}
 	stdTotal := o.stdConsumed + stdAmount
-	retail, clamp := orgChargeAtRatio(stdTotal, o.discountRatio)
-	if clamp != nil {
+	totals := o.amountsAt(stdTotal)
+	if totals.retailClamp != nil {
 		return errOrgWalletInsufficient
 	}
-	var wholesale int
-	if o.resellerOrgId > 0 {
-		wholesale, clamp = orgChargeAtRatio(stdTotal, o.wholesaleRatio)
-		if clamp != nil {
-			return errResellerBalanceInsufficient
-		}
+	if totals.wholesaleClamp != nil {
+		return errResellerBalanceInsufficient
 	}
+	retail, wholesale := totals.retail, totals.wholesale
 	amount := retail - o.consumed
 	// Rounding may leave the retail amount unchanged while wholesale rises.
 	// 1. Member budget gate.
@@ -261,7 +273,8 @@ func (o *OrgWalletFunding) Settle(stdDelta int) error {
 	}
 	stdTotal := o.stdConsumed + stdDelta
 	o.stdConsumed = stdTotal
-	delta := o.charge(stdTotal) - o.consumed
+	totals := o.amountsAt(stdTotal)
+	delta := totals.retail - o.consumed
 	// Customer wallet + budgets (retail side).
 	if delta != 0 {
 		// Track the charged amount so a later Refund (only reachable before Settle,
@@ -295,7 +308,7 @@ func (o *OrgWalletFunding) Settle(stdDelta int) error {
 	// Reseller cost balance (wholesale side) — route-2. Mirrors the customer
 	// adjustment on the reseller wallet; resellerConsumed tracks it for Refund.
 	if o.debitsReseller() {
-		wDelta := o.wholesaleCharge(stdTotal) - o.resellerConsumed
+		wDelta := totals.wholesale - o.resellerConsumed
 		if wDelta != 0 {
 			o.resellerConsumed += wDelta
 			if wDelta > 0 {

@@ -18,11 +18,9 @@ For commercial licensing, please contact support@quantumnous.com
 */
 import { useQuery } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
-
+import { Markdown } from '@/components/ui/markdown'
 import { ErrorState } from '@/components/error-state'
 import { LoadingState } from '@/components/loading-state'
-import { Markdown } from '@/components/ui/markdown'
-
 import { findMarketplaceVersion } from '../lib/marketplace'
 import {
   documentLocale,
@@ -47,14 +45,20 @@ export function PluginReadmeSection(props: PluginReadmeSectionProps) {
     queryKey: [
       'task-plugin-marketplace-readme',
       props.indexUrl,
-      props.plugin.key,
+      props.plugin,
       props.version,
       readme?.path,
       readme?.sha256,
       locale,
     ],
     queryFn: ({ signal }) =>
-      fetchPluginReadme({ ...props, language: locale, signal }),
+      fetchPluginReadme({
+        indexUrl: props.indexUrl,
+        plugin: props.plugin,
+        version: props.version,
+        language: locale,
+        signal,
+      }),
     enabled: Boolean(readme),
     staleTime: 15 * 60 * 1000,
     retry: false,

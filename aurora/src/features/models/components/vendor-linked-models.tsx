@@ -16,22 +16,21 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
+import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
 import type { ColumnDef } from '@tanstack/react-table'
-import { useState } from 'react'
+import i18next from 'i18next'
 import { useTranslation } from 'react-i18next'
-
+import { createServerError } from '@/lib/server-error-message'
+import { Button } from '@/components/ui/button'
+import { Checkbox } from '@/components/ui/checkbox'
 import {
   DataTablePage,
   DataTableBulkActions,
   useDataTable,
 } from '@/components/data-table'
 import { ErrorState } from '@/components/error-state'
-import { Button } from '@/components/ui/button'
-import { Checkbox } from '@/components/ui/checkbox'
-import { createServerError } from '@/lib/server-error-message'
-
 import { searchModels } from '../api'
 import { getNameRuleConfig } from '../constants'
 import { modelsQueryKeys } from '../lib'
@@ -64,7 +63,7 @@ export function VendorLinkedModels({
     queryFn: async () => {
       const response = await searchModels(params)
       if (!response.success) {
-        throw createServerError(response, t('Failed to load models'))
+        throw createServerError(response, i18next.t('Failed to load models'))
       }
       return response.data
     },

@@ -63,6 +63,12 @@ git merge --abort
 
 | 类别 | 改动 | 关键文件 | 备注 |
 |---|---|---|---|
+| 组织计费与空流退款 | 预扣、结算、任务调整、日志和日汇总共用累计零售和批发金额，保留直付和分销商自用规则。空流失败重复退款只归还一次钱包、令牌与预算。 | `service/{org_funding,quota,task_billing,log_info_generate}.go`、`relay/request_billing_test.go` | 修改已有 Fork 计费逻辑，追加真实预扣与异步退款回归，不迁移历史数据。 |
+| 自动路由与 BYOK | 自动模型首选、会话黏性和重试校验组织及分销商候选白名单和限额，重试沿用规范路径。读取付款方返回错误时中止选路。BYOK 仅在显式开启时回退，排除私有组和分销组。 | `middleware/distributor.go`、`controller/relay.go`、`service/auto_model_{affinity,reseller}.go` | 修改既有 Fork 分支。保留令牌虚拟名校验。补齐 Responses 测试库的组织表和选路回归。 |
+| 跨渠道视频协议 | Google 和 Vertex AI 的 Veo 接收相同 OpenAI 视频入参，校验时长、分辨率、预扣事实和完成结果。 | `plugins/veo_poll_test.go` | 追加离线协议回归，保留供应商各自的取件方式。 |
+| Aurora 插件市场与请求处理 | 补齐上游 ede88eb1c 的批量更新审核、重新校验和逐项结果，以及 57345547b 的插件声明范围与管理员确认。 | `aurora/src/features/{task-plugins,request-processing,channels/api.ts}`、`aurora/src/i18n/locales` | 沿用上游安装逻辑和现有组件。保留定制渠道接口，不变更插件运行时。 |
+| Aurora 渠道与定价 | 直接复用 web 的六个渠道规则模块。同步上游 bb30732b8 的缓存分类、价格编辑、展示及日志标签，保留定制模型详情和语言选择。 | `Dockerfile`、`aurora/src/features/{channels,model-pricing,pricing,system-settings,usage-logs}`、`aurora/src/i18n` | Aurora 构建依赖相邻的 `web/src/features/channels/lib`，Docker 构建阶段同步复制。 |
+| Aurora 控制台状态 | 组织记录、审计和流水按查询范围隔离分页，保存渠道配置时核对组织。修正用户、模型、渠道、仪表盘和插件市场的查询依赖，以及公共编辑器和表格状态同步。登录页条款类型改变时清空勾选。 | `aurora/src/components`、`aurora/src/features`，含 `organization-console/use-org-page.ts` | 复用现有界面。登录仅调整同意状态，未更改服务端认证与会话。参考 [OWASP Authentication](https://cheatsheetseries.owasp.org/cheatsheets/Authentication_Cheat_Sheet.html) 和 [Session Management](https://cheatsheetseries.owasp.org/cheatsheets/Session_Management_Cheat_Sheet.html)，本地验证勾选重置，未进行完整 ASVS 审计。 |
 | rc.53 同步（2026-12-18） | 以 014325359 为基线。自动模型、BYOK 与采购渠道统一使用规范化路径，虚拟模型保留令牌白名单。组织钱包跳过个人余额提醒，保留组织日汇总。客户端错误同时过滤网络、厂商和路由信息，绘图记录隐藏渠道。 | `controller/model.go`、`middleware/{auth,distributor,utils}.go`、`common/utils.go`、`controller/midjourney.go`、`service/quota.go` | 豆包插件保留首尾帧、海外模型及上传支持，合入单图和草稿依赖处理。 |
 | Aurora 同步 rc.53 | 合入无输出失败开关和日志、AstrLink、插件只读路由展示、定价分页、页脚过滤、注册与找回密码的一次性验证。保留组织邀请预填、价格风险提示和主题页脚。 | `aurora/src/components/`、`aurora/src/features/`、`aurora/src/i18n/`、`middleware/turnstile-check.go` | Turnstile 沿用上游验证流程，保留服务端失败码诊断。 |
 | 部署 | GitHub Actions CICD 工作流 | `.github/workflows/deploy.yml` | ECR 推送 + ArgoCD 同步 |

@@ -501,13 +501,8 @@ func recordOrgUsageDaily(relayInfo *relaycommon.RelayInfo, quota, promptTokens, 
 		return
 	}
 	std := int64(quota)
-	retail, _ := orgChargeAtRatio(quota, relayInfo.OrgDiscountRatio)
-	charged := int64(retail)
-	var cost int64
-	if relayInfo.ResellerOrgId > 0 {
-		wholesale, _ := orgChargeAtRatio(quota, relayInfo.OrgWholesaleRatio)
-		cost = int64(wholesale)
-	}
+	totals := priceOrgUsage(quota, relayInfo.OrgDiscountRatio, relayInfo.OrgWholesaleRatio, relayInfo.ResellerOrgId > 0)
+	charged, cost := int64(totals.retail), int64(totals.wholesale)
 	// A customer that pays the platform itself: the platform keeps the wholesale
 	// part of what it paid and owes the rest to the reseller.
 	var commission int64

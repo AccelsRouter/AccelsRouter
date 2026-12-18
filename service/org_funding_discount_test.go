@@ -36,10 +36,10 @@ func TestOrgWalletFundingCharge_Discount(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			o := &OrgWalletFunding{discountRatio: tc.ratio, wholesaleRatio: tc.ratio}
-			got := o.charge(tc.std)
+			amounts := priceOrgUsage(tc.std, tc.ratio, tc.ratio, true)
+			got := amounts.retail
 			assert.Equal(t, tc.want, got)
-			assert.Equal(t, tc.want, o.wholesaleCharge(tc.std))
+			assert.Equal(t, tc.want, amounts.wholesale)
 			// A positive standard charge must never become a credit (negative).
 			if tc.std > 0 {
 				assert.GreaterOrEqual(t, got, 0)

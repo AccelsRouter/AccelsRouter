@@ -52,22 +52,30 @@ import {
   Workflow,
 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
-
-import { Dialog } from '@/components/dialog'
-import { StatusBadge, type StatusBadgeProps } from '@/components/status-badge'
+import { formatBillingCurrencyFromUSD } from '@/lib/currency'
+import {
+  formatLogQuota,
+  formatNumber,
+  formatTokens,
+  formatUseTime,
+} from '@/lib/format'
+import { translateServerText } from '@/lib/server-error-message'
+import { cn } from '@/lib/utils'
+import { useCopyToClipboard } from '@/hooks/use-copy-to-clipboard'
 import { Button } from '@/components/ui/button'
 import { Label } from '@/components/ui/label'
+import { Dialog } from '@/components/dialog'
+import { StatusBadge, type StatusBadgeProps } from '@/components/status-badge'
 import { DynamicPricingBreakdown } from '@/features/pricing/components/dynamic-pricing-breakdown'
 import { usePricingData } from '@/features/pricing/hooks/use-pricing-data'
 import { BILLING_PRICING_VARS } from '@/features/pricing/lib/billing-expr'
+import { compileBillingExpression } from '@/features/pricing/lib/billing-expression/parser'
+import {
+  getCachePriceLabels,
+  getCachePricingMode,
+} from '@/features/pricing/lib/cache-pricing'
 import { pluginUsageSchema } from '@/features/pricing/lib/plugin-pricing'
 import { PolicyDecisionRecord } from '@/features/system-settings/request-policies/decision-record'
-import { useCopyToClipboard } from '@/hooks/use-copy-to-clipboard'
-import { formatBillingCurrencyFromUSD } from '@/lib/currency'
-import { formatLogQuota, formatNumber, formatTokens, formatUseTime } from '@/lib/format'
-import { translateServerText } from '@/lib/server-error-message'
-import { cn } from '@/lib/utils'
-
 import { AuditDetailFields } from '../../audit/components/audit-detail-fields'
 import type { UsageLog } from '../../data/schema'
 import {
@@ -182,7 +190,7 @@ function BillingBreakdown(props: {
   // OpenAI 12-hour cache writes have their own price, listed like Claude's.
   const hasCacheWrite12h = (other.cache_creation_tokens_12h || 0) > 0
   const isTieredExpr = other.billing_mode === 'tiered_expr'
-  const tieredSummary = getTieredBillingSummary(other)
+  const tieredSummary = getTieredBillingSummary(other, log.model_name)
 
   const rows: Array<{ label: string; value: string }> = []
   const priceOpts = { digitsLarge: 4, digitsSmall: 6, abbreviate: false }
@@ -263,9 +271,7 @@ function BillingBreakdown(props: {
       other.cache_creation_ratio !== 1
     ) {
       rows.push({
-        label: hasCacheWrite12h
-          ? t('Cache Creation (30m)')
-          : t('Cache Creation'),
+        label: hasCacheWrite12h ? t('Cache Write (30m)') : t('Cache Write'),
         value: `${fmtPrice(baseInputUSD * other.cache_creation_ratio)}/M`,
       })
     }
@@ -274,7 +280,7 @@ function BillingBreakdown(props: {
       other.cache_creation_ratio_5m !== 0
     ) {
       rows.push({
-        label: t('Cache Creation (5m)'),
+        label: t('Cache Write (5m)'),
         value: `${fmtPrice(baseInputUSD * other.cache_creation_ratio_5m)}/M`,
       })
     }
@@ -283,7 +289,7 @@ function BillingBreakdown(props: {
       other.cache_creation_ratio_1h !== 0
     ) {
       rows.push({
-        label: t('Cache Creation (1h)'),
+        label: t('Cache Write (1h)'),
         value: `${fmtPrice(baseInputUSD * other.cache_creation_ratio_1h)}/M`,
       })
     }
@@ -292,7 +298,7 @@ function BillingBreakdown(props: {
       other.cache_creation_ratio_12h !== 0
     ) {
       rows.push({
-        label: t('Cache Creation (12h)'),
+        label: t('Cache Write (12h)'),
         value: `${fmtPrice(baseInputUSD * other.cache_creation_ratio_12h)}/M`,
       })
     }
@@ -397,7 +403,9 @@ function BillingBreakdown(props: {
         other.org_discount_ratio !== 1 && (
           <>
             <DetailRow
-              label={other.org_discount_ratio > 1 ? t('Multiplier') : t('Discount')}
+              label={
+                other.org_discount_ratio > 1 ? t('Multiplier') : t('Discount')
+              }
               value={`${formatNumber(Math.round(other.org_discount_ratio * 100))}%`}
               mono
             />
@@ -431,6 +439,14 @@ function TokenBreakdown(props: { log: UsageLog; other: LogOtherData }) {
   const hasTokens = promptTokens > 0 || completionTokens > 0
 
   if (!hasTokens) return null
+
+  const compiled = compileBillingExpression(
+    decodeBillingExprB64(other.expr_b64)
+  )
+  const cacheMode = getCachePricingMode(
+    compiled.status === 'ready' ? compiled.variables : [],
+    log.model_name
+  )
 
   const rows: Array<{ label: string; value: string }> = []
 
@@ -521,7 +537,7 @@ function TokenBreakdown(props: { log: UsageLog; other: LogOtherData }) {
             return (
               <DetailRow
                 key={variable.key}
-                label={t(variable.shortLabel)}
+                label={t(getCachePriceLabels(variable, cacheMode).shortLabel)}
                 value={count.toLocaleString()}
                 mono
               />
@@ -1259,6 +1275,7 @@ export function DetailsDialog(props: DetailsDialogProps) {
               />
             )}
             <DynamicPricingBreakdown
+              modelName={props.log.model_name}
               compact
               billingExpr={decodeBillingExprB64(other.expr_b64)}
               matchedTierLabel={other.matched_tier}

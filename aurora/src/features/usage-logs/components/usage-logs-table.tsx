@@ -16,12 +16,16 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
+import { useCallback } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { getRouteApi } from '@tanstack/react-router'
 import type { ColumnDef } from '@tanstack/react-table'
-import { useCallback } from 'react'
+import { useMediaQuery } from '@/hooks'
 import { useTranslation } from 'react-i18next'
-
+import { useAuthStore } from '@/stores/auth-store'
+import { createServerError } from '@/lib/server-error-message'
+import { cn } from '@/lib/utils'
+import { useTableUrlState } from '@/hooks/use-table-url-state'
 import {
   DataTablePage,
   DataTableRow,
@@ -31,12 +35,6 @@ import {
   getAdminPlans,
   getSelfSubscriptionFull,
 } from '@/features/subscriptions/api'
-import { useMediaQuery } from '@/hooks'
-import { useTableUrlState } from '@/hooks/use-table-url-state'
-import { createServerError } from '@/lib/server-error-message'
-import { cn } from '@/lib/utils'
-import { useAuthStore } from '@/stores/auth-store'
-
 import {
   DEFAULT_LOGS_DATA,
   LOG_TYPE_ALL_VALUE,
@@ -168,6 +166,7 @@ export function UsageLogsTable({ logCategory }: UsageLogsTableProps) {
       'logs',
       logCategory,
       viewAccess,
+      isAdmin,
       pagination.pageIndex + 1,
       pagination.pageSize,
       columnFilters,

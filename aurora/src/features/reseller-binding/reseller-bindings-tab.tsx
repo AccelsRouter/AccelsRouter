@@ -34,8 +34,8 @@ import {
   listResellerBindRequests,
   offerToApplicant,
   updateJoinCode,
+  type BindRequest,
 } from './api'
-import type { BindRequest } from './api'
 import { BindStatusBadge, OfferLine } from './status'
 
 // The invitation dialog is opened from the customer list's header as well, so

@@ -4,7 +4,7 @@ reseller (viewing a customer) and by the org itself (a reseller customer or any
 org admin seeing every call under its org, not just its own key).
 */
 import { Fragment, useState } from 'react'
-import { keepPreviousData, useMutation, useQuery } from '@tanstack/react-query'
+import { useMutation } from '@tanstack/react-query'
 import { Download, Loader2 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
@@ -15,6 +15,7 @@ import type { UsageLog } from '@/features/usage-logs/data/schema'
 import type { OrgLog } from './api'
 import { MONEY_OPTS, Td, Th, fmtTime } from './shared'
 import type { PagedResponse } from './types'
+import { useOrgPage } from './use-org-page'
 
 const PAGE_SIZE = 20
 const LOG_TYPE_ERROR = 5
@@ -97,11 +98,12 @@ export function CallRecords({
     onError: (e) => toast.error(e instanceof Error ? e.message : String(e)),
   })
 
-  const { data, isLoading, isFetching } = useQuery({
-    queryKey: [queryKey, page],
-    queryFn: () => fetchLogs({ page, pageSize: PAGE_SIZE }),
-    placeholderData: keepPreviousData,
-  })
+  const { data, isLoading, isFetching } = useOrgPage(
+    [queryKey],
+    fetchLogs,
+    page,
+    PAGE_SIZE
+  )
 
   const items = data?.items ?? []
   // The price column names its prices once any row was billed at a discount
@@ -235,7 +237,10 @@ export function CallRecords({
                                 l.cost_ratio != null
                                   ? t('Customer price')
                                   : t('Charged'),
-                              quota: l.retail_ratio != null ? (l.retail_quota ?? 0) : l.quota,
+                              quota:
+                                l.retail_ratio != null
+                                  ? (l.retail_quota ?? 0)
+                                  : l.quota,
                               ratio: l.retail_ratio,
                               strong: true,
                             },

@@ -239,7 +239,7 @@ func Relay(c *gin.Context, relayFormat types.RelayFormat) {
 			// next available candidate. The cursor is monotonic and the loop
 			// counter keeps advancing, so total attempts stay bounded by
 			// common.RetryTimes.
-			if next, ok := service.AdvanceAutoModel(c, relayInfo.TokenGroup, c.Request.URL.Path); ok {
+			if next, ok := service.AdvanceAutoModel(c, relayInfo.TokenGroup, retryParam.RequestPath); ok {
 				retryParam.ModelName = next
 				relayInfo.OriginModelName = next
 				c.Set("original_model", next)

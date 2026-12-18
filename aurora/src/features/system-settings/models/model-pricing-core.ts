@@ -17,7 +17,6 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import * as z from 'zod'
-
 import type { ModelPricingPluginVariant } from '@/features/model-pricing/api'
 import {
   formatPricingAmount,
@@ -37,7 +36,6 @@ import { formatBillingCondition } from '@/features/pricing/lib/billing-expressio
 import { compileBillingExpression } from '@/features/pricing/lib/billing-expression/parser'
 import { usesChatQuantities } from '@/features/pricing/lib/plugin-pricing'
 import type { BillingUsageSchema } from '@/features/pricing/types'
-
 import { formatPricingNumber } from './pricing-format'
 
 export const createModelPricingSchema = (t: (key: string) => string) =>
@@ -320,11 +318,11 @@ export function buildPreviewRows(
       currency
     )
   }
-  let createCacheLabel = t('Cache write price')
+  let createCacheLabel = t('Standard cache write price')
   if (cacheWriteMode === 'claude_ttl') {
-    createCacheLabel = t('Cache Creation (5m)')
+    createCacheLabel = t('Cache create (5m) price')
   } else if (cacheWriteMode === 'openai_ttl') {
-    createCacheLabel = t('Cache Creation (30m)')
+    createCacheLabel = t('Cache create (30m) price')
   }
   const rows: PreviewRow[] = [
     {

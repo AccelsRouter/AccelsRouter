@@ -16,15 +16,14 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
+import { api, type ApiRequestConfig } from '@/lib/api'
+import type { LocalizedTextValue } from '@/lib/localized-text'
+import { requireServerSuccess } from '@/lib/server-error-message'
 import type {
   RequestPluginConfigSchema,
   RequestPluginSample,
 } from '@/features/task-plugins/types'
 import { getGroups as getUserGroups } from '@/features/users/api'
-import { api, type ApiRequestConfig } from '@/lib/api'
-import type { LocalizedTextValue } from '@/lib/localized-text'
-import { requireServerSuccess } from '@/lib/server-error-message'
-
 import type { PriorityMove, PriorityOrder } from './lib/channel-priority-order'
 import type { InferenceStatus } from './lib/inference-status'
 import type {
@@ -118,6 +117,8 @@ export type TaskPluginOption = {
   optional?: boolean
   /** The request processing stages the plugin runs at. */
   transform_hooks?: string[] | null
+  /** The models and channel types the plugin is made for, if it names them. */
+  scope?: { models?: string[] | null; channelTypes?: number[] | null } | null
   configSchema?: RequestPluginConfigSchema
   /** Requests the plugin offers for trying it out. */
   samples?: RequestPluginSample[] | null

@@ -14,6 +14,8 @@ COPY aurora/package.json .
 COPY aurora/bun.lock .
 RUN bun install
 COPY ./aurora .
+# Fork: Aurora imports the upstream channel rules relative to its project root.
+COPY ./web/src/features/channels/lib /web/src/features/channels/lib
 COPY ./VERSION .
 RUN DISABLE_ESLINT_PLUGIN='true' VITE_REACT_APP_VERSION=$(cat VERSION) bun run build
 

@@ -77,14 +77,24 @@ func Distribute() func(c *gin.Context) {
 
 			// Org-level model allow-list: a reseller-provisioned customer may
 			// only use the models it was assigned. nil = unrestricted (the
-			// common case, and non-managed users). Cached in OrgPayerInfo, so
-			// this is a map lookup on the hot path. Fail-open on lookup error —
-			// this is a business restriction, not a security boundary (the
-			// group's abilities already bound what is routable).
+			// common case, and non-managed users). Fork: reuse one payer snapshot and stop
+			// selection if the organization policy cannot be read.
 			// Skip when the model name is empty: async task fetch/status routes
 			// (e.g. GET /v1/videos/:id) carry no model and were already checked on
 			// submit — enforcing here would falsely 403 a customer's own polling.
-			if payer, perr := model.GetOrgPayerInfo(c.GetInt("id")); modelRequest.Model != "" && perr == nil && payer != nil && (payer.AllowedModels != nil || payer.ResellerAllowedModels != nil) {
+			var payer *model.OrgPayerInfo
+			if modelRequest.Model != "" && c.GetInt("id") > 0 {
+				var lookupErr error
+				payer, lookupErr = model.GetOrgPayerInfo(c.GetInt("id"))
+				if lookupErr != nil {
+					abortWithOpenAiMessage(c, http.StatusServiceUnavailable, http.StatusText(http.StatusServiceUnavailable), types.ErrorCodeQueryDataError)
+					return
+				}
+				if payer != nil && setting.IsAutoModel(modelRequest.Model) {
+					defer service.GuardOrgAutoModels(c, payer)()
+				}
+			}
+			if payer != nil && (payer.AllowedModels != nil || payer.ResellerAllowedModels != nil) {
 				matchName := ratio_setting.FormatMatchingModelName(modelRequest.Model)
 				// A reseller customer must satisfy BOTH its own allow-list AND its
 				// reseller's offerable models (the reseller's set caps everything it
@@ -107,7 +117,7 @@ func Distribute() func(c *gin.Context) {
 			}
 
 			// Fork: per-model org/reseller spend, concurrency, RPM, and TPM limits.
-			if payer, perr := model.GetOrgPayerInfo(c.GetInt("id")); modelRequest.Model != "" && perr == nil && payer != nil && (len(payer.ModelLimits) > 0 || len(payer.ResellerModelLimits) > 0) {
+			if payer != nil && (len(payer.ModelLimits) > 0 || len(payer.ResellerModelLimits) > 0) {
 				releaseLimits, limitErr := service.AcquireOrgModelLimits(c.Request.Context(), payer, modelRequest.Model)
 				if limitErr != nil {
 					model.RecordErrorLog(c, c.GetInt("id"), 0, modelRequest.Model,
@@ -232,7 +242,7 @@ func Distribute() func(c *gin.Context) {
 					// being adopted at request time. Cheap: reuses the TTL-cached payer
 					// record, no extra lookup on the hot path.
 					byokAllowed := true
-					if payer, perr := model.GetOrgPayerInfo(c.GetInt("id")); perr == nil && payer != nil &&
+					if payer != nil &&
 						(payer.OrgType == model.OrgTypeReseller || payer.ResellerOrgId > 0) {
 						byokAllowed = false
 					}
@@ -265,7 +275,7 @@ func Distribute() func(c *gin.Context) {
 								// platform rate (never the BYOK ratio). Default off ⇒
 								// fail closed. Never fall back to another private group.
 								if us, ok := common.GetContextKeyType[dto.UserSetting](c, constant.ContextKeyUserSetting); ok &&
-									us.ByokFallbackToPlatform && originalGroup != "" && !model.IsOwnByokGroup(c.GetInt("id"), originalGroup) {
+									allowPlatformFallback(us.ByokFallbackToPlatform, originalGroup) {
 									common.SetContextKey(c, constant.ContextKeyByokFallbackGroup, originalGroup)
 								}
 							}
@@ -1080,4 +1090,10 @@ func extractModelNameFromGeminiPath(path string) string {
 
 	// 返回模型名部分
 	return path[startIndex : startIndex+colonIndex]
+}
+
+// Fork: an opt-in covers platform pricing only, never another private pool.
+func allowPlatformFallback(optedIn bool, group string) bool {
+	_, reseller := model.ParseResellerRoutingGroup(group)
+	return optedIn && group != "" && !model.IsByokGroup(group) && !reseller
 }

@@ -16,11 +16,16 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useState } from 'react'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import i18next from 'i18next'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
-
+import { handleServerError } from '@/lib/handle-server-error'
+import { createServerError } from '@/lib/server-error-message'
+import { Button } from '@/components/ui/button'
+import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
+import { Skeleton } from '@/components/ui/skeleton'
 import { ConfirmDialog } from '@/components/confirm-dialog'
 import {
   DataTablePagination,
@@ -29,17 +34,11 @@ import {
 } from '@/components/data-table'
 import { EmptyState } from '@/components/empty-state'
 import { ErrorState } from '@/components/error-state'
-import { Button } from '@/components/ui/button'
-import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
-import { Skeleton } from '@/components/ui/skeleton'
 import { listSystemTasks } from '@/features/system-settings/api'
 import type {
   SystemTask,
   SystemTaskFilters,
 } from '@/features/system-settings/types'
-import { handleServerError } from '@/lib/handle-server-error'
-import { createServerError } from '@/lib/server-error-message'
-
 import { deleteSystemTaskHistory } from '../api'
 import { SYSTEM_TASK_TYPE_LABEL } from '../constants'
 import { SystemTasksTable } from './system-tasks-table'
@@ -64,7 +63,10 @@ export function SystemTaskHistory(props: { activeRefreshAt: number }) {
         offset: pagination.pageIndex * pagination.pageSize,
       })
       if (!res.success || !Array.isArray(res.data)) {
-        throw createServerError(res, t('We could not load system tasks.'))
+        throw createServerError(
+          res,
+          i18next.t('We could not load system tasks.')
+        )
       }
       return { tasks: res.data, total: res.total }
     },

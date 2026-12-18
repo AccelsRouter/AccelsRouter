@@ -18,17 +18,17 @@ For commercial licensing, please contact support@quantumnous.com
 */
 'use client'
 
-import { ChevronDownIcon } from 'lucide-react'
 import {
   type ComponentProps,
   createContext,
   type ReactNode,
   useContext,
-  useEffect,
   useState,
 } from 'react'
+import { ChevronDownIcon } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
-
+import dayjs from '@/lib/dayjs'
+import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
 import {
   Collapsible,
@@ -42,8 +42,6 @@ import {
   TooltipProvider,
   TooltipTrigger,
 } from '@/components/ui/tooltip'
-import dayjs from '@/lib/dayjs'
-import { cn } from '@/lib/utils'
 
 export type WebPreviewContextValue = {
   url: string
@@ -166,9 +164,11 @@ export const WebPreviewUrl = ({
   const [inputValue, setInputValue] = useState(url)
 
   // Sync input value with context URL when it changes externally
-  useEffect(() => {
+  const [previousUrl, setPreviousUrl] = useState(url)
+  if (url !== previousUrl) {
+    setPreviousUrl(url)
     setInputValue(url)
-  }, [url])
+  }
 
   const handleChange = (event: React.ChangeEvent<HTMLInputElement>) => {
     setInputValue(event.target.value)

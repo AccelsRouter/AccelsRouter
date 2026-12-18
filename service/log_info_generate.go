@@ -78,10 +78,11 @@ func attachOrgCharge(other *model.LogOther, total int, discountRatio, wholesaleR
 			costBefore = before.wholesaleCharge(before.stdConsumed)
 		}
 	}
+	totals := priceOrgUsage(total, discountRatio, wholesaleRatio, wholesaleRatio > 0)
 	var saturation *common.QuotaClamp
 	discountRatio = orgBillingRatio(discountRatio)
 	if discountRatio != 1 || always {
-		charged, clamp := orgChargeAtRatio(total, discountRatio)
+		charged, clamp := totals.retail, totals.retailClamp
 		other.SetPublic("org_discount_ratio", discountRatio)
 		other.SetPublic("org_charged_quota", max(charged, chargedBefore)-min(charged, chargedBefore))
 		if clamp != nil {
@@ -90,7 +91,7 @@ func attachOrgCharge(other *model.LogOther, total int, discountRatio, wholesaleR
 	}
 	if wholesaleRatio > 0 {
 		wholesaleRatio = orgBillingRatio(wholesaleRatio)
-		cost, clamp := orgChargeAtRatio(total, wholesaleRatio)
+		cost, clamp := totals.wholesale, totals.wholesaleClamp
 		other.SetAdmin("org_wholesale_ratio", wholesaleRatio)
 		other.SetAdmin("org_cost_quota", max(cost, costBefore)-min(cost, costBefore))
 		if clamp != nil {

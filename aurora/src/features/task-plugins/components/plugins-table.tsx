@@ -16,14 +16,13 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
+import { useMemo, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import type { ColumnDef, ColumnFiltersState } from '@tanstack/react-table'
 import { Eye, MoreHorizontal, Trash2, Upload } from 'lucide-react'
-import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-
-import { ConfirmDialog } from '@/components/confirm-dialog'
-import { DataTablePage, useDataTable } from '@/components/data-table'
+import { handleServerError } from '@/lib/handle-server-error'
+import { resolveLocalizedText } from '@/lib/localized-text'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import {
@@ -33,11 +32,10 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { Switch } from '@/components/ui/switch'
+import { ConfirmDialog } from '@/components/confirm-dialog'
+import { DataTablePage, useDataTable } from '@/components/data-table'
 import { getChannelTypeLabel } from '@/features/channels/lib'
 import { MODEL_PRICING_ISSUES_QUERY_KEY } from '@/features/system-settings/models/pricing-issues'
-import { handleServerError } from '@/lib/handle-server-error'
-import { resolveLocalizedText } from '@/lib/localized-text'
-
 import {
   deleteTaskPluginVersion,
   listMarketplaceSources,
@@ -180,6 +178,7 @@ export function PluginsTable(props: PluginsTableProps) {
       handleServerError(error)
     },
   })
+  const { isPending: updatingStatus } = statusMutation
   const columns = useMemo<ColumnDef<TaskPluginListItem, unknown>[]>(
     () => [
       {
@@ -311,7 +310,7 @@ export function PluginsTable(props: PluginsTableProps) {
               key: row.original.meta.key,
             })}
             checked={row.original.enabled}
-            disabled={statusMutation.isPending}
+            disabled={updatingStatus}
             onCheckedChange={(checked) => {
               setStatusConfirmation({
                 plugin: row.original,
@@ -390,7 +389,7 @@ export function PluginsTable(props: PluginsTableProps) {
         ),
       },
     ],
-    [communityIndex, i18n.language, props, statusMutation, t]
+    [communityIndex, i18n.language, props, updatingStatus, t]
   )
   const plugins = pluginsQuery.data
   const kindCounts = useMemo(

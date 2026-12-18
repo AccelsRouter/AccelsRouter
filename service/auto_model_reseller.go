@@ -20,6 +20,7 @@ import (
 
 	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/setting"
+	"github.com/QuantumNous/new-api/setting/ratio_setting"
 	"github.com/gin-gonic/gin"
 )
 
@@ -74,7 +75,7 @@ type autoRouting struct {
 // autoRoutingFor mirrors, for the request in c, how it will be routed: through
 // the user's bound channels (channel pricing), through a reseller's channels,
 // or through the user's group(s).
-func autoRoutingFor(c *gin.Context, usingGroup string, requestPath string) autoRouting {
+func autoChannelRouting(c *gin.Context, usingGroup string, requestPath string) autoRouting {
 	if userId := autoPricingUserID(c); userId > 0 {
 		return autoRouting{
 			available: userBindingAvailability(userId, requestPath),
@@ -97,4 +98,44 @@ func autoRoutingFor(c *gin.Context, usingGroup string, requestPath string) autoR
 		group:     usingGroup,
 		scope:     "groups [" + strings.Join(groups, ",") + "]",
 	}
+}
+
+// GuardOrgAutoModels applies the two organization policies to the actual
+// candidate as well as the alias checked by the distributor. The caller owns
+// the reservation until failover replaces it or the request ends.
+func GuardOrgAutoModels(c *gin.Context, payer *model.OrgPayerInfo) func() {
+	var release func()
+	clearReservation := func() {
+		if release != nil {
+			release()
+			release = nil
+		}
+	}
+	c.Set("fork.orgAutoCandidate", func(candidate string) bool {
+		match := ratio_setting.FormatMatchingModelName(candidate)
+		if !model.ModelAllowedBy(payer.AllowedModels, candidate, match) || !model.ModelAllowedBy(payer.ResellerAllowedModels, candidate, match) {
+			return false
+		}
+		next, err := AcquireOrgModelLimits(c.Request.Context(), payer, candidate)
+		if err != nil {
+			return false
+		}
+		clearReservation()
+		release = next
+		return true
+	})
+	return clearReservation
+}
+
+func autoRoutingFor(c *gin.Context, usingGroup, requestPath string) autoRouting {
+	routing := autoChannelRouting(c, usingGroup, requestPath)
+	if c != nil {
+		if guard, ok := c.Get("fork.orgAutoCandidate"); ok {
+			available := routing.available
+			routing.available = func(candidate string) bool {
+				return available(candidate) && guard.(func(string) bool)(candidate)
+			}
+		}
+	}
+	return routing
 }

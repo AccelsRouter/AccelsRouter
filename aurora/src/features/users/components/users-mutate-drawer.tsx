@@ -16,24 +16,29 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
+import { useEffect, useRef, useState } from 'react'
+import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { useQuery } from '@tanstack/react-query'
 import { Pencil } from 'lucide-react'
-import { useEffect, useRef, useState } from 'react'
-import { useForm } from 'react-hook-form'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
-
+import { useAuthStore } from '@/stores/auth-store'
 import {
-  SideDrawerSection,
-  sideDrawerContentClassName,
-  sideDrawerFooterClassName,
-  sideDrawerFormClassName,
-  sideDrawerHeaderClassName,
-} from '@/components/drawer-layout'
-import { PasswordInput } from '@/components/password-input'
-import { PasswordStrength } from '@/components/password-strength'
-import { PermissionMatrix } from '@/components/permission-matrix'
+  ADMIN_PERMISSION_ACTIONS,
+  ADMIN_PERMISSION_RESOURCES,
+  EMPTY_PERMISSION_CATALOG,
+  hasPermission,
+  normalizeAdminPermissions,
+  type AdminPermissionMatrix,
+} from '@/lib/admin-permissions'
+import { getCurrencyDisplay, getCurrencyLabel } from '@/lib/currency'
+import { formatQuota, parseQuotaFromDollars } from '@/lib/format'
+import { handleServerError } from '@/lib/handle-server-error'
+import { accountPasswordSchema } from '@/lib/password-policy'
+import { ROLE } from '@/lib/roles'
+import { AuthOperationError } from '@/lib/secure-verification'
+import { requireServerSuccess } from '@/lib/server-error-message'
 import { Button } from '@/components/ui/button'
 import { Combobox } from '@/components/ui/combobox'
 import {
@@ -67,22 +72,15 @@ import {
 } from '@/components/ui/sheet'
 import { Textarea } from '@/components/ui/textarea'
 import {
-  ADMIN_PERMISSION_ACTIONS,
-  ADMIN_PERMISSION_RESOURCES,
-  EMPTY_PERMISSION_CATALOG,
-  hasPermission,
-  normalizeAdminPermissions,
-  type AdminPermissionMatrix,
-} from '@/lib/admin-permissions'
-import { getCurrencyDisplay, getCurrencyLabel } from '@/lib/currency'
-import { formatQuota, parseQuotaFromDollars } from '@/lib/format'
-import { handleServerError } from '@/lib/handle-server-error'
-import { accountPasswordSchema } from '@/lib/password-policy'
-import { ROLE } from '@/lib/roles'
-import { AuthOperationError } from '@/lib/secure-verification'
-import { requireServerSuccess } from '@/lib/server-error-message'
-import { useAuthStore } from '@/stores/auth-store'
-
+  SideDrawerSection,
+  sideDrawerContentClassName,
+  sideDrawerFooterClassName,
+  sideDrawerFormClassName,
+  sideDrawerHeaderClassName,
+} from '@/components/drawer-layout'
+import { PasswordInput } from '@/components/password-input'
+import { PasswordStrength } from '@/components/password-strength'
+import { PermissionMatrix } from '@/components/permission-matrix'
 import { adminUserOrgRelations } from '@/features/organizations-admin/api'
 import {
   createUser,
@@ -127,9 +125,11 @@ export function UsersMutateDrawer({
   const loadedPermissions = useRef<AdminPermissionMatrix | undefined>(undefined)
 
   // Organization ties for this user (fork)
+  const relationUserId = currentRow?.id
   const { data: relations } = useQuery({
-    queryKey: ['user-org-relations', currentRow?.id ?? 0],
-    queryFn: () => adminUserOrgRelations(currentRow ? [currentRow.id] : []),
+    queryKey: ['user-org-relations', relationUserId],
+    queryFn: () =>
+      adminUserOrgRelations(relationUserId ? [relationUserId] : []),
     enabled: open && isUpdate && !!currentRow,
     staleTime: 30_000,
   })

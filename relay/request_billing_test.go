@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/constant"
@@ -44,6 +45,52 @@ func TestWaiveEmptyStreamFailure(t *testing.T) {
 		helper.StreamScannerHandler(c, &http.Response{Body: io.NopCloser(strings.NewReader(body))}, info, func(string, *helper.StreamResult) {})
 		return c, info
 	}
+
+	// Fork: exercise the real token reservation and asynchronous wallet refund.
+	t.Run("empty stream restores both wallets, budgets and token exactly once", func(t *testing.T) {
+		require.NoError(t, database.AutoMigrate(&model.Token{}, &model.WorkspaceToken{}, &model.Workspace{}, &model.Organization{}, &model.OrgAccount{}, &model.ResellerCustomerLink{}))
+		token := model.Token{Id: 91173, UserId: 7, Key: "empty-stream-test", RemainQuota: 500}
+		t.Cleanup(func() { model.InvalidateTokenWorkspaceCache(token.Id) })
+		member := model.OrgAccount{OrgId: 1, UserId: 7, MonthlyBudget: 500}
+		ws := model.Workspace{Id: 31, OrgId: 1, Name: "test", Status: model.OrgStatusActive, MonthlyBudget: 500}
+		for _, row := range []any{&token, &member, &ws,
+			&model.WorkspaceToken{WorkspaceId: ws.Id, TokenId: token.Id},
+			&model.Organization{Id: 1, Name: "customer", Type: model.OrgTypeEnterprise, Status: model.OrgStatusActive, WalletQuota: 500, RetailDiscounts: `{"demo":1.5}`},
+			&model.Organization{Id: 2, Name: "reseller", Type: model.OrgTypeReseller, Status: model.OrgStatusActive, WalletQuota: 500, WholesaleRatios: `{"demo":1.2}`},
+			&model.ResellerCustomerLink{CustomerOrgId: 1, ResellerOrgId: 2},
+		} {
+			require.NoError(t, database.Create(row).Error)
+		}
+		c, _ := gin.CreateTestContext(httptest.NewRecorder())
+		c.Request = httptest.NewRequest(http.MethodPost, "/v1/messages", nil)
+		info := &relaycommon.RelayInfo{UserId: 7, TokenId: token.Id, TokenKey: token.Key, OriginModelName: "demo", ForcePreConsume: true, IsStream: true, DisablePing: true, ChannelMeta: &relaycommon.ChannelMeta{}}
+		info.ChannelSetting.NoChargeEmptyFailure = true
+		session, apiErr := service.NewBillingSession(c, info, 100)
+		require.Nil(t, apiErr)
+		info.Billing = session
+		check := func(retail, cost, reserve int) {
+			var wallets []int
+			require.NoError(t, database.Model(&model.Organization{}).Order("id").Pluck("wallet_quota", &wallets).Error)
+			assert.Equal(t, []int{500 - retail, 500 - cost}, wallets)
+			require.NoError(t, database.First(&member).Error)
+			require.NoError(t, database.First(&ws).Error)
+			require.NoError(t, database.First(&token).Error)
+			assert.Equal(t, retail, member.PeriodSpend)
+			assert.Equal(t, retail, ws.PeriodSpend)
+			assert.Equal(t, 500-reserve, token.RemainQuota)
+		}
+		check(150, 120, 100)
+		helper.StreamScannerHandler(c, &http.Response{Body: io.NopCloser(strings.NewReader(""))}, info, func(string, *helper.StreamResult) {})
+		apiErr = WaiveEmptyStreamFailure(c, info)
+		require.NotNil(t, apiErr)
+		RefundFailedRequestBilling(c, info, apiErr)
+		RefundFailedRequestBilling(c, info, apiErr)
+		require.Eventually(t, func() bool {
+			var current model.Token
+			return database.First(&current, token.Id).Error == nil && current.RemainQuota == 500
+		}, 3*time.Second, 10*time.Millisecond)
+		check(0, 0, 0)
+	})
 
 	t.Run("no-charge channel fails with the upstream message and logs it", func(t *testing.T) {
 		c, info := stream(`{"type":"error","error":{"type":"overloaded_error","message":"Overloaded"}}`+"\n", true)

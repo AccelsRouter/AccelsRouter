@@ -16,6 +16,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
+import { useState, useMemo, useEffect } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { getRouteApi } from '@tanstack/react-router'
 import type {
@@ -25,11 +26,22 @@ import type {
   Row,
   ColumnDef,
 } from '@tanstack/react-table'
+import { useMediaQuery } from '@/hooks'
 import { Eye, EyeOff, RefreshCw } from 'lucide-react'
-import { useState, useMemo, useEffect } from 'react'
 import { createPortal } from 'react-dom'
 import { useTranslation } from 'react-i18next'
-
+import { useAuthStore } from '@/stores/auth-store'
+import { hasPermission } from '@/lib/admin-permissions'
+import { requireServerSuccess } from '@/lib/server-error-message'
+import { cn } from '@/lib/utils'
+import { useTableUrlState } from '@/hooks/use-table-url-state'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from '@/components/ui/tooltip'
 import {
   DISABLED_ROW_DESKTOP,
   DISABLED_ROW_MOBILE,
@@ -38,20 +50,6 @@ import {
   useDataTable,
   useDataTableViewMode,
 } from '@/components/data-table'
-import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipTrigger,
-} from '@/components/ui/tooltip'
-import { useMediaQuery } from '@/hooks'
-import { useTableUrlState } from '@/hooks/use-table-url-state'
-import { hasPermission } from '@/lib/admin-permissions'
-import { requireServerSuccess } from '@/lib/server-error-message'
-import { cn } from '@/lib/utils'
-import { useAuthStore } from '@/stores/auth-store'
-
 import { getChannels, searchChannels, getGroups } from '../api'
 import {
   DEFAULT_PAGE_SIZE,
@@ -335,9 +333,7 @@ export function ChannelsTable() {
     !enableTagMode &&
     hasPermission(user, 'channel', 'write')
   const reorderActive = reorderEnabled && canReorder
-  useEffect(() => {
-    if (!canReorder) setReorderEnabled(false)
-  }, [canReorder])
+  if (!canReorder && reorderEnabled) setReorderEnabled(false)
   const reorderScope = JSON.stringify([
     viewMode,
     reorderActive,
@@ -355,17 +351,18 @@ export function ChannelsTable() {
     scope: reorderScope,
     enabled: reorderActive,
   })
-  const drag = useChannelPriorityDrag({
-    items: channels,
-    desc: sortDesc,
-    enabled: reorderActive && !priorityOrder.saving && !isFetching,
-    scope: reorderScope,
-    begin: priorityOrder.begin,
-    select: priorityOrder.select,
-    commit: priorityOrder.commit,
-    cancel: priorityOrder.cancel,
-    previewStore: priorityOrder.previewStore,
-  })
+  const { root, rootEvents, feedbackContainer, start, keyDown } =
+    useChannelPriorityDrag({
+      items: channels,
+      desc: sortDesc,
+      enabled: reorderActive && !priorityOrder.saving && !isFetching,
+      scope: reorderScope,
+      begin: priorityOrder.begin,
+      select: priorityOrder.select,
+      commit: priorityOrder.commit,
+      cancel: priorityOrder.cancel,
+      previewStore: priorityOrder.previewStore,
+    })
   let dragReason: 'sort' | 'tag' | 'permission' | 'busy' | null = null
   if (sortField !== 'priority') dragReason = 'sort'
   else if (enableTagMode) dragReason = 'tag'
@@ -373,8 +370,8 @@ export function ChannelsTable() {
   else if (priorityOrder.saving || isFetching) dragReason = 'busy'
 
   const dragControls = useMemo(
-    () => ({ reason: dragReason, start: drag.start, keyDown: drag.keyDown }),
-    [dragReason, drag.start, drag.keyDown]
+    () => ({ reason: dragReason, start, keyDown }),
+    [dragReason, start, keyDown]
   )
 
   // Reuse the same handle cell in the table and channel cards.
@@ -513,15 +510,15 @@ export function ChannelsTable() {
           priorityActionContainer
         )}
       <ChannelPriorityDropHint
-        container={drag.feedbackContainer}
+        container={feedbackContainer}
         order={priorityOrder}
         channels={channels}
       />
       <div
-        ref={drag.root}
+        ref={root}
         role='region'
         aria-label={t('Channels')}
-        {...drag.rootEvents}
+        {...rootEvents}
         className='relative h-full min-h-0 data-[priority-dragging=true]:select-none data-[priority-dragging=true]:[&_[data-sortable-id]]:pointer-events-none'
       >
         <DataTablePage

@@ -185,9 +185,10 @@ func taskOrgFundingAt(snapshot *model.TaskOrgFunding, quota int) *OrgWalletFundi
 	funding := OrgWalletFundingFromSnapshot(snapshot)
 	if funding.stdConsumed != quota {
 		funding.stdConsumed = quota
-		funding.consumed = funding.charge(quota)
+		totals := funding.amountsAt(quota)
+		funding.consumed = totals.retail
 		if funding.debitsReseller() {
-			funding.resellerConsumed = funding.wholesaleCharge(quota)
+			funding.resellerConsumed = totals.wholesale
 		}
 	}
 	return funding

@@ -27,13 +27,11 @@ import { useNavigate } from '@tanstack/react-router'
 import { Building2, Loader2 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
-
-import { SectionPageLayout } from '@/components/layout'
+import { useAuthStore } from '@/stores/auth-store'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import { useAuthStore } from '@/stores/auth-store'
-
+import { SectionPageLayout } from '@/components/layout'
 import { acceptInvitation, previewInvitation } from './api'
 import { Field } from './shared'
 
@@ -70,13 +68,19 @@ export function JoinOrganization({ code }: { code?: string }) {
       : ''
   const userLoading = invitedUserId > 0 && currentUserId == null
   const userMismatch =
-    invitedUserId > 0 && currentUserId != null && currentUserId !== invitedUserId
+    invitedUserId > 0 &&
+    currentUserId != null &&
+    currentUserId !== invitedUserId
   const invitedEmail = preview?.invited_email?.trim().toLowerCase() ?? ''
   const myEmail = currentEmail?.trim().toLowerCase() ?? ''
   const emailMissing = invitedUserId <= 0 && !!invitedEmail && myEmail === ''
   const emailMismatch =
-    invitedUserId <= 0 && !!invitedEmail && myEmail !== '' && myEmail !== invitedEmail
-  const inviteBlocked = userLoading || userMismatch || emailMissing || emailMismatch
+    invitedUserId <= 0 &&
+    !!invitedEmail &&
+    myEmail !== '' &&
+    myEmail !== invitedEmail
+  const inviteBlocked =
+    userLoading || userMismatch || emailMissing || emailMismatch
 
   const acceptMutation = useMutation({
     mutationFn: () => acceptInvitation(activeCode),
@@ -92,6 +96,7 @@ export function JoinOrganization({ code }: { code?: string }) {
   // automatically so the invited customer is joined on entry, without a manual
   // click. When the email is missing/mismatched we don't auto-join — the
   // guidance below is shown and the button stays as a manual fallback.
+  const { mutate: acceptInvite, isPending, isSuccess } = acceptMutation
   const autoAttempted = useRef(false)
   useEffect(() => {
     if (
@@ -99,13 +104,13 @@ export function JoinOrganization({ code }: { code?: string }) {
       activeCode.length > 0 &&
       !!preview &&
       !inviteBlocked &&
-      !acceptMutation.isPending &&
-      !acceptMutation.isSuccess
+      !isPending &&
+      !isSuccess
     ) {
       autoAttempted.current = true
-      acceptMutation.mutate()
+      acceptInvite()
     }
-  }, [activeCode, preview, inviteBlocked, acceptMutation])
+  }, [activeCode, preview, inviteBlocked, acceptInvite, isPending, isSuccess])
 
   return (
     <SectionPageLayout>

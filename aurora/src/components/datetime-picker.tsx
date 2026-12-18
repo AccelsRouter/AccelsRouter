@@ -16,11 +16,12 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { ChevronDownIcon } from 'lucide-react'
 import * as React from 'react'
+import { ChevronDownIcon } from 'lucide-react'
 import { enUS, fr, ja, ru, vi, zhCN, zhTW } from 'react-day-picker/locale'
 import { useTranslation } from 'react-i18next'
-
+import dayjs from '@/lib/dayjs'
+import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
 import { Calendar } from '@/components/ui/calendar'
 import { Input } from '@/components/ui/input'
@@ -29,8 +30,6 @@ import {
   PopoverContent,
   PopoverTrigger,
 } from '@/components/ui/popover'
-import dayjs from '@/lib/dayjs'
-import { cn } from '@/lib/utils'
 
 const calendarLocales = {
   en: enUS,
@@ -63,15 +62,17 @@ export function DateTimePicker({
   const [open, setOpen] = React.useState(false)
   const [date, setDate] = React.useState<Date | undefined>(value)
   const [month, setMonth] = React.useState<Date | undefined>(value)
-  const [time, setTime] = React.useState<string>('00:00:00')
-
-  React.useEffect(() => {
+  const [time, setTime] = React.useState(() =>
+    value ? dayjs(value).format('HH:mm:ss') : '00:00:00'
+  )
+  const timestamp = value?.getTime()
+  const [previousTimestamp, setPreviousTimestamp] = React.useState(timestamp)
+  if (!Object.is(timestamp, previousTimestamp)) {
+    setPreviousTimestamp(timestamp)
     setDate(value)
     setMonth(value)
-    if (value) {
-      setTime(dayjs(value).format('HH:mm:ss'))
-    }
-  }, [value])
+    if (value) setTime(dayjs(value).format('HH:mm:ss'))
+  }
 
   const handleDateSelect = (selectedDate: Date | undefined) => {
     if (selectedDate) {

@@ -141,11 +141,11 @@ func affinityAutoModel(c *gin.Context, am *setting.AutoModel, probe autoAffinity
 		return "", autoroute.TierSimple, false
 	}
 	remembered, ok := autoroute.FindByHash(am.AllCandidates(), hash)
-	if !ok || !available(remembered) {
+	if !ok {
 		return "", autoroute.TierSimple, false
 	}
 	channelID, found := peekPreferredChannelByAffinity(c, remembered, usingGroup)
-	if !found || !autoAffinityChannelUsable(c, channelID, remembered, usingGroup, requestPath) {
+	if !found || !autoAffinityChannelUsable(c, channelID, remembered, usingGroup, requestPath) || !available(remembered) {
 		return "", autoroute.TierSimple, false
 	}
 	return remembered, tier, true

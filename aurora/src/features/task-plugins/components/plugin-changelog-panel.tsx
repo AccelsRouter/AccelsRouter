@@ -19,12 +19,10 @@ For commercial licensing, please contact support@quantumnous.com
 import { useQuery } from '@tanstack/react-query'
 import { ExternalLink, History } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
-
+import { Markdown } from '@/components/ui/markdown'
 import { EmptyState } from '@/components/empty-state'
 import { ErrorState } from '@/components/error-state'
 import { LoadingState } from '@/components/loading-state'
-import { Markdown } from '@/components/ui/markdown'
-
 import { findMarketplaceVersion } from '../lib/marketplace'
 import { fetchPluginChangelog } from '../lib/plugin-changelog'
 import {
@@ -48,14 +46,20 @@ export function PluginChangelogPanel(props: PluginChangelogPanelProps) {
     queryKey: [
       'task-plugin-marketplace-changelog',
       props.indexUrl,
-      props.plugin.key,
+      props.plugin,
       props.version,
       entry?.changelog?.path ?? entry?.path,
       entry?.changelog ? entry.changelog.sha256 : entry?.sha256,
       locale,
     ],
     queryFn: ({ signal }) =>
-      fetchPluginChangelog({ ...props, language: locale, signal }),
+      fetchPluginChangelog({
+        indexUrl: props.indexUrl,
+        plugin: props.plugin,
+        version: props.version,
+        language: locale,
+        signal,
+      }),
     staleTime: 15 * 60 * 1000,
     retry: false,
     meta: { errorToast: false },

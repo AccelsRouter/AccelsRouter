@@ -16,14 +16,18 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { Logout01Icon, SmartPhone01Icon } from '@hugeicons/core-free-icons'
-import { HugeiconsIcon } from '@hugeicons/react'
+import { useState, type ReactNode } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
-import { useState, type ReactNode } from 'react'
+import { Logout01Icon, SmartPhone01Icon } from '@hugeicons/core-free-icons'
+import { HugeiconsIcon } from '@hugeicons/react'
+import i18next from 'i18next'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
-
+import type { LoginSession } from '@/stores/auth-store'
+import { clearAuthenticatedClientState } from '@/lib/api'
+import { handleServerError } from '@/lib/handle-server-error'
+import { createServerError } from '@/lib/server-error-message'
 import { Button } from '@/components/ui/button'
 import {
   Card,
@@ -47,11 +51,6 @@ import {
   revokeLoginSession,
   revokeOtherLoginSessions,
 } from '@/features/profile/api'
-import { clearAuthenticatedClientState } from '@/lib/api'
-import { handleServerError } from '@/lib/handle-server-error'
-import { createServerError } from '@/lib/server-error-message'
-import type { LoginSession } from '@/stores/auth-store'
-
 import { LoginSessionDialogs } from './login-session-dialogs'
 import { LoginSessionItem } from './login-session-item'
 
@@ -69,7 +68,10 @@ export function LoginSessionsCard() {
     queryFn: async () => {
       const response = await getLoginSessions()
       if (!response.success) {
-        throw createServerError(response, t('Failed to load login sessions'))
+        throw createServerError(
+          response,
+          i18next.t('Failed to load login sessions')
+        )
       }
       return response.data ?? []
     },
