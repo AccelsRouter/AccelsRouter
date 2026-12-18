@@ -39,6 +39,7 @@ export type UserOrgRelation = {
 }
 
 export type Organization = {
+  parent_reseller_id?: number
   id: number
   name: string
   type: OrgType

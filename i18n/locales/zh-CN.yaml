@@ -28,6 +28,9 @@ distributor.model_not_found: "当前请求可用的分组中未配置模型 {{.M
 distributor.no_available_channel: "分组 {{.Group}} 下模型 {{.Model}} 无可用渠道（distributor）"
 distributor.no_available_channel_task_plugin: "分组 {{.Group}} 下模型 {{.Model}} 无可用渠道：该模型由任务插件认领，但当前没有启用的渠道可服务此模型（distributor）"
 distributor.invalid_request_parse_model: "无法解析模型"
+# Fork: distributor pricing and availability.
+quota.distributor_unavailable: "分销商或模型不可用"
+quota.distributor_price: "分销价格低于成本，请联系分销商调整。"
 quota.user_insufficient: "用户额度不足, 剩余额度: {{.Remaining}}"
 quota.pre_consume_insufficient: "预扣费额度失败, 用户剩余额度: {{.Remaining}}, 需要预扣费额度: {{.Required}}"
 quota.subscription_insufficient: "订阅额度不足或未配置订阅: {{.Error}}"

@@ -388,6 +388,7 @@ func migrateDB() error {
 		&ModelFingerprint{},
 		&UpstreamIdentityResult{},
 		&ResellerCustomerLink{},
+		&SubResellerOffer{}, // Fork: two-tier distributor network
 		&ResellerBindRequest{},
 		&ResellerJoinCode{},
 		&OrgTopUp{},
@@ -425,6 +426,10 @@ func migrateDB() error {
 		&SupplierContractModel{},
 	)
 	if err != nil {
+		return err
+	}
+	// Fork: keep same-hour distributor changes in separate usage rows.
+	if err := migrateDistributorUsageIndex(DB); err != nil {
 		return err
 	}
 	if err := InitializeUserAuthVersions(); err != nil {

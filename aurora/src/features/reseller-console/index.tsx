@@ -54,6 +54,7 @@ import { usePricingData } from '@/features/pricing/hooks'
 import { ResellerBindingsSection } from '@/features/reseller-binding/reseller-bindings-tab'
 import { CustomerPayments } from './customer-payments'
 import { EarningsTab } from './earnings-tab'
+import { DistributorNetwork } from './network'
 import { ResellerRecordsTab } from './records-tab'
 import { ResellerTopUpDialog } from './reseller-topup-dialog'
 import { ResellerUsageTab } from './usage-tab'
@@ -118,9 +119,11 @@ export function ResellerConsole({ initialTab }: { initialTab?: string }) {
       <SectionPageLayout.Title>{t('Distributor')}</SectionPageLayout.Title>
       {self && isReseller && (
         <SectionPageLayout.Actions>
-          <Button size='sm' onClick={() => setTopUpOpen(true)}>
-            {t('Buy credit')}
-          </Button>
+          {!self.parent_reseller_id && (
+            <Button size='sm' onClick={() => setTopUpOpen(true)}>
+              {t('Buy credit')}
+            </Button>
+          )}
           <Button
             variant='outline'
             size='sm'
@@ -141,11 +144,20 @@ export function ResellerConsole({ initialTab }: { initialTab?: string }) {
           <ApplyPanel fixedType='reseller' />
         ) : (
           <div className='flex flex-col gap-5'>
-            <div className='border-border/60 bg-muted/30 flex flex-wrap items-center justify-between gap-3 rounded-lg border p-4'>
+            <div className='from-primary/5 to-card flex flex-wrap items-center justify-between gap-4 rounded-2xl border bg-gradient-to-br p-5'>
               <div className='flex flex-col gap-1'>
                 <div className='flex flex-wrap items-center gap-2'>
                   <span className='text-base font-semibold'>{self.name}</span>
-                  <Badge variant='default'>{t('Reseller')}</Badge>
+                  <Badge variant='default'>
+                    {self.parent_reseller_id
+                      ? t('Tier 2 distributor')
+                      : t('Tier 1 distributor')}
+                  </Badge>
+                  {!!self.parent_reseller_id && (
+                    <span className='text-muted-foreground text-xs'>
+                      {t('Tier 1 distributor')} #{self.parent_reseller_id}
+                    </span>
+                  )}
                   <Badge
                     variant={
                       self.status === 'active' ? 'outline' : 'destructive'
@@ -179,9 +191,11 @@ export function ResellerConsole({ initialTab }: { initialTab?: string }) {
                   )}
                 </div>
               </div>
-              <div className='flex flex-col items-end'>
+              <div className='flex flex-col items-start sm:items-end'>
                 <span className='text-muted-foreground text-xs'>
-                  {t('Wallet Balance')}
+                  {self.parent_reseller_id
+                    ? t('Available credit')
+                    : t('Wallet Balance')}
                 </span>
                 <span className='text-lg font-bold tabular-nums'>
                   {formatQuotaWithCurrency(self.wallet_quota)}
@@ -194,21 +208,36 @@ export function ResellerConsole({ initialTab }: { initialTab?: string }) {
               </div>
             </div>
 
-            <Tabs value={tab} onValueChange={setTab}>
-              <TabsList className='max-w-full flex-wrap justify-start group-data-horizontal/tabs:h-auto'>
+            <Tabs
+              value={
+                tab === 'network' && self.parent_reseller_id ? 'customers' : tab
+              }
+              onValueChange={setTab}
+            >
+              <TabsList className='max-w-full justify-start overflow-x-auto group-data-horizontal/tabs:h-auto [&>button]:shrink-0'>
                 <TabsTrigger value='customers'>{t('Customers')}</TabsTrigger>
+                {!self.parent_reseller_id && (
+                  <TabsTrigger value='network'>
+                    {t('Tier 2 distributors')}
+                  </TabsTrigger>
+                )}
                 <TabsTrigger value='keys'>{t('API Keys')}</TabsTrigger>
                 <TabsTrigger value='models'>
                   {t('Available models')}
                 </TabsTrigger>
                 <TabsTrigger value='usage'>{t('Usage')}</TabsTrigger>
                 <TabsTrigger value='records'>{t('Call Records')}</TabsTrigger>
-                {self.direct_pay_enabled && (
+                {(self.direct_pay_enabled || !self.parent_reseller_id) && (
                   <TabsTrigger value='earnings'>{t('Earnings')}</TabsTrigger>
                 )}
                 <TabsTrigger value='ledger'>{t('Ledger')}</TabsTrigger>
                 <TabsTrigger value='audit'>{t('Audit')}</TabsTrigger>
               </TabsList>
+              {!self.parent_reseller_id && (
+                <TabsContent value='network' className='pt-4'>
+                  <DistributorNetwork id={self.id} />
+                </TabsContent>
+              )}
               <TabsContent value='customers' className='pt-4'>
                 <div className='flex flex-col gap-6'>
                   <CustomersTab
@@ -248,7 +277,7 @@ export function ResellerConsole({ initialTab }: { initialTab?: string }) {
               <TabsContent value='records' className='pt-4'>
                 <ResellerRecordsTab />
               </TabsContent>
-              {self.direct_pay_enabled && (
+              {(self.direct_pay_enabled || !self.parent_reseller_id) && (
                 <TabsContent value='earnings' className='pt-4'>
                   <EarningsTab />
                 </TabsContent>

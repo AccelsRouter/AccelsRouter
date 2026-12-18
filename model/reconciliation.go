@@ -381,7 +381,11 @@ func reconResellerDiscounts(from, to int64) ([]ReconResellerRow, int64, int64, e
 		}
 		a.std += r.StandardQuota
 		a.charged += r.ChargedQuota
-		a.cost += r.CostQuota
+		if r.ParentResellerId > 0 {
+			a.cost += r.ParentCostQuota
+		} else {
+			a.cost += r.CostQuota
+		}
 		a.req += r.Requests
 	}
 	rows := make([]ReconResellerRow, 0, len(byReseller))

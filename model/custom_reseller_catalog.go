@@ -193,6 +193,9 @@ func BuildResellerModelCatalog(org *Organization) (*ResellerModelCatalogResponse
 		}
 	}
 	for modelName := range wholesaleMap {
+		if modelName == "*" {
+			continue
+		}
 		if _, exists := byModel[modelName]; !exists {
 			byModel[modelName] = newCatalogItem(modelName, allowedSet, wholesaleMap, pricingByName, vendorByID, sortedPatterns)
 		}

@@ -509,11 +509,20 @@ func recordOrgUsageDaily(relayInfo *relaycommon.RelayInfo, quota, promptTokens, 
 	if relayInfo.OrgDirectPay && relayInfo.ResellerOrgId > 0 {
 		commission = charged - cost
 	}
+	// Fork: store both margins on the same usage row without doubling traffic.
+	parent := model.ParentUsage{ID: relayInfo.ParentResellerId}
+	if parent.ID > 0 {
+		amount, _ := orgChargeAtRatio(quota, relayInfo.ParentRatio)
+		parent.Cost = int64(amount)
+		if relayInfo.OrgDirectPay {
+			parent.Commission = cost - parent.Cost
+		}
+	}
 	if err := model.RecordOrgUsageDaily(
 		common.GetTimestamp(),
 		relayInfo.OrgId, relayInfo.OrgWorkspaceId, relayInfo.ResellerOrgId,
 		relayInfo.UserId, relayInfo.OriginModelName,
-		std, charged, cost, commission, int64(promptTokens), int64(completionTokens),
+		std, charged, cost, commission, int64(promptTokens), int64(completionTokens), parent,
 	); err != nil {
 		common.SysError("record org usage daily failed: " + err.Error())
 	}

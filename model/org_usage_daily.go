@@ -18,6 +18,7 @@
 package model
 
 import (
+	"errors"
 	"strconv"
 
 	"gorm.io/gorm"
@@ -26,19 +27,22 @@ import (
 )
 
 type OrgUsageDaily struct {
-	Id int `json:"id" gorm:"primarykey"`
+	ParentResellerId      int   `json:"parent_reseller_id" gorm:"index;not null;default:0"`
+	ParentCostQuota       int64 `json:"parent_cost_quota" gorm:"not null;default:0"`
+	ParentCommissionQuota int64 `json:"parent_commission_quota" gorm:"not null;default:0"`
+	Id                    int   `json:"id" gorm:"primarykey"`
 	// DayBucket holds the bucket START at hour grain (see usageBucketOf). The
 	// column keeps its original day_bucket name for schema stability across
 	// SQLite/MySQL/PostgreSQL; renaming would need a hand-written migration.
-	DayBucket   int64  `json:"day_bucket" gorm:"uniqueIndex:idx_oud_key,priority:1;not null"`
-	OrgId       int    `json:"org_id" gorm:"uniqueIndex:idx_oud_key,priority:2;index;not null"`
-	WorkspaceId int    `json:"workspace_id" gorm:"uniqueIndex:idx_oud_key,priority:3;not null"`
-	ModelName   string `json:"model_name" gorm:"type:varchar(255);uniqueIndex:idx_oud_key,priority:4;not null"`
-	UserId      int    `json:"user_id" gorm:"uniqueIndex:idx_oud_key,priority:5;not null"`
+	DayBucket   int64  `json:"day_bucket" gorm:"uniqueIndex:idx_oud_party,priority:1;not null"`
+	OrgId       int    `json:"org_id" gorm:"uniqueIndex:idx_oud_party,priority:2;index;not null"`
+	WorkspaceId int    `json:"workspace_id" gorm:"uniqueIndex:idx_oud_party,priority:3;not null"`
+	ModelName   string `json:"model_name" gorm:"type:varchar(255);uniqueIndex:idx_oud_party,priority:4;not null"`
+	UserId      int    `json:"user_id" gorm:"uniqueIndex:idx_oud_party,priority:5;not null"`
 	// ResellerOrgId is denormalized (functionally determined by OrgId) so the
 	// admin/reseller aggregation can group by it directly. 0 = not a reseller
 	// customer.
-	ResellerOrgId int   `json:"reseller_org_id" gorm:"index"`
+	ResellerOrgId int   `json:"reseller_org_id" gorm:"index;uniqueIndex:idx_oud_party,priority:6"`
 	StandardQuota int64 `json:"standard_quota"`
 	ChargedQuota  int64 `json:"charged_quota"`
 	CostQuota     int64 `json:"cost_quota"`
@@ -55,6 +59,20 @@ type OrgUsageDaily struct {
 
 func (OrgUsageDaily) TableName() string { return "org_usage_daily" }
 
+// A customer may leave a distributor and keep using the same key within
+// the hour. Retire the narrower index only after AutoMigrate has installed
+// the unique key including the distributor, so late refunds stay scoped.
+func migrateDistributorUsageIndex(db *gorm.DB) error {
+	m := db.Migrator()
+	if !m.HasIndex(&OrgUsageDaily{}, "idx_oud_party") {
+		return errors.New("missing distributor usage index")
+	}
+	if m.HasIndex(&OrgUsageDaily{}, "idx_oud_key") {
+		return m.DropIndex(&OrgUsageDaily{}, "idx_oud_key")
+	}
+	return nil
+}
+
 // usageBucketOf floors a unix-seconds timestamp to the start of its hour — the
 // same grain new-api's quota_data uses (usedata.go), so a whole-hour-offset
 // timezone's local day maps onto exactly 24 buckets with no spill-over.
@@ -65,13 +83,21 @@ func usageBucketOf(ts int64) int64 {
 	return ts - (ts % 3600)
 }
 
+type ParentUsage struct {
+	ID               int
+	Cost, Commission int64
+}
+
 // RecordOrgUsageDaily upserts (increments) one day/org/workspace/model/user row
 // with the actual amounts for a settled org-billed request. Cross-DB safe:
 // UPDATE-then-INSERT with a single retry to absorb the first-write race.
-func RecordOrgUsageDaily(createdAt int64, orgId, workspaceId, resellerOrgId, userId int, modelName string, standard, charged, cost, commission, prompt, completion int64) error {
-	err := upsertOrgUsageDaily(createdAt, orgId, workspaceId, resellerOrgId, userId, modelName, standard, charged, cost, commission, 1, prompt, completion)
+func RecordOrgUsageDaily(createdAt int64, orgId, workspaceId, resellerOrgId, userId int, modelName string, standard, charged, cost, commission, prompt, completion int64, parent ...ParentUsage) error {
+	err := upsertOrgUsageDaily(createdAt, orgId, workspaceId, resellerOrgId, userId, modelName, standard, charged, cost, commission, 1, prompt, completion, parent...)
 	if err == nil && OnOrgUsageRecorded != nil {
 		OnOrgUsageRecorded(orgId, resellerOrgId, modelName, prompt+completion, charged, cost)
+		if len(parent) > 0 && parent[0].ID > 0 {
+			OnOrgUsageRecorded(parent[0].ID, 0, modelName, prompt+completion, parent[0].Cost, 0)
+		}
 	}
 	return err
 }
@@ -79,15 +105,18 @@ func RecordOrgUsageDaily(createdAt int64, orgId, workspaceId, resellerOrgId, use
 // AdjustOrgUsageDaily applies an async task's settlement (an overshoot or a
 // refund, signed) to the bucket its submission was recorded in. The request
 // was already counted at submission, so only the amounts move.
-func AdjustOrgUsageDaily(createdAt int64, orgId, workspaceId, resellerOrgId, userId int, modelName string, standard, charged, cost, commission int64) error {
-	err := upsertOrgUsageDaily(createdAt, orgId, workspaceId, resellerOrgId, userId, modelName, standard, charged, cost, commission, 0, 0, 0)
+func AdjustOrgUsageDaily(createdAt int64, orgId, workspaceId, resellerOrgId, userId int, modelName string, standard, charged, cost, commission int64, parent ...ParentUsage) error {
+	err := upsertOrgUsageDaily(createdAt, orgId, workspaceId, resellerOrgId, userId, modelName, standard, charged, cost, commission, 0, 0, 0, parent...)
 	if err == nil && OnOrgUsageRecorded != nil {
 		OnOrgUsageRecorded(orgId, resellerOrgId, modelName, 0, charged, cost)
+		if len(parent) > 0 && parent[0].ID > 0 {
+			OnOrgUsageRecorded(parent[0].ID, 0, modelName, 0, parent[0].Cost, 0)
+		}
 	}
 	return err
 }
 
-func upsertOrgUsageDaily(createdAt int64, orgId, workspaceId, resellerOrgId, userId int, modelName string, standard, charged, cost, commission, requests, prompt, completion int64) error {
+func upsertOrgUsageDaily(createdAt int64, orgId, workspaceId, resellerOrgId, userId int, modelName string, standard, charged, cost, commission, requests, prompt, completion int64, parent ...ParentUsage) error {
 	if orgId <= 0 {
 		return nil
 	}
@@ -95,15 +124,22 @@ func upsertOrgUsageDaily(createdAt int64, orgId, workspaceId, resellerOrgId, use
 		modelName = "unknown"
 	}
 	day := usageBucketOf(createdAt)
+	var upstream ParentUsage
+	if len(parent) > 0 {
+		upstream = parent[0]
+	}
 
 	increment := func() (int64, error) {
 		res := DB.Model(&OrgUsageDaily{}).
-			Where("day_bucket = ? AND org_id = ? AND workspace_id = ? AND model_name = ? AND user_id = ?",
-				day, orgId, workspaceId, modelName, userId).
+			Where("day_bucket = ? AND org_id = ? AND workspace_id = ? AND model_name = ? AND user_id = ? AND reseller_org_id = ?",
+				day, orgId, workspaceId, modelName, userId, resellerOrgId).
 			Updates(map[string]interface{}{
-				"standard_quota": gorm.Expr("standard_quota + ?", standard),
-				"charged_quota":  gorm.Expr("charged_quota + ?", charged),
-				"cost_quota":     gorm.Expr("cost_quota + ?", cost),
+				"parent_reseller_id":      upstream.ID,
+				"parent_cost_quota":       gorm.Expr("parent_cost_quota + ?", upstream.Cost),
+				"parent_commission_quota": gorm.Expr("parent_commission_quota + ?", upstream.Commission),
+				"standard_quota":          gorm.Expr("standard_quota + ?", standard),
+				"charged_quota":           gorm.Expr("charged_quota + ?", charged),
+				"cost_quota":              gorm.Expr("cost_quota + ?", cost),
 				// A row written before the column existed holds NULL there.
 				"commission_quota":  gorm.Expr("COALESCE(commission_quota, 0) + ?", commission),
 				"requests":          gorm.Expr("requests + ?", requests),
@@ -123,6 +159,7 @@ func upsertOrgUsageDaily(createdAt int64, orgId, workspaceId, resellerOrgId, use
 	}
 	// No existing row: insert. On a unique-conflict race, retry the increment.
 	createErr := DB.Create(&OrgUsageDaily{
+		ParentResellerId: upstream.ID, ParentCostQuota: upstream.Cost, ParentCommissionQuota: upstream.Commission,
 		DayBucket:        day,
 		OrgId:            orgId,
 		WorkspaceId:      workspaceId,
@@ -148,18 +185,20 @@ func upsertOrgUsageDaily(createdAt int64, orgId, workspaceId, resellerOrgId, use
 
 // oudRow is a fetched daily row for in-Go aggregation (bounded: daily grain).
 type oudRow struct {
-	OrgId            int
-	WorkspaceId      int
-	ModelName        string
-	UserId           int
-	ResellerOrgId    int
-	StandardQuota    int64
-	ChargedQuota     int64
-	CostQuota        int64
-	CommissionQuota  int64
-	Requests         int64
-	PromptTokens     int64
-	CompletionTokens int64
+	ParentResellerId                       int
+	ParentCostQuota, ParentCommissionQuota int64
+	OrgId                                  int
+	WorkspaceId                            int
+	ModelName                              string
+	UserId                                 int
+	ResellerOrgId                          int
+	StandardQuota                          int64
+	ChargedQuota                           int64
+	CostQuota                              int64
+	CommissionQuota                        int64
+	Requests                               int64
+	PromptTokens                           int64
+	CompletionTokens                       int64
 }
 
 func fetchOrgUsageDaily(where string, args []interface{}, from, to int64) ([]oudRow, error) {
@@ -250,7 +289,7 @@ func GetResellerUsageFromDaily(resellerOrgId int, from, to int64) (*OrgUsageRepo
 	}
 	// Customer rows carry reseller_org_id; the reseller's OWN key rows are
 	// billed to the reseller org itself (org_id), so both are its usage.
-	rows, err := fetchOrgUsageDaily("reseller_org_id = ? OR org_id = ?", []interface{}{resellerOrgId, resellerOrgId}, from, to)
+	rows, err := fetchOrgUsageDaily("reseller_org_id = ? OR org_id = ? OR parent_reseller_id = ?", []interface{}{resellerOrgId, resellerOrgId, resellerOrgId}, from, to)
 	if err != nil {
 		return nil, err
 	}
@@ -262,9 +301,17 @@ func GetResellerUsageFromDaily(resellerOrgId int, from, to int64) (*OrgUsageRepo
 	byMember := map[string]*OrgUsageBucket{}
 	orgIds := map[int]struct{}{}
 	userIds := map[int]struct{}{}
-	for _, r := range rows {
+	for i := range rows {
+		r := &rows[i]
+		// The parent sees the distributor as its customer, never end-user IDs or retail prices.
+		if r.ParentResellerId == resellerOrgId && resellerOrgId > 0 {
+			r.OrgId = r.ResellerOrgId
+			r.ChargedQuota, r.CostQuota = r.CostQuota, r.ParentCostQuota
+			r.UserId = 0
+		} else {
+			userIds[r.UserId] = struct{}{}
+		}
 		orgIds[r.OrgId] = struct{}{}
-		userIds[r.UserId] = struct{}{}
 	}
 	orgName := orgNames(orgIds)
 	userName := userNames(userIds)
@@ -287,7 +334,9 @@ func GetResellerUsageFromDaily(resellerOrgId int, from, to int64) (*OrgUsageRepo
 		report.TotalCompletion += r.CompletionTokens
 		oudAccumulate(byCustomer, orgName[r.OrgId], r)
 		oudAccumulate(byModel, r.ModelName, r)
-		oudAccumulate(byMember, userName[r.UserId], r)
+		if r.UserId != 0 {
+			oudAccumulate(byMember, userName[r.UserId], r)
+		}
 	}
 	report.ByWorkspace = sortedBuckets(byCustomer)
 	report.ByModel = sortedBuckets(byModel)

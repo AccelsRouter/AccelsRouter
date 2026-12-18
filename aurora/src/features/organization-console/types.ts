@@ -25,6 +25,7 @@ export type OrgStatus = 'active' | 'suspended'
 export type AccountStatus = 'active' | 'suspended'
 
 export type OrgSelf = {
+  parent_reseller_id?: number
   id: number
   name: string
   type: OrgType

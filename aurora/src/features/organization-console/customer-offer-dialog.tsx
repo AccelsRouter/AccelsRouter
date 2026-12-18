@@ -6,15 +6,25 @@ ResellerModelPicker (inline per-model ratio & limits, vendor/selection filters,
 and bulk ratio apply). Model names only — no channel/upstream information is
 ever exposed here.
 */
-import { useMemo, useState } from 'react'
+import { useCallback, useMemo, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Loader2, Search, Sparkles } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import { modelMatchesToken } from '@/lib/model-match'
+import { ratioForModel } from '@/lib/wholesale-ratio'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog'
+import { Input } from '@/components/ui/input'
 import {
   CustomOrgModelLimitFields,
   draftToLimit,
@@ -25,16 +35,7 @@ import {
   type OrgModelLimit,
   type OrgModelLimitDraft,
 } from '@/components/custom-org-model-limit-fields'
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog'
 import { EmptyState } from '@/components/empty-state'
-import { Input } from '@/components/ui/input'
 import { LoadingState } from '@/components/loading-state'
 import {
   ModelPricingSheetActions,
@@ -42,7 +43,6 @@ import {
   type SheetImportMode,
   type ValidatedSheetRow,
 } from '@/components/model-pricing-sheet-dialog'
-import { ratioForModel } from '@/components/model-ratio-rows'
 import { usePricingData } from '@/features/pricing/hooks'
 import {
   getCustomerModels,
@@ -95,8 +95,7 @@ export function CustomerOfferDialog(props: {
   )
   const [search, setSearch] = useState('')
   const [vendor, setVendor] = useState(ANY_VENDOR)
-  const [selectionFilter, setSelectionFilter] =
-    useState<SelectionFilter>('ALL')
+  const [selectionFilter, setSelectionFilter] = useState<SelectionFilter>('ALL')
   const [bulkRatio, setBulkRatio] = useState('')
   const [loadedId, setLoadedId] = useState<number | null>(null)
 
@@ -152,7 +151,10 @@ export function CustomerOfferDialog(props: {
     setBulkRatio('')
   }
 
-  const catalog = modelsQuery.data?.catalog ?? []
+  const catalog = useMemo(
+    () => modelsQuery.data?.catalog ?? [],
+    [modelsQuery.data?.catalog]
+  )
   const pricing = usePricingData(!!customer)
   const vendorOf = useMemo(
     () =>
@@ -161,17 +163,20 @@ export function CustomerOfferDialog(props: {
       ),
     [pricing.models]
   )
-  const vendorOfModel = (m: string) => vendorOf.get(m) ?? NO_VENDOR
+  const vendorOfModel = useCallback(
+    (m: string) => vendorOf.get(m) ?? NO_VENDOR,
+    [vendorOf]
+  )
   const vendors = useMemo(
     () =>
       [...new Set(catalog.map(vendorOfModel))]
         .filter((name) => name !== NO_VENDOR)
         .sort((a, b) => a.localeCompare(b)),
-    [catalog, vendorOf]
+    [catalog, vendorOfModel]
   )
   const hasUnnamed = useMemo(
     () => catalog.some((m) => vendorOfModel(m) === NO_VENDOR),
-    [catalog, vendorOf]
+    [catalog, vendorOfModel]
   )
   const noLongerAssignable = (modelsQuery.data?.allowed ?? []).filter(
     (m) => !catalog.includes(m)
@@ -188,7 +193,7 @@ export function CustomerOfferDialog(props: {
       if (selectionFilter === 'UNSELECTED' && selected.has(m)) return false
       return true
     })
-  }, [catalog, search, vendor, selectionFilter, selected, vendorOf])
+  }, [catalog, search, vendor, selectionFilter, selected, vendorOfModel])
 
   const ratioValidFor = (m: string, raw: string) => {
     if (!raw.trim()) return true
@@ -321,7 +326,8 @@ export function CustomerOfferDialog(props: {
                     className='h-8 pl-8 text-xs'
                   />
                 </div>
-                {(vendors.length > 1 || (vendors.length === 1 && hasUnnamed)) && (
+                {(vendors.length > 1 ||
+                  (vendors.length === 1 && hasUnnamed)) && (
                   <select
                     value={vendor}
                     onChange={(e) => setVendor(e.target.value)}
@@ -543,7 +549,7 @@ export function CustomerOfferDialog(props: {
                               }`}
                             />
                             {isMarkup && (
-                              <Badge className='bg-amber-500 text-white hover:bg-amber-500 text-[10px] tabular-nums'>
+                              <Badge className='bg-amber-500 text-[10px] text-white tabular-nums hover:bg-amber-500'>
                                 {t('Markup +{{pct}}%', {
                                   pct: Math.round((ratioNum - 1) * 100),
                                 })}

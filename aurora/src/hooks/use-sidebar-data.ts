@@ -221,7 +221,12 @@ export function useSidebarData(badges: SidebarBadges = {}): SidebarData {
       icon: Wallet,
     },
     {
-      title: t('Organization'),
+      title:
+        isResellerAdmin && !isOrgMember
+          ? orgContext?.parent_reseller_id
+            ? t('Tier 2 distributor')
+            : t('Tier 1 distributor')
+          : t('Organization'),
       url: '/organization',
       activeUrls: ['/reseller'],
       icon: Building2,

@@ -231,8 +231,18 @@ func taskAdjustFunding(task *model.Task, delta int) error {
 		if task.IsMock() {
 			return nil
 		}
+		// Fork: keep the original parent price even after a rate change.
+		parent := model.ParentUsage{ID: funding.parentID}
+		if parent.ID > 0 {
+			before, _ := orgChargeAtRatio(stdBefore, funding.parentRatio)
+			after, _ := orgChargeAtRatio(stdBefore+delta, funding.parentRatio)
+			parent.Cost = int64(after - before)
+			if snapshot.DirectPay {
+				parent.Commission = cost - parent.Cost
+			}
+		}
 		if err := model.AdjustOrgUsageDaily(bucketAt, snapshot.OrgId, snapshot.WorkspaceId, resellerOrgId, snapshot.UserId,
-			taskModelName(task), int64(delta), charged, cost, commission); err != nil {
+			taskModelName(task), int64(delta), charged, cost, commission, parent); err != nil {
 			common.SysError("adjust org usage daily failed: " + err.Error())
 		}
 		return nil

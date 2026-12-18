@@ -21,8 +21,8 @@ Organization console API client. Wraps /api/organization/* endpoints used
 by an org owner/admin to manage their own organization.
 */
 import { api } from '@/lib/api'
-import type { OrgModelLimit } from '@/components/custom-org-model-limit-fields'
 import { getServerMessage } from '@/lib/server-error-message'
+import type { OrgModelLimit } from '@/components/custom-org-model-limit-fields'
 import type {
   AcquiringFeeSchedule,
   SettlementAdjustmentType,
@@ -86,6 +86,7 @@ export async function getOrgSelf(): Promise<OrgSelf | null> {
 // OrgAccount, so its console reads the reseller org and ledger through
 // dedicated endpoints resolved via the reseller-admin link.
 export type OrgContext = {
+  parent_reseller_id?: number
   is_org_member: boolean
   is_reseller_admin: boolean
   is_reseller_customer: boolean
@@ -1145,4 +1146,77 @@ export async function updateMyResellerLowBalanceThreshold(
     }>
   >('/api/reseller/low-balance-threshold', { threshold })
   return unwrap(res, 'Failed to update low-balance threshold')
+}
+
+export type DistributorOffer = {
+  user_id: number
+  id: number
+  name: string
+  parent_name: string
+  percent: number
+  expires_at: number
+}
+export type SubReseller = {
+  id: number
+  name: string
+  status: string
+  wallet_quota: number
+  rates: Record<string, number>
+  cost: number
+  sales: number
+}
+
+const offersUrl = '/api/organization/distributor-offers'
+const childrenUrl = '/api/reseller/children'
+
+export async function distributorOffers() {
+  return unwrap(
+    await api.get<ApiResp<DistributorOffer[]>>(offersUrl),
+    'Distributor operation unavailable'
+  )
+}
+
+export async function resolveDistributorOffer(id: number, accept: boolean) {
+  assertOk(
+    await api.post(offersUrl, { id, accept }),
+    'Distributor operation unavailable'
+  )
+}
+
+export async function listSubResellers() {
+  return unwrap(
+    await api.get<
+      ApiResp<{ children: SubReseller[]; pending: DistributorOffer[] }>
+    >(childrenUrl),
+    'Distributor operation unavailable'
+  )
+}
+
+export async function inviteDistributor(
+  user_id: number,
+  name: string,
+  percent: number
+) {
+  assertOk(
+    await api.post(childrenUrl, { user_id, name, percent }),
+    'Distributor operation unavailable'
+  )
+}
+
+export async function cancelDistributorOffer(id: number) {
+  assertOk(
+    await api.post(childrenUrl + '/cancel', { id }),
+    'Distributor operation unavailable'
+  )
+}
+
+export async function grantDistributor(
+  child_id: number,
+  quota: number,
+  request_id: string
+) {
+  assertOk(
+    await api.post(childrenUrl + '/grant', { child_id, quota, request_id }),
+    'Distributor operation unavailable'
+  )
 }

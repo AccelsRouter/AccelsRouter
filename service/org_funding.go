@@ -23,6 +23,7 @@ import (
 	"net/http"
 
 	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/i18n"
 	"github.com/QuantumNous/new-api/logger"
 	"github.com/QuantumNous/new-api/model"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
@@ -48,6 +49,8 @@ var (
 
 // OrgWalletFunding charges the managing organization's wallet.
 type OrgWalletFunding struct {
+	parentID    int
+	parentRatio float64
 	orgId       int
 	userId      int
 	workspaceId int // 0 = token not bound to a workspace
@@ -92,6 +95,7 @@ func (o *OrgWalletFunding) Source() string { return BillingSourceOrgWallet }
 // is gone (async video/image tasks); OrgWalletFundingFromSnapshot restores it.
 func (o *OrgWalletFunding) Snapshot() *model.TaskOrgFunding {
 	return &model.TaskOrgFunding{
+		ParentResellerId: o.parentID, ParentRatio: o.parentRatio,
 		OrgId:            o.orgId,
 		UserId:           o.userId,
 		WorkspaceId:      o.workspaceId,
@@ -108,6 +112,7 @@ func (o *OrgWalletFunding) Snapshot() *model.TaskOrgFunding {
 
 func OrgWalletFundingFromSnapshot(snapshot *model.TaskOrgFunding) *OrgWalletFunding {
 	funding := &OrgWalletFunding{
+		parentID: snapshot.ParentResellerId, parentRatio: snapshot.ParentRatio,
 		orgId:            snapshot.OrgId,
 		userId:           snapshot.UserId,
 		workspaceId:      snapshot.WorkspaceId,
@@ -180,6 +185,24 @@ func (o *OrgWalletFunding) wholesaleCharge(amount int) int {
 	return cost
 }
 
+// Apply differences of rounded cumulative prices, including on async refunds.
+func (o *OrgWalletFunding) moveChain(total int, amounts orgAmounts, reserve bool) error {
+	before, _ := orgChargeAtRatio(o.stdConsumed, o.parentRatio)
+	after, clamp := orgChargeAtRatio(total, o.parentRatio)
+	if reserve && clamp != nil {
+		return errResellerBalanceInsufficient
+	}
+	ok, err := model.ApplyChainQuota(o.parentID, o.resellerOrgId, o.orgId, after-before, amounts.wholesale-o.resellerConsumed, amounts.retail-o.consumed, reserve)
+	if err != nil {
+		return err
+	}
+	if !ok {
+		return errResellerBalanceInsufficient
+	}
+	o.resellerConsumed = amounts.wholesale
+	return nil
+}
+
 func (o *OrgWalletFunding) PreConsume(stdAmount int) error {
 	if stdAmount <= 0 {
 		return nil
@@ -220,7 +243,13 @@ func (o *OrgWalletFunding) PreConsume(stdAmount int) error {
 		return err
 	}
 	// 3. Atomic wallet reserve (unwind both counters on failure).
-	reserved, err := model.TryReserveOrgQuota(o.orgId, amount)
+	chain := o.parentID > 0 && !o.directPay
+	reserved := true
+	if chain {
+		err = o.moveChain(stdTotal, totals, true)
+	} else {
+		reserved, err = model.TryReserveOrgQuota(o.orgId, amount)
+	}
 	if err == nil && !reserved {
 		err = errOrgWalletInsufficient
 	}
@@ -236,7 +265,7 @@ func (o *OrgWalletFunding) PreConsume(stdAmount int) error {
 	// 4. Reseller cost balance reserve (route-2 two-pool). The reseller pays the
 	// platform at the per-model wholesale ratio. On failure, unwind the customer
 	// wallet reserve and both budget counters so nothing is left charged.
-	if o.debitsReseller() {
+	if !chain && o.debitsReseller() {
 		wAmount := wholesale - o.resellerConsumed
 		if wAmount > 0 {
 			reservedR, rErr := model.TryReserveOrgQuota(o.resellerOrgId, wAmount)
@@ -272,8 +301,17 @@ func (o *OrgWalletFunding) Settle(stdDelta int) error {
 		return errors.New("organization settlement outside standard quota range")
 	}
 	stdTotal := o.stdConsumed + stdDelta
-	o.stdConsumed = stdTotal
 	totals := o.amountsAt(stdTotal)
+	chain := o.parentID > 0 && !o.directPay
+	if chain {
+		if err := o.moveChain(stdTotal, totals, false); err != nil {
+			return err
+		}
+		if stdTotal > 0 {
+			checkOrgLowBalanceAsync(o.parentID)
+		}
+	}
+	o.stdConsumed = stdTotal
 	delta := totals.retail - o.consumed
 	// Customer wallet + budgets (retail side).
 	if delta != 0 {
@@ -283,8 +321,10 @@ func (o *OrgWalletFunding) Settle(stdDelta int) error {
 		o.consumed += delta
 		if delta > 0 {
 			// Overshoot: the upstream tokens are consumed; record unconditionally.
-			if err := model.DecreaseOrgQuota(o.orgId, delta); err != nil {
-				return err
+			if !chain {
+				if err := model.DecreaseOrgQuota(o.orgId, delta); err != nil {
+					return err
+				}
 			}
 			if _, err := model.AddOrgAccountSpend(o.orgId, o.userId, delta, false); err != nil {
 				common.SysError("org funding: settle member spend failed: " + err.Error())
@@ -294,8 +334,10 @@ func (o *OrgWalletFunding) Settle(stdDelta int) error {
 			}
 		} else {
 			refund := -delta
-			if err := model.IncreaseOrgQuota(o.orgId, refund); err != nil {
-				return err
+			if !chain {
+				if err := model.IncreaseOrgQuota(o.orgId, refund); err != nil {
+					return err
+				}
 			}
 			if err := model.ReduceOrgAccountSpend(o.orgId, o.userId, refund); err != nil {
 				common.SysError("org funding: settle member spend reduce failed: " + err.Error())
@@ -305,9 +347,10 @@ func (o *OrgWalletFunding) Settle(stdDelta int) error {
 			}
 		}
 	}
+	// The chain transaction already settled its wholesale side.
 	// Reseller cost balance (wholesale side) — route-2. Mirrors the customer
 	// adjustment on the reseller wallet; resellerConsumed tracks it for Refund.
-	if o.debitsReseller() {
+	if !chain && o.debitsReseller() {
 		wDelta := totals.wholesale - o.resellerConsumed
 		if wDelta != 0 {
 			o.resellerConsumed += wDelta
@@ -330,6 +373,9 @@ func (o *OrgWalletFunding) Settle(stdDelta int) error {
 }
 
 func (o *OrgWalletFunding) Refund() error {
+	if o.parentID > 0 && !o.directPay {
+		return o.Settle(-o.stdConsumed)
+	}
 	// Customer wallet + budgets.
 	if o.consumed > 0 {
 		// Like WalletFunding.Refund: quota += N is non-idempotent, never retry.
@@ -429,6 +475,27 @@ func tryOrgBillingSession(c *gin.Context, relayInfo *relaycommon.RelayInfo, preC
 			model.ParseWholesaleRatios(info.WholesaleRatios),
 		)
 	}
+	if info.ParentResellerId > 0 {
+		parent, e := model.GetOrganizationById(info.ParentResellerId)
+		if e != nil {
+			return nil, types.NewError(e, types.ErrorCodeQueryDataError, types.ErrOptionWithSkipRetry())
+		}
+		invalidParent := parent == nil || parent.Type != model.OrgTypeReseller || parent.ParentResellerId != 0 || parent.Status != model.OrgStatusActive
+		childSuspended := info.ResellerOrgId > 0 && info.ResellerOrgStatus != model.OrgStatusActive
+		if invalidParent || childSuspended || !model.ModelAllowedBy(parent.AllowedModelSet(), relayInfo.OriginModelName, "") {
+			return nil, types.NewErrorWithStatusCode(errors.New(i18n.T(c, i18n.MsgDistributorUnavailable)), types.ErrorCodeInsufficientUserQuota, http.StatusForbidden, types.ErrOptionWithSkipRetry())
+		}
+		parentRatio := model.WholesaleRatioFor(relayInfo.OriginModelName, model.ParseWholesaleRatios(parent.WholesaleRatios))
+		buy := wholesaleRatio
+		if info.OrgType == model.OrgTypeReseller {
+			buy = discountRatio
+		}
+		if buy < parentRatio || discountRatio < buy {
+			return nil, types.NewErrorWithStatusCode(errors.New(i18n.T(c, i18n.MsgDistributorPrice)), types.ErrorCodeInsufficientUserQuota, http.StatusForbidden, types.ErrOptionWithSkipRetry())
+		}
+		relayInfo.ParentResellerId = parent.Id
+		relayInfo.ParentRatio = parentRatio
+	}
 	// Carry the org-billing context so the settle path can record the immutable
 	// usage rollup (org_usage_daily) with actual standard/charged/cost amounts.
 	relayInfo.OrgId = info.OrgId
@@ -446,6 +513,7 @@ func tryOrgBillingSession(c *gin.Context, relayInfo *relaycommon.RelayInfo, preC
 	session := &BillingSession{
 		relayInfo: relayInfo,
 		funding: &OrgWalletFunding{
+			parentID: info.ParentResellerId, parentRatio: relayInfo.ParentRatio,
 			orgId:          info.OrgId,
 			userId:         relayInfo.UserId,
 			workspaceId:    info.WorkspaceId,

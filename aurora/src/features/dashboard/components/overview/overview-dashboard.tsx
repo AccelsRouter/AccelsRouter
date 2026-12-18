@@ -16,6 +16,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
+import { useId, useMemo, useRef, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 import {
@@ -37,29 +38,32 @@ import {
   type LucideIcon,
 } from 'lucide-react'
 import { motion, useReducedMotion } from 'motion/react'
-import { useId, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
-
-import { SectionPageLayout } from '@/components/layout'
-import {
-  CardStaggerContainer,
-  CardStaggerItem,
-} from '@/components/page-transition'
-import { Button } from '@/components/ui/button'
-import { IconBadge, type IconBadgeTone } from '@/components/ui/icon-badge'
-import { fetchTokenKey, getApiKeys } from '@/features/keys/api'
-import type { ApiKey } from '@/features/keys/types'
-import { getOrgContext } from '@/features/organization-console/api'
-import { useCopyToClipboard } from '@/hooks/use-copy-to-clipboard'
+import { useAuthStore } from '@/stores/auth-store'
 import { getUserModels } from '@/lib/api'
+import { formatQuotaWithCurrency } from '@/lib/currency'
 import { handleServerError } from '@/lib/handle-server-error'
 import { MOTION_TRANSITION } from '@/lib/motion'
 import { ROLE } from '@/lib/roles'
 import { requireServerSuccess } from '@/lib/server-error-message'
 import { cn } from '@/lib/utils'
-import { useAuthStore } from '@/stores/auth-store'
-
+import { useCopyToClipboard } from '@/hooks/use-copy-to-clipboard'
+import { Button } from '@/components/ui/button'
+import { IconBadge, type IconBadgeTone } from '@/components/ui/icon-badge'
+import { SectionPageLayout } from '@/components/layout'
+import {
+  CardStaggerContainer,
+  CardStaggerItem,
+} from '@/components/page-transition'
+import { fetchTokenKey, getApiKeys } from '@/features/keys/api'
+import type { ApiKey } from '@/features/keys/types'
+import {
+  getOrgContext,
+  getResellerSelf,
+  getOrgSelf,
+} from '@/features/organization-console/api'
+import { DistributorInvitations } from '@/features/reseller-console/network'
 import {
   useApiInfo,
   useDashboardContentVisibility,
@@ -547,7 +551,22 @@ export function OverviewDashboard() {
   const usedQuota = Number(user?.used_quota ?? 0)
   const isAdmin = Boolean(user?.role && user.role >= ROLE.ADMIN)
 
+  const orgContextQuery = useQuery({
+    queryKey: ['org-context'],
+    queryFn: getOrgContext,
+    staleTime: 60_000,
+  })
+  const context = orgContextQuery.data
+  const distributor = context?.is_reseller_admin
+  const member = context?.is_org_member
+  const personal = !!context && !distributor && !member && !isAdmin
+  const business = useQuery({
+    queryKey: [distributor ? 'reseller-self' : 'org-self'],
+    queryFn: distributor ? getResellerSelf : getOrgSelf,
+    enabled: !!(distributor || member),
+  })
   const apiKeysQuery = useQuery({
+    enabled: personal,
     queryKey: ['dashboard', 'overview', 'api-keys'],
     queryFn: async () => {
       const result = requireServerSuccess(await getApiKeys({ p: 1, size: 10 }))
@@ -557,6 +576,7 @@ export function OverviewDashboard() {
   })
 
   const modelsQuery = useQuery({
+    enabled: personal,
     queryKey: ['dashboard', 'overview', 'user-models'],
     queryFn: async () => {
       const result = requireServerSuccess(await getUserModels())
@@ -570,11 +590,6 @@ export function OverviewDashboard() {
     [apiKeysQuery.data]
   )
 
-  const orgContextQuery = useQuery({
-    queryKey: ['org-context'],
-    queryFn: getOrgContext,
-    staleTime: 60_000,
-  })
   const keysTarget = useMemo<KeysTarget>(() => {
     const ctx = orgContextQuery.data
     if (!ctx?.is_reseller_party) return { to: '/keys' }
@@ -695,7 +710,8 @@ export function OverviewDashboard() {
   const setupComplete = completedStepCount === startSteps.length
   const setupStatusReady = apiKeysQuery.isFetched && Boolean(user)
   const setupGuideExpanded =
-    manualSetupGuideExpanded ?? (setupStatusReady && !setupComplete)
+    personal &&
+    (manualSetupGuideExpanded ?? (setupStatusReady && !setupComplete))
   const showLeftContentPanels =
     isAdmin || showApiInfoPanel || showAnnouncementsPanel || showFAQPanel
   const showContentPanels = showLeftContentPanels || showUptimePanel
@@ -713,7 +729,7 @@ export function OverviewDashboard() {
     <SectionPageLayout>
       <SectionPageLayout.Title>{t('Overview')}</SectionPageLayout.Title>
       <SectionPageLayout.Actions>
-        {setupStatusReady && setupComplete && (
+        {personal && setupStatusReady && setupComplete && (
           <Button
             ref={setupGuideToggleRef}
             variant='ghost'
@@ -729,6 +745,139 @@ export function OverviewDashboard() {
       </SectionPageLayout.Actions>
       <SectionPageLayout.Content>
         <div className='flex flex-col gap-4'>
+          {context && !distributor && <DistributorInvitations />}
+          {isAdmin && (
+            <section className='bg-card flex flex-wrap items-center gap-3 rounded-2xl border p-5'>
+              <h2 className='mr-auto flex items-center gap-2 font-semibold'>
+                <ShieldCheck className='text-primary size-5' />
+                {t('Platform administration')}
+              </h2>
+              <Button variant='outline' render={<Link to='/organizations' />}>
+                {t('Organizations')}
+              </Button>
+              <Button variant='outline' render={<Link to='/channels' />}>
+                {t('Channels')}
+              </Button>
+              <Button variant='outline' render={<Link to='/usage-logs' />}>
+                {t('Usage Logs')}
+              </Button>
+            </section>
+          )}
+          {(distributor || member) && (
+            <section className='from-primary/5 to-card space-y-5 rounded-2xl border bg-gradient-to-br p-5 sm:p-6'>
+              <div className='flex flex-wrap items-center justify-between gap-4'>
+                <div>
+                  <p className='text-muted-foreground text-sm'>
+                    {distributor
+                      ? context?.parent_reseller_id
+                        ? t('Tier 2 distributor')
+                        : t('Tier 1 distributor')
+                      : t('My Organization')}
+                  </p>
+                  <h2 className='mt-1 text-xl font-semibold'>
+                    {business.data?.name || user?.username}
+                  </h2>
+                </div>
+                {business.data && (
+                  <div>
+                    <p className='text-muted-foreground text-sm'>
+                      {context?.parent_reseller_id
+                        ? t('Available credit')
+                        : t('Wallet Balance')}
+                    </p>
+                    <p className='mt-1 text-xl font-semibold tabular-nums'>
+                      {formatQuotaWithCurrency(business.data.wallet_quota)}
+                    </p>
+                  </div>
+                )}
+              </div>
+              <div className='flex flex-wrap gap-2'>
+                {distributor && (
+                  <Button
+                    render={
+                      <Link
+                        to='/organization'
+                        search={{ view: 'reseller', tab: 'customers' }}
+                      />
+                    }
+                  >
+                    {t('Customers')}
+                  </Button>
+                )}
+                {distributor && !context?.parent_reseller_id && (
+                  <Button
+                    variant='outline'
+                    render={
+                      <Link
+                        to='/organization'
+                        search={{ view: 'reseller', tab: 'network' }}
+                      />
+                    }
+                  >
+                    {t('Tier 2 distributors')}
+                  </Button>
+                )}
+                <Button
+                  variant={distributor ? 'outline' : 'default'}
+                  render={
+                    <Link
+                      to='/organization'
+                      search={{
+                        view: distributor ? 'reseller' : 'org',
+                        tab: 'keys',
+                      }}
+                    />
+                  }
+                >
+                  <KeyRound />
+                  {t('API Keys')}
+                </Button>
+                {(distributor ||
+                  business.data?.is_owner ||
+                  business.data?.role === 'admin') && (
+                  <Button
+                    variant='outline'
+                    render={
+                      <Link
+                        to='/organization'
+                        search={{
+                          view: distributor ? 'reseller' : 'org',
+                          tab: 'usage',
+                        }}
+                      />
+                    }
+                  >
+                    {t('Usage')}
+                  </Button>
+                )}
+                {distributor &&
+                  (!context?.parent_reseller_id ||
+                    business.data?.direct_pay_enabled) && (
+                    <Button
+                      variant='outline'
+                      render={
+                        <Link
+                          to='/organization'
+                          search={{ view: 'reseller', tab: 'earnings' }}
+                        />
+                      }
+                    >
+                      {t('Earnings')}
+                    </Button>
+                  )}
+                {member && distributor && (
+                  <Button
+                    variant='outline'
+                    render={
+                      <Link to='/organization' search={{ view: 'org' }} />
+                    }
+                  >
+                    {t('My Organization')}
+                  </Button>
+                )}
+              </div>
+            </section>
+          )}
           <div id={setupGuideId} hidden={!setupGuideExpanded}>
             {setupGuideExpanded && (
               <CardStaggerContainer className='grid items-stretch gap-4 xl:grid-cols-[minmax(0,1fr)_22rem]'>
@@ -817,7 +966,7 @@ export function OverviewDashboard() {
               </CardStaggerContainer>
             )}
           </div>
-          {!setupGuideExpanded && !setupComplete && (
+          {personal && !setupGuideExpanded && !setupComplete && (
             <CardStaggerContainer>
               <CardStaggerItem className='bg-card overflow-hidden rounded-2xl border shadow-xs'>
                 <div className='relative overflow-hidden px-4 py-3 sm:px-5'>
@@ -873,7 +1022,7 @@ export function OverviewDashboard() {
             </CardStaggerContainer>
           )}
 
-          <SummaryCards />
+          {(isAdmin || personal) && <SummaryCards />}
 
           {showContentPanels && (
             <CardStaggerContainer

@@ -62,12 +62,13 @@ const (
 // parent_org_id: relationships between organizations exist only as ledger
 // rows, which keeps request-time payer resolution single-hop.
 type Organization struct {
-	Id          int    `json:"id" gorm:"primarykey"`
-	Name        string `json:"name" gorm:"type:varchar(128);not null"`
-	Type        string `json:"type" gorm:"type:varchar(16);index;not null"` // enterprise | reseller
-	Status      string `json:"status" gorm:"type:varchar(16);index"`        // active | suspended
-	WalletQuota int    `json:"wallet_quota"`
-	PriceGroup  string `json:"price_group" gorm:"type:varchar(64)"` // wholesale / negotiated group
+	ParentResellerId int    `json:"parent_reseller_id" gorm:"index;not null;default:0"`
+	Id               int    `json:"id" gorm:"primarykey"`
+	Name             string `json:"name" gorm:"type:varchar(128);not null"`
+	Type             string `json:"type" gorm:"type:varchar(16);index;not null"` // enterprise | reseller
+	Status           string `json:"status" gorm:"type:varchar(16);index"`        // active | suspended
+	WalletQuota      int    `json:"wallet_quota"`
+	PriceGroup       string `json:"price_group" gorm:"type:varchar(64)"` // wholesale / negotiated group
 	// WholesaleRatio is the reseller's wholesale price for buying wallet credit:
 	// personal quota spent = purchased credit × ratio. 0 (or out of (0,1]) means
 	// no discount (1.0). Admin-set per negotiated deal; it is the reseller's
@@ -377,6 +378,13 @@ func InvalidateOrgPayerCacheForOrg(orgId int) {
 	if DB == nil || orgId <= 0 {
 		return
 	}
+	orgPayerCache.Range(func(key, value any) bool {
+		entry := value.(orgPayerCacheEntry)
+		if entry.info != nil && entry.info.ParentResellerId == orgId {
+			orgPayerCache.Delete(key)
+		}
+		return true
+	})
 	var userIds []int
 	if err := DB.Model(&OrgAccount{}).Where("org_id = ?", orgId).Pluck("user_id", &userIds).Error; err == nil {
 		for _, uid := range userIds {
@@ -384,7 +392,7 @@ func InvalidateOrgPayerCacheForOrg(orgId int) {
 		}
 	}
 	var adminIds []int
-	if err := DB.Model(&ResellerAdmin{}).Where("org_id = ?", orgId).Pluck("user_id", &adminIds).Error; err == nil {
+	if err := DB.Model(&ResellerAdmin{}).Where("reseller_org_id = ?", orgId).Pluck("user_id", &adminIds).Error; err == nil {
 		for _, uid := range adminIds {
 			InvalidateOrgPayerCache(uid)
 		}
@@ -403,12 +411,15 @@ func InvalidateOrgPayerCacheForOrg(orgId int) {
 // OrgPayerInfo is everything the billing path needs to charge an organization
 // for a managed account's request.
 type OrgPayerInfo struct {
-	OrgId         int
-	OrgStatus     string
-	OrgType       string
-	AccountStatus string
-	MonthlyBudget int
-	Relation      string
+	ParentResellerId    int
+	ParentAllowedModels map[string]bool
+	ParentModelLimits   map[string]OrgModelLimit
+	OrgId               int
+	OrgStatus           string
+	OrgType             string
+	AccountStatus       string
+	MonthlyBudget       int
+	Relation            string
 	// AllowedModels is the payer org's runtime model allow-list (nil =
 	// unrestricted). Enforced in the distributor so a reseller-provisioned
 	// customer can only use the models it was assigned.
@@ -488,13 +499,14 @@ func GetOrgPayerInfo(userId int) (*OrgPayerInfo, error) {
 		// the payer record, pointing ResellerOrgId at itself.
 		if reseller, rErr := GetResellerAdminOrg(userId); rErr == nil && reseller != nil {
 			info = &OrgPayerInfo{
-				OrgId:         reseller.Id,
-				OrgStatus:     reseller.Status,
-				OrgType:       OrgTypeReseller,
-				AccountStatus: OrgStatusActive,
-				AllowedModels: parseAllowedModels(reseller.AllowedModels),
-				ModelLimits:   ParseOrgModelLimits(reseller.ModelLimits),
-				ResellerOrgId: reseller.Id,
+				OrgId:            reseller.Id,
+				OrgStatus:        reseller.Status,
+				OrgType:          OrgTypeReseller,
+				AccountStatus:    OrgStatusActive,
+				AllowedModels:    parseAllowedModels(reseller.AllowedModels),
+				ModelLimits:      ParseOrgModelLimits(reseller.ModelLimits),
+				ResellerOrgId:    reseller.Id,
+				ParentResellerId: reseller.ParentResellerId,
 			}
 		}
 	} else {
@@ -516,11 +528,22 @@ func GetOrgPayerInfo(userId int) (*OrgPayerInfo, error) {
 		}
 		if resellerId > 0 {
 			info.ResellerOrgId = resellerId
-			if reseller, rErr := GetOrganizationById(resellerId); rErr == nil && reseller != nil {
+			if reseller, rErr := GetOrganizationById(resellerId); rErr != nil || reseller == nil {
+				return nil, ErrDistributor
+			} else {
 				info.ResellerAllowedModels = parseAllowedModels(reseller.AllowedModels)
 				info.ResellerModelLimits = ParseOrgModelLimits(reseller.ModelLimits)
+				info.ParentResellerId = reseller.ParentResellerId
 			}
 		}
+	}
+	if info != nil && info.ParentResellerId > 0 {
+		parent, err := GetOrganizationById(info.ParentResellerId)
+		if err != nil || parent == nil {
+			return nil, ErrDistributor
+		}
+		info.ParentAllowedModels = parent.AllowedModelSet()
+		info.ParentModelLimits = ParseOrgModelLimits(parent.ModelLimits)
 	}
 	orgPayerCache.Store(userId, orgPayerCacheEntry{info: info, expiresAt: time.Now().Add(orgPayerCacheTTL)})
 	return info, nil
@@ -694,10 +717,11 @@ func InvalidateTokenWorkspaceCache(tokenId int) {
 // a request bills the org only when its key lives in an org workspace; a
 // personal/unbound key bills the user personally).
 type WorkspaceBillingInfo struct {
-	WorkspaceId     int
-	OrgId           int
-	OrgStatus       string
-	WorkspaceStatus string
+	ParentResellerId int
+	WorkspaceId      int
+	OrgId            int
+	OrgStatus        string
+	WorkspaceStatus  string
 	// RetailDiscounts is the customer org's per-model-series retail discount
 	// map (JSON). For a reseller customer it makes the org-wallet charge honor
 	// the reseller's discount; empty = standard price. Carried here from the
@@ -767,6 +791,7 @@ func GetWorkspaceBillingInfo(tokenId int) (*WorkspaceBillingInfo, error) {
 	// price a customer call would have cost it. Nothing to debit twice.
 	if org.Type == OrgTypeReseller {
 		info.WholesaleRatios = org.WholesaleRatios
+		info.ParentResellerId = org.ParentResellerId
 	}
 	// Route-2: if this org is a reseller's customer, carry the reseller id and
 	// its per-model wholesale map so the hot path can debit the reseller wallet
@@ -778,8 +803,11 @@ func GetWorkspaceBillingInfo(tokenId int) (*WorkspaceBillingInfo, error) {
 	if resellerId > 0 {
 		info.ResellerOrgId = resellerId
 		info.DirectPay = org.FundingMode == OrgFundingDirect
-		if reseller, rErr := GetOrganizationById(resellerId); rErr == nil && reseller != nil {
+		if reseller, rErr := GetOrganizationById(resellerId); rErr != nil || reseller == nil {
+			return nil, ErrDistributor
+		} else {
 			info.WholesaleRatios = reseller.WholesaleRatios
+			info.ParentResellerId = reseller.ParentResellerId
 			info.ResellerOrgStatus = reseller.Status
 		}
 	}
@@ -1118,6 +1146,10 @@ func ListOrganizations(offset, limit int, category string) ([]*Organization, int
 	q := DB.Model(&Organization{})
 	sub := DB.Model(&ResellerCustomerLink{}).Select("customer_org_id")
 	switch category {
+	case "primary":
+		q = q.Where("type = ? AND parent_reseller_id = 0", OrgTypeReseller)
+	case "secondary":
+		q = q.Where("type = ? AND parent_reseller_id > 0", OrgTypeReseller)
 	case "customer":
 		q = q.Where("id IN (?)", sub)
 	case "enterprise":

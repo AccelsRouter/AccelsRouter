@@ -212,6 +212,8 @@ type TaskBillingContext struct {
 // amounts reserved, so settlement after the request is gone can unwind or
 // extend exactly what the submission charged.
 type TaskOrgFunding struct {
+	ParentResellerId int     `json:"parent_reseller_id,omitempty"`
+	ParentRatio      float64 `json:"parent_ratio,omitempty"`
 	OrgId            int     `json:"org_id"`
 	UserId           int     `json:"user_id"`
 	WorkspaceId      int     `json:"workspace_id,omitempty"`

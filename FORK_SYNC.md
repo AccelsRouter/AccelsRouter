@@ -63,6 +63,7 @@ git merge --abort
 
 | 类别 | 改动 | 关键文件 | 备注 |
 |---|---|---|---|
+| 二级分销与角色工作台 | 一级定向邀请、二级确认开通、发放预付上限。二级默认继承一级路由，受一级模型范围与限额约束。预付按三档价格原子扣减，直付分两级计佣。异步快照、月结、拒付和收入报表按成交价处理。 | `model/{reseller_hierarchy,organization,org_usage_daily,reseller_settlement,finance_report,reconciliation}.go`、`controller/reseller_hierarchy.go`、`service/{org_funding,quota,task_billing,auto_model_reseller,custom_org_model_limits}.go`、`aurora/src/features/{dashboard,organization-hub,reseller-console,organizations-admin}` | 追加迁移、会话路由、RelayInfo 与任务快照字段，扩展 distributor 既有 Fork 模型限制和路由。老组织默认无上级，历史账单不重算。先创建包含分销商的唯一索引 idx_oud_party，再移除旧索引 idx_oud_key，避免同小时换绑串账。 |
 | 组织计费与空流退款 | 预扣、结算、任务调整、日志和日汇总共用累计零售和批发金额，保留直付和分销商自用规则。空流失败重复退款只归还一次钱包、令牌与预算。 | `service/{org_funding,quota,task_billing,log_info_generate}.go`、`relay/request_billing_test.go` | 修改已有 Fork 计费逻辑，追加真实预扣与异步退款回归，不迁移历史数据。 |
 | 自动路由与 BYOK | 自动模型首选、会话黏性和重试校验组织及分销商候选白名单和限额，重试沿用规范路径。读取付款方返回错误时中止选路。BYOK 仅在显式开启时回退，排除私有组和分销组。 | `middleware/distributor.go`、`controller/relay.go`、`service/auto_model_{affinity,reseller}.go` | 修改既有 Fork 分支。保留令牌虚拟名校验。补齐 Responses 测试库的组织表和选路回归。 |
 | 跨渠道视频协议 | Google 和 Vertex AI 的 Veo 接收相同 OpenAI 视频入参，校验时长、分辨率、预扣事实和完成结果。 | `plugins/veo_poll_test.go` | 追加离线协议回归，保留供应商各自的取件方式。 |

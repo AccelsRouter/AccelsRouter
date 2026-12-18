@@ -290,7 +290,7 @@ func SetApiRouter(router *gin.Engine) {
 			orgAdminRoute.GET("/:id/routing", controller.AdminGetResellerRouting)
 			orgAdminRoute.PUT("/:id/routing", controller.AdminSetResellerRouting)
 			orgAdminRoute.GET("/:id/routing/channels", controller.AdminListResellerRoutingChannels)
-			orgAdminRoute.GET("/:id/model-upstreams", controller.AdminGetResellerModelUpstreams) // Fork: model-first reseller catalog with supplier discounts & properties
+			orgAdminRoute.GET("/:id/model-upstreams", controller.AdminGetResellerModelUpstreams)  // Fork: model-first reseller catalog with supplier discounts & properties
 			orgAdminRoute.POST("/model-pricing-sheet/parse", controller.ParseModelPricingSheet)   // Fork: parse .xlsx/.csv model & discount sheet
 			orgAdminRoute.POST("/model-pricing-sheet/export", controller.ExportModelPricingSheet) // Fork: export .xlsx model & discount sheet
 			orgAdminRoute.POST("/accounts", controller.AdminAttachOrgAccount)
@@ -372,6 +372,9 @@ func SetApiRouter(router *gin.Engine) {
 			// Self-service onboarding: apply to open an org, and invitations.
 			orgRoute.POST("/apply", middleware.CriticalRateLimit(), controller.ApplyForOrganization)
 			orgRoute.GET("/apply/self", controller.GetMyOrgApplication)
+			// Fork: account-scoped distributor invitations
+			orgRoute.GET("/distributor-offers", controller.MyDistributorOffers)
+			orgRoute.POST("/distributor-offers", middleware.CriticalRateLimit(), controller.ResolveDistributorOffer)
 			orgRoute.GET("/invitations", controller.ListMyOrgInvitations)
 			orgRoute.POST("/invitations", middleware.CriticalRateLimit(), middleware.UserCriticalRateLimit("invite"), controller.CreateMyOrgInvitation)
 			orgRoute.DELETE("/invitations/:id", controller.RevokeMyOrgInvitation)
@@ -399,7 +402,12 @@ func SetApiRouter(router *gin.Engine) {
 		resellerRoute.Use(middleware.UserAuth())
 		{
 			resellerRoute.GET("/wallet", controller.GetMyResellerWallet)
-			resellerRoute.PUT("/low-balance-threshold", controller.UpdateMyResellerLowBalanceThreshold) // Fork: per-reseller low-balance alert threshold
+			// Fork: tier-one distributor operations
+			resellerRoute.GET("/children", controller.MySubResellers)
+			resellerRoute.POST("/children", middleware.CriticalRateLimit(), middleware.UserCriticalRateLimit("invite"), controller.InviteSubReseller)
+			resellerRoute.POST("/children/cancel", middleware.CriticalRateLimit(), controller.CancelDistributorOffer)
+			resellerRoute.POST("/children/grant", middleware.CriticalRateLimit(), controller.GrantSubReseller)
+			resellerRoute.PUT("/low-balance-threshold", controller.UpdateMyResellerLowBalanceThreshold)   // Fork: per-reseller low-balance alert threshold
 			resellerRoute.POST("/model-pricing-sheet/parse", controller.ResellerParseModelPricingSheet)   // Fork: parse .xlsx/.csv customer model & discount sheet
 			resellerRoute.POST("/model-pricing-sheet/export", controller.ResellerExportModelPricingSheet) // Fork: export .xlsx customer model & discount sheet
 			resellerRoute.POST("/wallet/purchase", middleware.CriticalRateLimit(), controller.PurchaseMyResellerCredit)

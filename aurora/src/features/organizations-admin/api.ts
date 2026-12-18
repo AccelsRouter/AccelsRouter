@@ -103,7 +103,7 @@ export async function getResellerModelUpstreams(
 export async function listOrganizations(params: {
   page: number
   pageSize: number
-  category?: 'enterprise' | 'customer'
+  category?: 'enterprise' | 'customer' | 'primary' | 'secondary'
 }): Promise<PagedResponse<Organization>> {
   const qs = new URLSearchParams()
   qs.set('p', String(params.page))

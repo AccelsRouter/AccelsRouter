@@ -259,7 +259,7 @@ func financeRevenue(from, to int64) ([]FinanceRevenueRow, error) {
 	// Summed in the database, per organization and the reseller it had then.
 	var usage []oudRow
 	if err := DB.Model(&OrgUsageDaily{}).
-		Select("org_id, reseller_org_id, COALESCE(SUM(standard_quota), 0) AS standard_quota, COALESCE(SUM(charged_quota), 0) AS charged_quota, COALESCE(SUM(cost_quota), 0) AS cost_quota, COALESCE(SUM(commission_quota), 0) AS commission_quota, COALESCE(SUM(requests), 0) AS requests").
+		Select("org_id, reseller_org_id, COALESCE(SUM(standard_quota), 0) AS standard_quota, COALESCE(SUM(charged_quota), 0) AS charged_quota, COALESCE(SUM(CASE WHEN parent_reseller_id > 0 THEN parent_cost_quota WHEN reseller_org_id = org_id THEN charged_quota ELSE cost_quota END), 0) AS cost_quota, COALESCE(SUM(COALESCE(commission_quota,0) + parent_commission_quota), 0) AS commission_quota, COALESCE(SUM(requests), 0) AS requests").
 		Where("day_bucket >= ? AND day_bucket <= ?", usageBucketOf(from), to).
 		Group("org_id, reseller_org_id").
 		Scan(&usage).Error; err != nil {
@@ -293,8 +293,8 @@ func financeRevenue(from, to int64) ([]FinanceRevenueRow, error) {
 			r.NetQuota += u.ChargedQuota
 		case u.ResellerOrgId == u.OrgId:
 			r = row("reseller_own")
-			r.PaidQuota += u.ChargedQuota
-			r.NetQuota += u.ChargedQuota
+			r.PaidQuota += u.CostQuota
+			r.NetQuota += u.CostQuota
 		case directOrgs[u.OrgId]:
 			// The customer paid the platform; the margin goes to the reseller.
 			r = row("direct_customer")

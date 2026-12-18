@@ -95,6 +95,7 @@ import type {
 } from './types'
 
 const PAGE_SIZE = 20
+type OrgCategory = 'all' | 'enterprise' | 'customer' | 'primary' | 'secondary'
 
 export function OrganizationsAdmin() {
   const { t } = useTranslation()
@@ -103,9 +104,7 @@ export function OrganizationsAdmin() {
   // Default to platform-managed orgs (enterprise direct + resellers), hiding
   // reseller customers — those are a reseller's private clients; the admin can
   // still switch to "All organizations" or "Reseller customers" to see them.
-  const [category, setCategory] = useState<'all' | 'enterprise' | 'customer'>(
-    'enterprise'
-  )
+  const [category, setCategory] = useState<OrgCategory>('enterprise')
   const [page, setPage] = useState(1)
   const [createOpen, setCreateOpen] = useState(false)
   const [editOrg, setEditOrg] = useState<Organization | null>(null)
@@ -144,7 +143,7 @@ export function OrganizationsAdmin() {
           <NativeSelect
             value={category}
             onChange={(e) => {
-              setCategory(e.target.value as 'all' | 'enterprise' | 'customer')
+              setCategory(e.target.value as OrgCategory)
               setPage(1)
             }}
           >
@@ -153,6 +152,12 @@ export function OrganizationsAdmin() {
             </NativeSelectOption>
             <NativeSelectOption value='enterprise'>
               {t('Enterprise & resellers')}
+            </NativeSelectOption>
+            <NativeSelectOption value='primary'>
+              {t('Tier 1 distributor')}
+            </NativeSelectOption>
+            <NativeSelectOption value='secondary'>
+              {t('Tier 2 distributors')}
             </NativeSelectOption>
             <NativeSelectOption value='customer'>
               {t('Reseller customers')}
@@ -238,10 +243,30 @@ export function OrganizationsAdmin() {
                           </span>
                         </Td>
                         <Td>
-                          <OrgTypeBadge
-                            type={o.type}
-                            isCustomer={o.is_customer}
-                          />
+                          {o.type === 'reseller' ? (
+                            <div className='flex flex-col items-start gap-1'>
+                              <Badge
+                                variant={
+                                  o.parent_reseller_id ? 'secondary' : 'default'
+                                }
+                              >
+                                {o.parent_reseller_id
+                                  ? t('Tier 2 distributor')
+                                  : t('Tier 1 distributor')}
+                              </Badge>
+                              {!!o.parent_reseller_id && (
+                                <span className='text-muted-foreground text-xs'>
+                                  {t('Tier 1 distributor')} #
+                                  {o.parent_reseller_id}
+                                </span>
+                              )}
+                            </div>
+                          ) : (
+                            <OrgTypeBadge
+                              type={o.type}
+                              isCustomer={o.is_customer}
+                            />
+                          )}
                         </Td>
                         <Td>
                           <OrgStatusBadge status={o.status} />
@@ -597,7 +622,12 @@ function EditOrgDialog(props: {
   const mutation = useMutation({
     mutationFn: () => {
       const nextRatios = useModelPicker
-        ? pickerDraft.wholesaleRatios
+        ? {
+            ...(org?.parent_reseller_id && wholesaleRatios['*']
+              ? { '*': wholesaleRatios['*'] }
+              : {}),
+            ...pickerDraft.wholesaleRatios,
+          }
         : wholesaleRatios
       const nextModels = useModelPicker
         ? pickerDraft.allowedModels

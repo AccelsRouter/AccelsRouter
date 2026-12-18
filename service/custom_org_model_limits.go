@@ -89,6 +89,11 @@ func AcquireOrgModelLimits(ctx context.Context, payer *model.OrgPayerInfo, model
 			limit:      lim,
 		})
 	}
+	if payer.ParentResellerId > 0 {
+		if key, lim, ok := resolveOrgModelLimit(payer.ParentModelLimits, modelName); ok {
+			layers = append(layers, layer{orgID: payer.ParentResellerId, isReseller: true, bucketKey: key, limit: lim})
+		}
+	}
 	if payer.ResellerOrgId > 0 && payer.ResellerOrgId != payer.OrgId {
 		if keyModel, lim, ok := resolveOrgModelLimit(payer.ResellerModelLimits, modelName); ok {
 			layers = append(layers, layer{

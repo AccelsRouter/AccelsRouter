@@ -583,7 +583,7 @@ func RevokeMyCustomerInvitation(c *gin.Context) {
 // Only model NAMES are returned — never any channel/upstream information.
 func resellerOfferableModels(reseller *model.Organization, group string) []string {
 	if setting.ResellerRoutingEnabled {
-		if cfg := model.GetResellerRoutingCached(reseller.Id); cfg != nil && len(cfg.ChannelIdList) > 0 && !cfg.Fallback {
+		if cfg := model.GetResellerRoutingCached(model.DistributorRouteID(reseller.Id, reseller.ParentResellerId)); cfg != nil && len(cfg.ChannelIdList) > 0 && !cfg.Fallback {
 			if effective, _, err := model.ResellerEffectiveModels(reseller, cfg.ChannelIdList, cfg.RuleList); err == nil {
 				return effective
 			}
@@ -777,8 +777,10 @@ func GetMyOrgContext(c *gin.Context) {
 	userId := c.GetInt("id")
 
 	isResellerAdmin := false
+	parentResellerID := 0
 	if org, err := model.GetResellerAdminOrg(userId); err == nil && org != nil {
 		isResellerAdmin = true
+		parentResellerID = org.ParentResellerId
 	}
 
 	isOrgMember := false
@@ -824,6 +826,7 @@ func GetMyOrgContext(c *gin.Context) {
 	common.ApiSuccess(c, gin.H{
 		"is_org_member":        isOrgMember,
 		"is_reseller_admin":    isResellerAdmin,
+		"parent_reseller_id":   parentResellerID,
 		"is_reseller_customer": isResellerCustomer,
 		"is_reseller_party":    isResellerParty,
 		"org_type":             orgType,
@@ -889,14 +892,15 @@ func GetMyResellerOrg(c *gin.Context) {
 		return
 	}
 	common.ApiSuccess(c, gin.H{
-		"id":               reseller.Id,
-		"name":             reseller.Name,
-		"type":             reseller.Type,
-		"status":           reseller.Status,
-		"wallet_quota":     reseller.WalletQuota,
-		"price_group":      reseller.PriceGroup,
-		"wholesale_ratio":  reseller.WholesaleRatio,
-		"wholesale_ratios": model.ParseWholesaleRatios(reseller.WholesaleRatios),
+		"id":                 reseller.Id,
+		"parent_reseller_id": reseller.ParentResellerId,
+		"name":               reseller.Name,
+		"type":               reseller.Type,
+		"status":             reseller.Status,
+		"wallet_quota":       reseller.WalletQuota,
+		"price_group":        reseller.PriceGroup,
+		"wholesale_ratio":    reseller.WholesaleRatio,
+		"wholesale_ratios":   model.ParseWholesaleRatios(reseller.WholesaleRatios),
 		// Whether the platform lets this distributor open customers that top
 		// up their own wallet.
 		"direct_pay_enabled":              reseller.DirectPayEnabled,
@@ -1049,6 +1053,10 @@ func GetMyResellerWallet(c *gin.Context) {
 func PurchaseMyResellerCredit(c *gin.Context) {
 	reseller, ok := callerReseller(c)
 	if !ok {
+		return
+	}
+	if reseller.ParentResellerId != 0 {
+		common.ApiErrorT(c, "Distributor operation unavailable")
 		return
 	}
 	var req struct {

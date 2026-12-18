@@ -1,6 +1,9 @@
 package service
 
 import (
+	"github.com/QuantumNous/new-api/i18n"
+	"github.com/gin-gonic/gin"
+	"net/http/httptest"
 	"testing"
 
 	"github.com/QuantumNous/new-api/common"
@@ -343,4 +346,119 @@ func TestDirectPayCustomerLeavesResellerWalletAlone(t *testing.T) {
 	assert.Equal(t, int64(70), row.ChargedQuota)
 	assert.Equal(t, int64(80), row.CostQuota)
 	assert.Equal(t, int64(-10), row.CommissionQuota)
+}
+
+func TestTwoTierFunding(t *testing.T) {
+	db := orgFundingTestDB(t)
+	require.NoError(t, db.Create(&[]model.Organization{
+		{Id: 1, Name: "parent", Type: model.OrgTypeReseller, Status: model.OrgStatusActive, WalletQuota: 1000},
+		{Id: 2, Name: "child", Type: model.OrgTypeReseller, ParentResellerId: 1, Status: model.OrgStatusActive, WalletQuota: 1000},
+		{Id: 3, Name: "customer", Type: model.OrgTypeEnterprise, Status: model.OrgStatusActive, WalletQuota: 1000},
+	}).Error)
+	balances := func(want ...int) {
+		t.Helper()
+		var got []int
+		require.NoError(t, db.Model(&model.Organization{}).Order("id").Pluck("wallet_quota", &got).Error)
+		assert.Equal(t, want, got)
+	}
+	for _, direct := range []bool{false, true} {
+		f := &OrgWalletFunding{orgId: 3, userId: 42, resellerOrgId: 2, parentID: 1, parentRatio: 0.6, wholesaleRatio: 0.8, discountRatio: 1.15, directPay: direct}
+		require.Error(t, f.PreConsume(900))
+		balances(1000, 1000, 1000)
+		require.NoError(t, f.PreConsume(13))
+		require.NoError(t, f.PreConsume(37))
+		if direct {
+			balances(1000, 1000, 942)
+		} else {
+			balances(970, 960, 942)
+		}
+		info := &relaycommon.RelayInfo{OrgId: 3, ResellerOrgId: 2, ParentResellerId: 1, OrgWholesaleRatio: 0.8, ParentRatio: 0.6, OrgDiscountRatio: 1.15, OrgDirectPay: direct, UserId: 42, OriginModelName: "model"}
+		recordOrgUsageDaily(info, 50, 10, 8)
+		task := &model.Task{UserId: 42, Quota: 50, SubmitTime: common.GetTimestamp()}
+		task.Properties.OriginModelName = "model"
+		task.PrivateData.OrgFunding = f.Snapshot()
+		require.NoError(t, taskAdjustFunding(task, 50))
+		if direct {
+			balances(1000, 1000, 885)
+		} else {
+			balances(940, 920, 885)
+		}
+		var row model.OrgUsageDaily
+		require.NoError(t, db.First(&row).Error)
+		assert.Equal(t, int64(60), row.ParentCostQuota)
+		assert.Equal(t, int64(80), row.CostQuota)
+		assert.Equal(t, int64(115), row.ChargedQuota)
+		if direct {
+			assert.Equal(t, int64(20), row.ParentCommissionQuota)
+			assert.Equal(t, int64(35), row.CommissionQuota)
+		} else {
+			assert.Zero(t, row.ParentCommissionQuota)
+			assert.Zero(t, row.CommissionQuota)
+		}
+		task.Quota = 100
+		require.NoError(t, taskAdjustFunding(task, -100))
+		balances(1000, 1000, 1000)
+		require.NoError(t, db.First(&row).Error)
+		assert.Zero(t, row.ParentCostQuota)
+		assert.Zero(t, row.ParentCommissionQuota)
+		assert.Zero(t, row.CostQuota)
+		assert.Zero(t, row.ChargedQuota)
+		assert.Zero(t, row.CommissionQuota)
+	}
+	own := &OrgWalletFunding{orgId: 2, parentID: 1, parentRatio: 0.6, discountRatio: 0.8, userId: 42}
+	require.NoError(t, own.PreConsume(100))
+	balances(940, 920, 1000)
+	require.NoError(t, own.Refund())
+	require.NoError(t, own.Refund())
+	balances(1000, 1000, 1000)
+}
+
+func TestTwoTierWorkspacePricing(t *testing.T) {
+	db := orgFundingTestDB(t)
+	require.NoError(t, i18n.Init())
+	require.NoError(t, db.AutoMigrate(&model.WorkspaceToken{}, &model.ResellerCustomerLink{}))
+	require.NoError(t, db.Create(&[]model.Organization{
+		{Id: 1, Name: "Primary", Type: model.OrgTypeReseller, Status: model.OrgStatusActive, WholesaleRatios: `{"chat":0.6}`},
+		{Id: 2, Name: "Secondary", Type: model.OrgTypeReseller, Status: model.OrgStatusActive, ParentResellerId: 1, WholesaleRatios: `{"*":0.8}`},
+		{Id: 3, Name: "Customer", Type: model.OrgTypeEnterprise, Status: model.OrgStatusActive, RetailDiscounts: `{"chat":0.9}`},
+	}).Error)
+	require.NoError(t, db.Create(&model.ResellerCustomerLink{ResellerOrgId: 2, CustomerOrgId: 3}).Error)
+	require.NoError(t, db.Create(&model.Workspace{Id: 4, OrgId: 3, Status: model.OrgStatusActive}).Error)
+	const token = 771155
+	model.InvalidateTokenWorkspaceCache(token)
+	t.Cleanup(func() { model.InvalidateTokenWorkspaceCache(token) })
+	require.NoError(t, db.Create(&model.WorkspaceToken{OrgId: 3, WorkspaceId: 4, TokenId: token}).Error)
+	c, _ := gin.CreateTestContext(httptest.NewRecorder())
+	c.Request = httptest.NewRequest("POST", "/v1/chat/completions", nil)
+	info := &relaycommon.RelayInfo{UserId: 9, TokenId: token, OriginModelName: "chat-pro"}
+	session, apiErr := tryOrgBillingSession(c, info, 0)
+	require.Nil(t, apiErr)
+	require.NotNil(t, session)
+	snapshot := session.OrgFunding()
+	require.NotNil(t, snapshot)
+	assert.Equal(t, 1, snapshot.ParentResellerId)
+	assert.Equal(t, 2, snapshot.ResellerOrgId)
+	assert.Equal(t, 0.6, snapshot.ParentRatio)
+	assert.Equal(t, 0.8, snapshot.WholesaleRatio)
+	assert.Equal(t, 0.9, snapshot.DiscountRatio)
+	for _, change := range []struct {
+		id           int
+		field, value string
+		blocked      bool
+	}{
+		{3, "retail_discounts", `{"chat":0.7}`, true},
+		{3, "retail_discounts", `{"chat":0.9}`, false},
+		{1, "wholesale_ratios", `{"chat":0.85}`, true},
+		{1, "wholesale_ratios", `{"chat":0.6}`, false},
+		{1, "status", model.OrgStatusSuspended, true},
+	} {
+		require.NoError(t, db.Model(&model.Organization{}).Where("id = ?", change.id).Update(change.field, change.value).Error)
+		_, apiErr = tryOrgBillingSession(c, info, 0)
+		if change.blocked {
+			require.NotNil(t, apiErr)
+			assert.Equal(t, 403, apiErr.StatusCode)
+		} else {
+			require.Nil(t, apiErr)
+		}
+	}
 }

@@ -510,6 +510,13 @@ var accessTokenRouteRules = map[string]accessTokenRouteRule{
 	"PUT /api/reseller/customers/:id/offer":                        accessTokenSessionRule,
 	"PUT /api/reseller/customers/:id/pricing":                      accessTokenSessionRule,
 	"PUT /api/reseller/keys/:token_id":                             accessTokenSessionRule,
+	// Fork: distributor invitations and credit are dashboard-session only.
+	"GET /api/organization/distributor-offers":  accessTokenSessionRule,
+	"POST /api/organization/distributor-offers": accessTokenSessionRule,
+	"GET /api/reseller/children":                accessTokenSessionRule,
+	"POST /api/reseller/children":               accessTokenSessionRule,
+	"POST /api/reseller/children/cancel":        accessTokenSessionRule,
+	"POST /api/reseller/children/grant":         accessTokenSessionRule,
 }
 
 var (
