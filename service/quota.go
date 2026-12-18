@@ -249,8 +249,8 @@ func PostWssConsumeQuota(ctx *gin.Context, relayInfo *relaycommon.RelayInfo, mod
 	if tieredResult != nil {
 		InjectTieredBillingInfo(other, relayInfo, tieredResult)
 	}
-	attachQuotaSaturation(ctx, relayInfo, other)
 	attachOrgRetailDiscount(relayInfo, other, quota)
+	attachQuotaSaturation(ctx, relayInfo, other)
 	recordOrgUsageDaily(relayInfo, quota, usage.InputTokens, usage.OutputTokens)
 	model.RecordConsumeLog(ctx, relayInfo.UserId, model.RecordConsumeLogParams{
 		ChannelId:        relayInfo.ChannelId,
@@ -391,8 +391,8 @@ func PostAudioConsumeQuota(ctx *gin.Context, relayInfo *relaycommon.RelayInfo, u
 	if tieredResult != nil {
 		InjectTieredBillingInfo(other, relayInfo, tieredResult)
 	}
-	attachQuotaSaturation(ctx, relayInfo, other)
 	attachOrgRetailDiscount(relayInfo, other, quota)
+	attachQuotaSaturation(ctx, relayInfo, other)
 	recordOrgUsageDaily(relayInfo, quota, usage.PromptTokens, usage.CompletionTokens)
 	model.RecordConsumeLog(ctx, relayInfo.UserId, model.RecordConsumeLogParams{
 		ChannelId:        relayInfo.ChannelId,
@@ -484,7 +484,7 @@ func postConsumeQuotaWithResult(relayInfo *relaycommon.RelayInfo, quota int, pre
 
 	if sendEmail {
 		if (quota + preConsumedQuota) != 0 {
-			checkAndSendQuotaNotify(relayInfo, quota, preConsumedQuota)
+			checkAndSendQuotaNotify(relayInfo)
 		}
 	}
 
@@ -501,17 +501,8 @@ func recordOrgUsageDaily(relayInfo *relaycommon.RelayInfo, quota, promptTokens, 
 		return
 	}
 	std := int64(quota)
-	charged := std
-	if r := relayInfo.OrgDiscountRatio; r > 0 && r < 1 {
-		charged = int64(common.QuotaRound(float64(quota) * r))
-	}
-	var cost int64
-	if relayInfo.ResellerOrgId > 0 {
-		cost = std
-		if r := relayInfo.OrgWholesaleRatio; r > 0 && r < 1 {
-			cost = int64(common.QuotaRound(float64(quota) * r))
-		}
-	}
+	totals := priceOrgUsage(quota, relayInfo.OrgDiscountRatio, relayInfo.OrgWholesaleRatio, relayInfo.ResellerOrgId > 0)
+	charged, cost := int64(totals.retail), int64(totals.wholesale)
 	// A customer that pays the platform itself: the platform keeps the wholesale
 	// part of what it paid and owes the rest to the reseller.
 	var commission int64
@@ -528,29 +519,31 @@ func recordOrgUsageDaily(relayInfo *relaycommon.RelayInfo, quota, promptTokens, 
 	}
 }
 
-func checkAndSendQuotaNotify(relayInfo *relaycommon.RelayInfo, quota int, preConsumedQuota int) {
-	// Org-billed requests (reseller customers, org members) are paid from the
-	// organization wallet, not the caller's personal quota — which is typically 0
-	// and would otherwise trigger a bogus "your quota is almost used up ($0)"
-	// reminder with a self top-up link the user can't act on. The org wallet has
-	// its own insufficient-balance alert (notifyOrgOwnerBudget); skip the personal
-	// reminder here.
+func checkAndSendQuotaNotify(relayInfo *relaycommon.RelayInfo) {
+	// Fork: organization wallets have their own low-balance notifications.
 	if relayInfo == nil || relayInfo.BillingSource == BillingSourceOrgWallet {
 		return
 	}
+	userSetting := relayInfo.UserSetting
+	threshold, on := quotaReminderThreshold(userSetting)
+	if !on {
+		return
+	}
 	gopool.Go(func() {
-		userSetting := relayInfo.UserSetting
-		// UserQuota is the balance before this request; quota plus
-		// preConsumedQuota is what the request finally cost.
-		balanceAfter := relayInfo.UserQuota - (quota + preConsumedQuota)
-		if !quotaReminderDue(userSetting, int64(relayInfo.UserQuota), int64(balanceAfter)) {
+		balanceAfter, due := walletQuotaReminderDue(relayInfo.UserId, threshold)
+		if !due {
 			return
 		}
 		lang := userSetting.Language
 		prompt := i18n.Translate(lang, i18n.MsgNotifyQuotaLowTitle)
 		content, values := quotaNotifyContent(lang, userSetting.NotifyType, prompt, logger.FormatQuota(balanceAfter))
-		err := NotifyUser(relayInfo.UserId, relayInfo.UserEmail, relayInfo.UserSetting, dto.NewNotify(dto.NotifyTypeQuotaExceed, prompt, content, values))
+		err := NotifyUser(relayInfo.UserId, relayInfo.UserEmail, userSetting, dto.NewNotify(dto.NotifyTypeQuotaExceed, prompt, content, values))
 		if err != nil {
+			if !errors.Is(err, errNotificationLimitExceeded) {
+				if clearErr := model.ClearWalletQuotaReminder(relayInfo.UserId); clearErr != nil {
+					common.SysLog(common.LogText("failed to clear the quota reminder mark of user %d: %s", relayInfo.UserId, clearErr.Error()))
+				}
+			}
 			common.SysError(common.LogText("failed to send quota notify to user %d: %s", relayInfo.UserId, err.Error()))
 		}
 	})
@@ -582,24 +575,50 @@ func checkAndSendSubscriptionQuotaNotify(relayInfo *relaycommon.RelayInfo) {
 	})
 }
 
-// quotaReminderDue reports whether a charge that moved a balance (wallet or
-// subscription) from before to after earns a low-balance reminder. The site
-// and the user must both have reminders on, and the charge must cross the
-// user's threshold, or the site default when the user set none. A balance
-// already below the threshold earns nothing more until a top-up lifts it back
-// above, so a user gets one reminder per drop.
+// walletQuotaReminderDue checks the settled wallet balance against threshold
+// and claims the per-drop reminder latch on the first settlement below the
+// line. Checking the settled balance instead of subtracting one request's cost
+// from RelayInfo.UserQuota catches concurrent requests that cross the
+// threshold together while still reminding once per drop.
+func walletQuotaReminderDue(userId int, threshold float64) (int, bool) {
+	balance, err := model.GetSettledUserQuota(userId)
+	if err != nil {
+		common.SysError(common.LogText("failed to read the balance for the quota reminder of user %d: %s", userId, err.Error()))
+		return 0, false
+	}
+	due, err := model.ClaimWalletQuotaReminder(userId, float64(balance) < threshold)
+	if err != nil {
+		common.SysError(common.LogText("failed to record the quota reminder of user %d: %s", userId, err.Error()))
+		return balance, false
+	}
+	return balance, due
+}
+
+// quotaReminderDue reports whether a charge that moved a subscription balance
+// from before to after earns a low-balance reminder. The site and the user
+// must both have reminders on, and the charge must cross the user's threshold,
+// or the site default when the user set none. A balance already below the
+// threshold earns nothing more until a top-up lifts it back above, so a user
+// gets one reminder per drop.
 func quotaReminderDue(userSetting dto.UserSetting, before int64, after int64) bool {
+	threshold, on := quotaReminderThreshold(userSetting)
+	return on && float64(before) >= threshold && float64(after) < threshold
+}
+
+// quotaReminderThreshold returns the active reminder threshold for a user and
+// whether low-balance reminders are enabled by both the site and the user.
+func quotaReminderThreshold(userSetting dto.UserSetting) (float64, bool) {
 	if !common.QuotaRemindEnabled {
-		return false
+		return 0, false
 	}
 	if userSetting.QuotaWarningEnabled != nil && !*userSetting.QuotaWarningEnabled {
-		return false
+		return 0, false
 	}
 	threshold := float64(common.QuotaRemindThreshold)
 	if userSetting.QuotaWarningThreshold != 0 {
 		threshold = userSetting.QuotaWarningThreshold
 	}
-	return float64(before) >= threshold && float64(after) < threshold
+	return threshold, true
 }
 
 // quotaNotifyContent renders a low-quota notice in the user's saved language.

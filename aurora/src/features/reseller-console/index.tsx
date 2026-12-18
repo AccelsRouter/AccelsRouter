@@ -27,15 +27,14 @@ import { useQuery } from '@tanstack/react-query'
 import { Loader2, Search } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { formatQuotaWithCurrency } from '@/lib/currency'
-import { OrgLowBalanceSetting } from '@/components/org-low-balance-setting'
-import { Dialog } from '@/components/dialog'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import { Dialog } from '@/components/dialog'
 import { SectionPageLayout } from '@/components/layout'
+import { OrgLowBalanceSetting } from '@/components/org-low-balance-setting'
 import { OrgKeysPanel } from '@/features/org-keys'
-import { usePricingData } from '@/features/pricing/hooks'
 import {
   AllocationDialog,
   type AllocationMode,
@@ -51,6 +50,7 @@ import { AuditPanel } from '@/features/organization-console/audit-panel'
 import { CallableModelsTab } from '@/features/organization-console/callable-models-tab'
 import { CustomersTab } from '@/features/organization-console/customers-tab'
 import { LedgerTab } from '@/features/organization-console/ledger-tab'
+import { usePricingData } from '@/features/pricing/hooks'
 import { ResellerBindingsSection } from '@/features/reseller-binding/reseller-bindings-tab'
 import { CustomerPayments } from './customer-payments'
 import { EarningsTab } from './earnings-tab'
@@ -157,7 +157,7 @@ export function ResellerConsole({ initialTab }: { initialTab?: string }) {
                     <button
                       type='button'
                       onClick={() => setWholesaleOpen(true)}
-                      className='hover:bg-amber-500/20 inline-flex flex-wrap items-center gap-1.5 rounded-md bg-amber-500/15 px-2.5 py-1 text-left text-xs font-medium text-amber-700 ring-1 ring-amber-500/30 transition-colors dark:text-amber-300'
+                      className='inline-flex flex-wrap items-center gap-1.5 rounded-md bg-amber-500/15 px-2.5 py-1 text-left text-xs font-medium text-amber-700 ring-1 ring-amber-500/30 transition-colors hover:bg-amber-500/20 dark:text-amber-300'
                     >
                       <span className='font-semibold'>
                         {t('Per-model wholesale')} ({wholesaleItems.length})
@@ -265,7 +265,7 @@ export function ResellerConsole({ initialTab }: { initialTab?: string }) {
               </TabsContent>
               <TabsContent value='audit' className='pt-4'>
                 <AuditPanel
-                  queryKey={['reseller-audit', auditPage]}
+                  queryKey={['reseller-audit']}
                   queryFn={listResellerAudit}
                   page={auditPage}
                   onPageChange={setAuditPage}

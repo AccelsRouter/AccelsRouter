@@ -19,12 +19,13 @@ For commercial licensing, please contact support@quantumnous.com
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { getRouteApi } from '@tanstack/react-router'
+import i18next from 'i18next'
 import { Download } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
-import { Button } from '@/components/ui/button'
 import { createServerError } from '@/lib/server-error-message'
 import { useTableUrlState } from '@/hooks/use-table-url-state'
+import { Button } from '@/components/ui/button'
 import { DataTablePage, useDataTable } from '@/components/data-table'
 import { getSupplierModelsExport, getSuppliers } from '../api'
 import { SUPPLIER_STATUS_OPTIONS } from '../constants'
@@ -98,7 +99,7 @@ export function SuppliersTable() {
         pageSize: pagination.pageSize,
       })
       if (!result.success) {
-        throw createServerError(result, t('Failed to load suppliers'))
+        throw createServerError(result, i18next.t('Failed to load suppliers'))
       }
       return { items: result.data?.items ?? [], total: result.data?.total ?? 0 }
     },

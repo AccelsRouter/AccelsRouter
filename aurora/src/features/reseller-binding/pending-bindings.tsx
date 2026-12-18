@@ -8,8 +8,7 @@ import { useQuery } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 import { Handshake } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
-import { listMyBindings } from './api'
-import type { MyBinding } from './api'
+import { listMyBindings, type MyBinding } from './api'
 
 export function PendingBindings(props: {
   // Offer the way in for someone who holds a distributor's join code.

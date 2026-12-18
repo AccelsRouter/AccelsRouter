@@ -387,7 +387,7 @@ export const meta = {
     en: "Volcengine Doubao and BytePlus Seedance video generation and Seedream image generation",
     zh: "火山引擎豆包与 BytePlus 的 Seedance 视频生成与 Seedream 图片生成",
   },
-  version: "1.5.0",
+  version: "1.5.1",
   author: { name: "QuantumNous" },
   channelTypes: [54, 45], // VolcEngine-type channels serve Ark video models with the same wire format
   models: Object.keys(VIDEO_MODELS).concat(Object.keys(IMAGE_MODELS), SPEECH_MODELS), // Fork: SPEECH_MODELS
@@ -989,10 +989,16 @@ export function buildSubmitRequest(ctx) {
   }
   if (last) imageContent.push({ type: "image_url", image_url: { url: last }, role: "last_frame" });
   body.content = imageContent.concat(metadataContent).filter((item) => item && item.type !== "text");
+  // Explicit media and draft tasks take precedence over a single frame URL.
+  const reference = req.input_reference ?? req.image;
+  if (!body.content.length && reference != null) {
+    if (typeof reference !== "string" || !reference.trim()) throw new Error("input_reference or image must be a non-empty string");
+    body.content.push({ type: "image_url", image_url: { url: reference.trim() }, role: "first_frame" });
+  }
   const keyframes = body.content.filter((item) => item.type === "image_url" && (!item.role || item.role === "first_frame" || item.role === "last_frame"));
   const firstFrames = keyframes.filter((item) => item.role !== "last_frame").length;
   const lastFrames = keyframes.length - firstFrames;
-  if (firstFrames > 1 || lastFrames > 1 || (lastFrames && !firstFrames)) throw new Error("provide one first frame and at most one last frame");
+  if (firstFrames > 1 || lastFrames > 1 || (lastFrames && !firstFrames && (last || reference == null))) throw new Error("provide one first frame and at most one last frame");
   if (keyframes.length && body.content.some((item) => /^(reference_|video_url$|audio_url$)/.test(item.role || item.type))) {
     throw new Error("cannot mix first/last frames with reference media");
   }
@@ -1438,16 +1444,18 @@ protocols.openai_video = {
       requestBody.metadata = videoMetadata(req);
       // buildSubmitRequest reads seconds; duration is accepted as its alias.
       if (seconds !== undefined) requestBody.seconds = seconds;
-      // The OpenAI first-frame reference (input_reference, a URL or data URL)
-      // reaches Ark through requestBody.images, like the Responses surface.
       const images = videoReferenceImages([req.image, req.input_reference].concat(Array.isArray(req.images) ? req.images : []));
-      if (images.length) requestBody.images = images;
-      return {
+      // Fork: keep paired frames, but let the upstream single-frame path handle aliases.
+      if (images.length > 1 || requestBody.metadata.last_frame) requestBody.images = images;
+      const intent = {
         kind: "submit",
         model: ctx.model,
         action: images.length ? "image_to_video" : "text_to_video",
         requestBody: requestBody,
       };
+      const originTaskIds = draftTaskIds((req.metadata || {}).content);
+      if (originTaskIds.length) intent.originTaskIds = originTaskIds;
+      return intent;
     }
     const first = function (name) {
       const values = (ctx.body.fields || {})[name] || [];
@@ -1485,7 +1493,7 @@ protocols.openai_video = {
         maxBytes: MAX_INPUT_IMAGE_BYTES,
       });
     }
-    if (images.length) req.images = images;
+    if (images.length > 1 || (images.length && (typeof images[0] === "object" || req.last_frame || req.metadata?.last_frame))) req.images = images;
     if (req.seconds !== undefined) req.seconds = Number(req.seconds);
     else if (req.duration !== undefined) req.seconds = Number(req.duration);
     const seconds = req.seconds === undefined ? req.duration : req.seconds;
@@ -1494,12 +1502,15 @@ protocols.openai_video = {
     // vendorBody carries a native request's own body; clients of this protocol cannot set it.
     delete req.vendorBody;
     req.metadata = videoMetadata(req);
-    return {
+    const intent = {
       kind: "submit",
       model: ctx.model,
       action: images.length ? "image_to_video" : "text_to_video",
       requestBody: Object.assign({}, req, { model: ctx.model }),
     };
+    const originTaskIds = draftTaskIds((req.metadata || {}).content);
+    if (originTaskIds.length) intent.originTaskIds = originTaskIds;
+    return intent;
   },
   render: function (ctx, task) {
     return legacyRenderers.openai_video(task);

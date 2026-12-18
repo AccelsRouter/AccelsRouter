@@ -16,20 +16,23 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { AlertCircle, Braces, CheckCircle2, Code2, Copy } from 'lucide-react'
 import {
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
   type ComponentProps,
 } from 'react'
+import { AlertCircle, Braces, CheckCircle2, Code2, Copy } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import { Yace, type Plugin } from 'yace'
 import { code } from 'yace/highlighters/code'
 import { autoClose, history, tab } from 'yace/plugins'
-
+import { copyToClipboard } from '@/lib/copy-to-clipboard'
+import { cn } from '@/lib/utils'
+import { Button } from '@/components/ui/button'
 import {
   createScrollLayerSynchronizer,
   formatJsonDraft,
@@ -38,9 +41,6 @@ import {
   jsonSmartEnter,
   type CursorLocation,
 } from '@/components/json-code-editor/json-code-editor-utils'
-import { Button } from '@/components/ui/button'
-import { copyToClipboard } from '@/lib/copy-to-clipboard'
-import { cn } from '@/lib/utils'
 
 export type JsonCodeEditorProps = Omit<
   ComponentProps<'div'>,
@@ -96,9 +96,11 @@ export function JsonCodeEditor({
     []
   )
 
-  latestValueRef.current = value
-  latestOnChangeRef.current = onChange
-  latestOnBlurRef.current = onBlur
+  useLayoutEffect(() => {
+    latestValueRef.current = value
+    latestOnChangeRef.current = onChange
+    latestOnBlurRef.current = onBlur
+  }, [value, onChange, onBlur])
 
   useEffect(() => {
     const mountNode = mountRef.current

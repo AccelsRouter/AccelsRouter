@@ -102,9 +102,14 @@ func LogTaskConsumption(c *gin.Context, info *relaycommon.RelayInfo, task *model
 		setTaskImageCount(other, info.PriceData.OtherRatios()["image_count"])
 	}
 	appendTaskLogInfo(task, other)
-	attachQuotaSaturation(c, info, other)
 	// Fork: the ratios the org wallets were charged at, for the call records.
-	attachOrgCharge(other, info.PriceData.Quota, info.OrgDiscountRatio, orgCustomerWholesaleRatio(info), true)
+	if info.OrgId > 0 {
+		clamp := attachOrgCharge(other, info.PriceData.Quota, info.OrgDiscountRatio, orgCustomerWholesaleRatio(info), true, nil)
+		if info.QuotaClamp == nil {
+			info.QuotaClamp = clamp
+		}
+	}
+	attachQuotaSaturation(c, info, other)
 	// Fork: a dev-only mock task consumed nothing upstream. It is still billed
 	// and logged (flagged), but stays out of channel usage, the quota_data
 	// rollup and the org usage rollup so reconciliation only sees real calls.
@@ -174,6 +179,21 @@ func taskIsSubscription(task *model.Task) bool {
 	return task.PrivateData.BillingSource == BillingSourceSubscription && task.PrivateData.SubscriptionId > 0
 }
 
+// The task is saved before submission settles. Its quota may be lower than
+// the original reserve, or already reflect a previous adjustment.
+func taskOrgFundingAt(snapshot *model.TaskOrgFunding, quota int) *OrgWalletFunding {
+	funding := OrgWalletFundingFromSnapshot(snapshot)
+	if funding.stdConsumed != quota {
+		funding.stdConsumed = quota
+		totals := funding.amountsAt(quota)
+		funding.consumed = totals.retail
+		if funding.debitsReseller() {
+			funding.resellerConsumed = totals.wholesale
+		}
+	}
+	return funding
+}
+
 // taskAdjustFunding 调整任务的资金来源（钱包或订阅），delta > 0 表示扣费，delta < 0 表示退还。
 func taskAdjustFunding(task *model.Task, delta int) error {
 	if task.PrivateData.OrgFunding != nil {
@@ -182,7 +202,7 @@ func taskAdjustFunding(task *model.Task, delta int) error {
 		// full refund (-quota) and an overshoot (+delta) both land where the
 		// submission reserved.
 		snapshot := task.PrivateData.OrgFunding
-		funding := OrgWalletFundingFromSnapshot(snapshot)
+		funding := taskOrgFundingAt(snapshot, task.Quota)
 		stdBefore, chargedBefore, resellerBefore := funding.stdConsumed, funding.consumed, funding.resellerConsumed
 		if err := funding.Settle(delta); err != nil {
 			return err
@@ -251,23 +271,18 @@ func taskAdjustTokenQuota(ctx context.Context, task *model.Task, delta int) {
 // attachTaskOrgCharge records, on a settlement or refund row of an org-wallet
 // funded task, the ratios its submission was charged at (the funding
 // snapshot's), which are the ones the difference is settled with.
-func attachTaskOrgCharge(task *model.Task, other *model.LogOther, quota int) {
-	funding := task.PrivateData.OrgFunding
-	if funding == nil {
+func attachTaskOrgCharge(task *model.Task, other *model.LogOther, before, delta int) {
+	snapshot := task.PrivateData.OrgFunding
+	if snapshot == nil {
 		return
 	}
-	discount := funding.DiscountRatio
-	if discount <= 0 || discount > 1 {
-		discount = 1
-	}
+	funding := taskOrgFundingAt(snapshot, before)
 	wholesale := 0.0
-	if funding.ResellerOrgId > 0 {
-		wholesale = funding.WholesaleRatio
-		if wholesale <= 0 || wholesale > 1 {
-			wholesale = 1
-		}
+	if funding.resellerOrgId > 0 {
+		wholesale = funding.wholesaleRatio
 	}
-	attachOrgCharge(other, quota, discount, wholesale, true)
+	clamp := attachOrgCharge(other, before+delta, funding.discountRatio, wholesale, true, funding)
+	attachQuotaSaturationToOther(other, clamp)
 }
 
 // taskBillingOther 从 task 的 BillingContext 构建日志 Other 字段。
@@ -411,7 +426,7 @@ func RefundTaskQuota(ctx context.Context, task *model.Task, reason string) bool 
 	other := taskBillingOther(task)
 	other.SetPublic("task_id", task.TaskID)
 	other.SetPublic("reason", reason)
-	attachTaskOrgCharge(task, other, quota)
+	attachTaskOrgCharge(task, other, quota, -quota)
 	model.RecordTaskBillingLog(model.RecordTaskBillingLogParams{
 		UserId:    task.UserId,
 		LogType:   model.LogTypeRefund,
@@ -503,7 +518,7 @@ func RecalculateTaskQuota(ctx context.Context, task *model.Task, actualQuota int
 	other.SetPublic("task_id", task.TaskID)
 	other.SetPublic("pre_consumed_quota", preConsumedQuota)
 	other.SetPublic("actual_quota", actualQuota)
-	attachTaskOrgCharge(task, other, logQuota)
+	attachTaskOrgCharge(task, other, preConsumedQuota, quotaDelta)
 	for _, clamp := range clamps {
 		attachQuotaSaturationToOther(other, clamp)
 	}

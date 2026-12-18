@@ -622,3 +622,12 @@ func TestSharedEndpointRebindsToBoundNewAPIExtension(t *testing.T) {
 	assert.Equal(t, "alpha", c.GetString("task_plugin_key"), "the first bound candidate executes regardless of the earlier pin")
 	assert.Equal(t, "alpha", c.MustGet(jsplugin.ContextKeyPinnedEndpoint).(jsplugin.PinnedEndpoint).Plugin.Meta.Key)
 }
+
+// Fork: routing and pricing must stay private unless platform fallback was authorized.
+func TestByokPlatformFallback(t *testing.T) {
+	assert.False(t, allowPlatformFallback(false, "default"))
+	assert.True(t, allowPlatformFallback(true, "default"))
+	for _, group := range []string{"", model.UserPrivateGroup(7), model.UserPrivateGroup(8), "org-9", model.ResellerRoutingGroup(3)} {
+		assert.False(t, allowPlatformFallback(true, group), group)
+	}
+}

@@ -12,10 +12,8 @@ import (
 	"gorm.io/gorm"
 )
 
-// An org-funded async task must settle against the wallets the submission
-// reserved from: the customer's org wallet at the retail discount and the
-// reseller's wallet at the wholesale ratio — never the member's own balance.
-func TestTaskAdjustFundingSettlesOrgWallets(t *testing.T) {
+func orgFundingTestDB(t *testing.T) *gorm.DB {
+	t.Helper()
 	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
 	require.NoError(t, err)
 	sqlDB, err := db.DB()
@@ -31,6 +29,92 @@ func TestTaskAdjustFundingSettlesOrgWallets(t *testing.T) {
 		common.SetDatabaseTypes(previousMain, previousLog)
 		require.NoError(t, sqlDB.Close())
 	})
+	return db
+}
+
+func TestOrgMarkupSettlement(t *testing.T) {
+	db := orgFundingTestDB(t)
+	require.NoError(t, db.Create(&[]model.Organization{
+		{Id: 1, Name: "customer", Type: model.OrgTypeEnterprise, Status: model.OrgStatusActive, WalletQuota: 10000},
+		{Id: 2, Name: "reseller", Type: model.OrgTypeReseller, Status: model.OrgStatusActive, WalletQuota: 10000},
+	}).Error)
+	walletOf := func(id int) int {
+		var org model.Organization
+		require.NoError(t, db.First(&org, id).Error)
+		return org.WalletQuota
+	}
+
+	f := &OrgWalletFunding{orgId: 1, userId: 7, resellerOrgId: 2, discountRatio: 1.5, wholesaleRatio: 1.2}
+	require.ErrorIs(t, f.PreConsume(7000), errOrgWalletInsufficient)
+	assert.Equal(t, 10000, walletOf(1))
+	assert.Equal(t, 10000, walletOf(2))
+	require.NoError(t, f.PreConsume(1))
+	require.NoError(t, f.PreConsume(2))
+	assert.Equal(t, 9995, walletOf(1))
+	assert.Equal(t, 9996, walletOf(2))
+	adjusted := &model.Task{UserId: 7, Quota: 3, SubmitTime: 1_700_000_000}
+	adjusted.Properties.OriginModelName = "markup"
+	adjusted.PrivateData.OrgFunding = f.Snapshot()
+	require.NoError(t, taskAdjustFunding(adjusted, 1))
+	assert.Equal(t, 9994, walletOf(1))
+	assert.Equal(t, 9995, walletOf(2))
+	var row model.OrgUsageDaily
+	require.NoError(t, db.First(&row).Error)
+	assert.Equal(t, int64(1), row.ChargedQuota)
+	assert.Equal(t, int64(1), row.CostQuota)
+	other := model.NewLogOther()
+	attachTaskOrgCharge(adjusted, other, 3, 1)
+	assert.Equal(t, map[string]any{
+		"org_discount_ratio": 1.5, "org_charged_quota": 1,
+		"admin_info": map[string]any{"org_wholesale_ratio": 1.2, "org_cost_quota": 1},
+	}, other.Snapshot())
+
+	// A later cancellation must unwind the settled total, including rounding.
+	adjusted.Quota = 4
+	require.NoError(t, taskAdjustFunding(adjusted, -4))
+	assert.Equal(t, 10000, walletOf(1))
+	assert.Equal(t, 10000, walletOf(2))
+	refund := model.NewLogOther()
+	attachTaskOrgCharge(adjusted, refund, 4, -4)
+	assert.Equal(t, 6, refund.Snapshot()["org_charged_quota"])
+
+	// Refund a request before output, including both budget counters.
+	member := model.OrgAccount{OrgId: 1, UserId: 7, MonthlyBudget: 250}
+	workspace := model.Workspace{OrgId: 1, Name: "markup", Status: model.OrgStatusActive, MonthlyBudget: 200}
+	require.NoError(t, db.Create(&member).Error)
+	require.NoError(t, db.Create(&workspace).Error)
+	failed := &OrgWalletFunding{orgId: 1, userId: 7, workspaceId: workspace.Id, resellerOrgId: 2, discountRatio: 2, wholesaleRatio: 1.25}
+	require.ErrorIs(t, failed.PreConsume(126), errOrgBudgetExceeded)
+	require.ErrorIs(t, failed.PreConsume(101), errWorkspaceBudgetExceeded)
+	require.NoError(t, failed.PreConsume(100))
+	assert.Equal(t, 9800, walletOf(1))
+	assert.Equal(t, 9875, walletOf(2))
+	require.NoError(t, db.First(&member, member.Id).Error)
+	require.NoError(t, db.First(&workspace, workspace.Id).Error)
+	assert.Equal(t, 200, member.PeriodSpend)
+	assert.Equal(t, 200, workspace.PeriodSpend)
+	require.NoError(t, failed.Refund())
+	require.NoError(t, db.First(&member, member.Id).Error)
+	require.NoError(t, db.First(&workspace, workspace.Id).Error)
+	assert.Zero(t, member.PeriodSpend)
+	assert.Zero(t, workspace.PeriodSpend)
+	assert.Equal(t, 10000, walletOf(1))
+	assert.Equal(t, 10000, walletOf(2))
+
+	// Old submissions saved the configured markup but reserved at face value.
+	legacy := &model.Task{UserId: 7, Quota: 100, SubmitTime: adjusted.SubmitTime}
+	legacy.Properties.OriginModelName = "legacy"
+	legacy.PrivateData.OrgFunding = &model.TaskOrgFunding{OrgId: 1, UserId: 7, ResellerOrgId: 2, DiscountRatio: 1.5, WholesaleRatio: 1.2, StdConsumed: 100, Consumed: 100, ResellerConsumed: 100}
+	require.NoError(t, taskAdjustFunding(legacy, 10))
+	assert.Equal(t, 9990, walletOf(1))
+	assert.Equal(t, 9990, walletOf(2))
+}
+
+// An org-funded async task must settle against the wallets the submission
+// reserved from: the customer's org wallet at the retail discount and the
+// reseller's wallet at the wholesale ratio — never the member's own balance.
+func TestTaskAdjustFundingSettlesOrgWallets(t *testing.T) {
+	db := orgFundingTestDB(t)
 	require.NoError(t, db.Create(&model.User{Id: 7, Username: "member", Quota: 500}).Error)
 	require.NoError(t, db.Create(&model.Organization{Id: 1, Name: "customer", Type: model.OrgTypeEnterprise, Status: model.OrgStatusActive, WalletQuota: 10000}).Error)
 	require.NoError(t, db.Create(&model.Organization{Id: 2, Name: "reseller", Type: model.OrgTypeReseller, Status: model.OrgStatusActive, WalletQuota: 10000}).Error)
@@ -184,21 +268,7 @@ func TestOrgWalletFundingPreConsumeGatesBalance(t *testing.T) {
 // price lands in the usage rollup as the reseller's commission (negative when
 // the customer's discount sits below the wholesale ratio).
 func TestDirectPayCustomerLeavesResellerWalletAlone(t *testing.T) {
-	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
-	require.NoError(t, err)
-	sqlDB, err := db.DB()
-	require.NoError(t, err)
-	sqlDB.SetMaxOpenConns(1)
-	require.NoError(t, db.AutoMigrate(&model.User{}, &model.Organization{}, &model.OrgAccount{}, &model.Workspace{}, &model.OrgUsageDaily{}))
-	previousDB, previousRedis := model.DB, common.RedisEnabled
-	previousMain, previousLog := common.MainDatabaseType(), common.LogDatabaseType()
-	model.DB, common.RedisEnabled = db, false
-	common.SetDatabaseTypes(common.DatabaseTypeSQLite, common.DatabaseTypeSQLite)
-	t.Cleanup(func() {
-		model.DB, common.RedisEnabled = previousDB, previousRedis
-		common.SetDatabaseTypes(previousMain, previousLog)
-		require.NoError(t, sqlDB.Close())
-	})
+	db := orgFundingTestDB(t)
 	require.NoError(t, db.Create(&model.Organization{Id: 1, Name: "customer", Type: model.OrgTypeEnterprise, Status: model.OrgStatusActive, WalletQuota: 1000, FundingMode: model.OrgFundingDirect}).Error)
 	require.NoError(t, db.Create(&model.Organization{Id: 2, Name: "reseller", Type: model.OrgTypeReseller, Status: model.OrgStatusActive}).Error)
 
@@ -225,6 +295,18 @@ func TestDirectPayCustomerLeavesResellerWalletAlone(t *testing.T) {
 	assert.Equal(t, 1000, walletOf(1))
 	assert.Equal(t, 0, walletOf(2))
 	assert.True(t, funding.Snapshot().DirectPay, "a task settles the way its submission was funded")
+
+	marked := &OrgWalletFunding{orgId: 1, userId: 7, resellerOrgId: 2, discountRatio: 1.5, wholesaleRatio: 1.2, directPay: true}
+	require.NoError(t, marked.PreConsume(100))
+	assert.Equal(t, 850, walletOf(1))
+	assert.Equal(t, 0, walletOf(2))
+	recordOrgUsageDaily(&relaycommon.RelayInfo{UserId: 7, OriginModelName: "markup", OrgId: 1, ResellerOrgId: 2, OrgDiscountRatio: 1.5, OrgWholesaleRatio: 1.2, OrgDirectPay: true}, 100, 0, 0)
+	markup := rollup()
+	assert.Equal(t, int64(150), markup.ChargedQuota)
+	assert.Equal(t, int64(120), markup.CostQuota)
+	assert.Equal(t, int64(30), markup.CommissionQuota)
+	require.NoError(t, marked.Refund())
+	require.NoError(t, db.Where("model_name = ?", "markup").Delete(&model.OrgUsageDaily{}).Error)
 
 	// The settled request: customer price 900, wholesale 800, commission 100.
 	recordOrgUsageDaily(&relaycommon.RelayInfo{

@@ -20,15 +20,13 @@ For commercial licensing, please contact support@quantumnous.com
 Shared, paginated audit-log table. Reused by the org console "Audit" tab and
 the admin per-org audit dialog; each supplies its own paged fetch function.
 */
-import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { Loader2 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
-
 import { Button } from '@/components/ui/button'
-
 import { auditDetailText } from './audit-detail'
 import { Td, Th, fmtTime } from './shared'
 import type { OrgAuditLog, PagedResponse } from './types'
+import { useOrgPage } from './use-org-page'
 
 export const AUDIT_PAGE_SIZE = 20
 
@@ -45,12 +43,13 @@ export function AuditPanel(props: {
   const { t } = useTranslation()
   const { page, onPageChange } = props
 
-  const { data, isLoading, isFetching } = useQuery({
-    queryKey: props.queryKey,
-    queryFn: () => props.queryFn({ page, pageSize: AUDIT_PAGE_SIZE }),
-    placeholderData: keepPreviousData,
-    enabled: props.enabled ?? true,
-  })
+  const { data, isLoading, isFetching } = useOrgPage(
+    props.queryKey,
+    props.queryFn,
+    page,
+    AUDIT_PAGE_SIZE,
+    props.enabled
+  )
 
   const items = data?.items ?? []
   const total = data?.total ?? 0
@@ -88,7 +87,7 @@ export function AuditPanel(props: {
           <tbody className='divide-border/60 divide-y'>
             {items.map((e) => (
               <tr key={e.id} className='hover:bg-muted/30'>
-                <Td className='text-muted-foreground whitespace-nowrap text-xs'>
+                <Td className='text-muted-foreground text-xs whitespace-nowrap'>
                   {fmtTime(e.created_time)}
                 </Td>
                 <Td className='whitespace-nowrap'>

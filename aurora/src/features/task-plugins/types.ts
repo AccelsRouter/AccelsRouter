@@ -16,13 +16,13 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
+import type { LocalizedTextValue } from '@/lib/localized-text'
 import type {
   BillingUsageSchema,
   BillingUsageExample,
 } from '@/features/pricing/types'
 import type { ModelPricingIssue } from '@/features/system-settings/models/pricing-issues'
 import type { RequestPluginRecordItem } from '@/features/usage-logs/types'
-import type { LocalizedTextValue } from '@/lib/localized-text'
 
 export type TaskPluginProtocolClaim =
   | string
@@ -40,7 +40,8 @@ export type TaskPluginProtocolClaim =
 export type TaskPluginRoute = {
   method: string
   path: string
-  type: 'submit' | 'query' | 'dynamic'
+  type: 'submit' | 'query' | 'dynamic' | 'read'
+  source?: 'models' | 'upstream'
   models?: string[]
 }
 
@@ -85,6 +86,8 @@ export type TaskPluginMeta = {
   }[]
   /** The schema of a request processing instance's config. */
   configSchema?: RequestPluginConfigSchema
+  /** The models and channel types a request processing plugin is made for. */
+  scope?: { models?: string[] | null; channelTypes?: number[] | null } | null
 }
 
 /** One field of `meta.configSchema`, the subset the gateway validates. */
@@ -134,6 +137,12 @@ export type RequestPluginConfigSchema = {
  * are its own scope; channels bind instances by id. `models` limits it to the
  * models clients ask for; empty means every model.
  */
+/** A plugin's scope as an administrator confirmed it. */
+export type RequestPluginScope = {
+  models: string[]
+  channel_types: number[]
+}
+
 export type RequestPluginInstance = {
   id: string
   name: string
@@ -143,6 +152,8 @@ export type RequestPluginInstance = {
   groups: string[]
   models: string[]
   config: Record<string, unknown>
+  /** Set when the instance runs where its plugin's scope says. */
+  plugin_scope?: RequestPluginScope | null
 }
 
 /**

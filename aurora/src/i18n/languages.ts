@@ -51,6 +51,7 @@ export function normalizeInterfaceLanguage(value?: string | null): string {
  */
 export function toIntlLocale(value?: string | null): string | undefined {
   if (!value) return undefined
+  if (value === 'zhCN') return 'zh-CN'
   if (value === 'zhTW') return 'zh-TW'
   try {
     return Intl.getCanonicalLocales(value)[0]

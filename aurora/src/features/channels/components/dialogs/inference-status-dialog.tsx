@@ -16,26 +16,24 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
+import { useId, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { useId, useRef, useState } from 'react'
-import { useTranslation } from 'react-i18next'
-
-import { Dialog } from '@/components/dialog'
-import { ErrorState } from '@/components/error-state'
-import { LoadingState } from '@/components/loading-state'
-import { Alert, AlertDescription } from '@/components/ui/alert'
-import { Button } from '@/components/ui/button'
-import { Label } from '@/components/ui/label'
-import { Switch } from '@/components/ui/switch'
 import { toIntlLocale } from '@/i18n/languages'
+import { useTranslation } from 'react-i18next'
+import { useAuthStore } from '@/stores/auth-store'
 import {
   ADMIN_PERMISSION_ACTIONS,
   ADMIN_PERMISSION_RESOURCES,
   hasPermission,
 } from '@/lib/admin-permissions'
 import { getServerErrorMessage } from '@/lib/server-error-message'
-import { useAuthStore } from '@/stores/auth-store'
-
+import { Alert, AlertDescription } from '@/components/ui/alert'
+import { Button } from '@/components/ui/button'
+import { Label } from '@/components/ui/label'
+import { Switch } from '@/components/ui/switch'
+import { Dialog } from '@/components/dialog'
+import { ErrorState } from '@/components/error-state'
+import { LoadingState } from '@/components/loading-state'
 import { getInferenceStatus } from '../../api'
 import {
   metricMean,
@@ -67,10 +65,6 @@ export function InferenceStatusDialog(props: InferenceStatusDialogProps) {
   const isSGLang = props.provider === 'sglang'
   const [autoRefresh, setAutoRefresh] = useState(true)
   const autoRefreshId = useId()
-  const previous = useRef<
-    | { channelId: number; provider: string; snapshot: InferenceStatus }
-    | undefined
-  >(undefined)
   const user = useAuthStore((state) => state.auth.user)
   const canOperate = hasPermission(
     user,
@@ -86,24 +80,15 @@ export function InferenceStatusDialog(props: InferenceStatusDialogProps) {
     )
   const query = useQuery({
     queryKey: ['channels', props.channelId, props.provider, 'inference-status'],
-    queryFn: async ({ signal }) => {
+    queryFn: async ({ signal, client, queryKey }) => {
       const snapshot = await getInferenceStatus(
         props.channelId,
         props.provider,
         signal
       )
       signal.throwIfAborted()
-      const last =
-        previous.current?.channelId === props.channelId &&
-        previous.current.provider === props.provider
-          ? previous.current.snapshot
-          : undefined
-      const recent = recentMetrics(snapshot, last)
-      previous.current = {
-        channelId: props.channelId,
-        provider: props.provider,
-        snapshot,
-      }
+      const last = client.getQueryData<{ snapshot: InferenceStatus }>(queryKey)
+      const recent = recentMetrics(snapshot, last?.snapshot)
       return { snapshot, recent }
     },
     refetchInterval: autoRefresh ? 5000 : false,
@@ -532,7 +517,7 @@ export function InferenceStatusDialog(props: InferenceStatusDialogProps) {
                         {value}
                       </dd>
                       {row.details && (
-                        <dd className='text-muted-foreground col-span-2 break-all text-xs'>
+                        <dd className='text-muted-foreground col-span-2 text-xs break-all'>
                           {row.details}
                         </dd>
                       )}

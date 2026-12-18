@@ -16,21 +16,20 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import i18next from 'i18next'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
-
+import { getLobeIcon } from '@/lib/lobe-icon'
+import { createServerError } from '@/lib/server-error-message'
+import { Button } from '@/components/ui/button'
+import { Combobox } from '@/components/ui/combobox'
+import { Label } from '@/components/ui/label'
 import { StaticDataTable } from '@/components/data-table'
 import { Dialog } from '@/components/dialog'
 import { ErrorState } from '@/components/error-state'
 import { LoadingState } from '@/components/loading-state'
-import { Button } from '@/components/ui/button'
-import { Combobox } from '@/components/ui/combobox'
-import { Label } from '@/components/ui/label'
-import { getLobeIcon } from '@/lib/lobe-icon'
-import { createServerError } from '@/lib/server-error-message'
-
 import { getVendors } from '../../api'
 import { vendorsQueryKeys } from '../../lib'
 import {
@@ -58,7 +57,7 @@ export function VendorOperationDialog(props: {
     queryFn: async () => {
       const response = await getVendors({ page_size: 1000 })
       if (!response.success) {
-        throw createServerError(response, t('Failed to load vendors'))
+        throw createServerError(response, i18next.t('Failed to load vendors'))
       }
       return response
     },

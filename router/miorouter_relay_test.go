@@ -36,15 +36,13 @@ func TestMioRouterPluginContractsAndPricingSchemas(t *testing.T) {
 	assert.True(t, plugin.Meta.HasTaskPart())
 	assert.True(t, plugin.Meta.HasProviderPart())
 
-	mule, foundMule := jsplugin.DefaultRegistry.Get("mulerouter")
-	require.True(t, foundMule, "mulerouter built-in plugin must remain registered")
-
 	taskModels := []string{
 		"Berry1.0", "Berry1.0_SD", "Berry1.0_HD", "Berry1.0_FHD",
 		"Berry1.0_Turbo", "Berry1.0_SD_Turbo", "Berry1.0_HD_Turbo", "Berry1.0_FHD_Turbo",
 		"Strawberry1.0", "Strawberry1.0_SD", "Strawberry1.0_HD", "Strawberry1.0_FHD",
 		"Strawberry1.0_Turbo", "Strawberry1.0_SD_Turbo", "Strawberry1.0_HD_Turbo", "Strawberry1.0_FHD_Turbo",
 		"Berry0.2_i2v_pro", "Berry0.2_i2v_lora", "Berry0.7_i2v_pro",
+		"Berry0.7_i2v", "Berry0.7", "Berry0.6_i2v_flash", "Berry0.7_videoedit", "Berry0.5_i2v_preview",
 		"Blueberry1.1", "W_animate", "flashvsr",
 		"Zimage2.0_pro", "Zimage1.0_pro", "Quenepa_image_edit_pro", "Quenepa_image_edit2.1_pro",
 		"Faces_swap", "Head_swap",
@@ -63,7 +61,13 @@ func TestMioRouterPluginContractsAndPricingSchemas(t *testing.T) {
 		assert.False(t, plugin.Meta.RelaysModel(m), "task model %s must not be marked as relayed", m)
 	}
 
+	const berry07 = `u("resolution") == "720p" ? tier("720p", u("seconds") * 0.1) : tier("1080p", u("seconds") * 0.15)`
 	taskExpressions := map[string]string{
+		"Berry0.7_i2v":              berry07,
+		"Berry0.7":                  berry07,
+		"Berry0.7_videoedit":        berry07,
+		"Berry0.5_i2v_preview":      `u("resolution") == "480p" ? tier("480p", u("seconds") * 0.05) : ` + berry07,
+		"Berry0.6_i2v_flash":        `u("resolution") == "720p" ? (u("audio") == true ? tier("720p-audio", u("seconds") * 0.05) : tier("720p", u("seconds") * 0.025)) : (u("audio") == true ? tier("1080p-audio", u("seconds") * 0.075) : tier("1080p", u("seconds") * 0.0375))`,
 		"Berry1.0":                  `u("resolution") == "480p" ? tier("480p", u("seconds") * 0.05) : u("resolution") == "720p" ? tier("720p", u("seconds") * 0.1) : tier("1080p", u("seconds") * 0.2)`,
 		"Berry1.0_SD":               `u("resolution") == "720p" ? tier("720p", u("seconds") * 0.06) : u("resolution") == "1080p" ? tier("1080p", u("seconds") * 0.07) : u("resolution") == "2k" ? tier("2k", u("seconds") * 0.075) : tier("4k", u("seconds") * 0.1)`,
 		"Berry1.0_HD":               `u("resolution") == "1080p" ? tier("1080p", u("seconds") * 0.12) : u("resolution") == "2k" ? tier("2k", u("seconds") * 0.13) : tier("4k", u("seconds") * 0.15)`,
@@ -107,11 +111,8 @@ func TestMioRouterPluginContractsAndPricingSchemas(t *testing.T) {
 	}
 
 	generation := jsplugin.DefaultRegistry.Generation()
-	assert.Equal(t, []*jsplugin.LoadedPlugin{plugin, mule}, generation.PluginsByModel("flashvsr"))
 	for _, m := range taskModels {
-		if m != "flashvsr" {
-			assert.Equal(t, []*jsplugin.LoadedPlugin{plugin}, generation.PluginsByModel(m), m)
-		}
+		assert.Equal(t, []*jsplugin.LoadedPlugin{plugin}, generation.PluginsByModel(m), m)
 		schema, _ := plugin.Meta.UsageForModel(m)
 		assert.NotEmpty(t, slices.Collect(maps.Keys(schema)), m)
 		assert.NoError(t, billing_setting.SmokeTestTaskExpr(taskExpressions[m], schema), m)

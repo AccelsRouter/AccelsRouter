@@ -16,21 +16,20 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
+import { useMemo } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { getRouteApi } from '@tanstack/react-router'
-import { useMemo } from 'react'
+import { useMediaQuery } from '@/hooks'
+import i18next from 'i18next'
 import { useTranslation } from 'react-i18next'
-
+import { createServerError } from '@/lib/server-error-message'
+import { useTableUrlState } from '@/hooks/use-table-url-state'
 import {
   DISABLED_ROW_DESKTOP,
   DISABLED_ROW_MOBILE,
   DataTablePage,
   useDataTable,
 } from '@/components/data-table'
-import { useMediaQuery } from '@/hooks'
-import { useTableUrlState } from '@/hooks/use-table-url-state'
-import { createServerError } from '@/lib/server-error-message'
-
 import { getRedemptions, searchRedemptions } from '../api'
 import {
   ERROR_MESSAGES,
@@ -110,7 +109,7 @@ export function RedemptionsTable() {
       if (!result.success) {
         throw createServerError(
           result,
-          t(
+          i18next.t(
             hasFilter || hasStatusFilter
               ? ERROR_MESSAGES.SEARCH_FAILED
               : ERROR_MESSAGES.LOAD_FAILED

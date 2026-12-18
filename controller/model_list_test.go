@@ -612,6 +612,34 @@ func TestListModelsTokenLimitIncludesTieredBillingModel(t *testing.T) {
 	require.NotContains(t, ids, "zz-token-unpriced-model")
 }
 
+func TestListModelsAutoAliasRespectsTokenAndGroup(t *testing.T) {
+	withSelfUseModeDisabled(t)
+	db := setupModelListControllerTestDB(t)
+	previous := setting.AutoModelConfigsJSON()
+	t.Cleanup(func() { require.NoError(t, setting.UpdateAutoModelConfigs(previous)) })
+	require.NoError(t, setting.UpdateAutoModelConfigs(`[
+  {"name":"auto-allowed","models":["candidate"]},
+  {"name":"auto-denied","models":["candidate"]},
+  {"name":"auto-unavailable","models":["private-model"]}
+ ]`))
+	require.NoError(t, db.Create(&[]model.Ability{
+		{Group: "default", Model: "candidate", ChannelId: 1, Enabled: true},
+		{Group: "private", Model: "private-model", ChannelId: 2, Enabled: true},
+	}).Error)
+	recorder := httptest.NewRecorder()
+	ctx, _ := gin.CreateTestContext(recorder)
+	ctx.Request = httptest.NewRequest(http.MethodGet, "/v1/models", nil)
+	common.SetContextKey(ctx, constant.ContextKeyUserGroup, "default")
+	common.SetContextKey(ctx, constant.ContextKeyTokenModelLimitEnabled, true)
+	common.SetContextKey(ctx, constant.ContextKeyTokenModelLimit, map[string]bool{"auto-allowed": true, "auto-unavailable": true})
+	ListModels(ctx, constant.ChannelTypeOpenAI)
+	ids := decodeListModelsResponse(t, recorder)
+	assert.Contains(t, ids, "auto-allowed")
+	assert.NotContains(t, ids, "auto-denied")
+	assert.NotContains(t, ids, "auto-unavailable")
+	assert.NotContains(t, ids, "candidate")
+}
+
 func TestListModelsTokenLimitUsesResolvedCustomAutoGroups(t *testing.T) {
 	withSelfUseModeEnabled(t)
 	originalMax := setting.GetMaxTokenAutoGroups()

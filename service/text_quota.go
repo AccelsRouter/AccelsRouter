@@ -556,8 +556,8 @@ func PostTextConsumeQuota(ctx *gin.Context, relayInfo *relaycommon.RelayInfo, us
 
 	}
 
-	attachQuotaSaturation(ctx, relayInfo, other)
 	attachOrgRetailDiscount(relayInfo, other, summary.Quota)
+	attachQuotaSaturation(ctx, relayInfo, other)
 	recordOrgUsageDaily(relayInfo, summary.Quota, summary.PromptTokens, summary.CompletionTokens)
 
 	model.RecordConsumeLog(ctx, relayInfo.UserId, model.RecordConsumeLogParams{

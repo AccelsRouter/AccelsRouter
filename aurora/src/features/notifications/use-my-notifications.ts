@@ -1,7 +1,10 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useAuthStore } from '@/stores/auth-store'
-import { getMyNotifications, readMyNotifications } from './api'
-import type { MyNotifications } from './api'
+import {
+  getMyNotifications,
+  readMyNotifications,
+  type MyNotifications,
+} from './api'
 
 const queryKey = ['my-notifications']
 

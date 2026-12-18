@@ -41,7 +41,10 @@ func attachOrgRetailDiscount(relayInfo *relaycommon.RelayInfo, other *model.LogO
 	if relayInfo == nil {
 		return
 	}
-	attachOrgCharge(other, quota, relayInfo.OrgDiscountRatio, orgCustomerWholesaleRatio(relayInfo), false)
+	clamp := attachOrgCharge(other, quota, relayInfo.OrgDiscountRatio, orgCustomerWholesaleRatio(relayInfo), false, nil)
+	if relayInfo.QuotaClamp == nil {
+		relayInfo.QuotaClamp = clamp
+	}
 }
 
 // orgCustomerWholesaleRatio is the wholesale ratio the reseller's wallet pays
@@ -62,18 +65,40 @@ func orgCustomerWholesaleRatio(relayInfo *relaycommon.RelayInfo) float64 {
 // discount of exactly 1 is recorded only for a task row (always): rows from
 // before tasks recorded theirs carry none, and the call records fall back to
 // the current settings for those.
-func attachOrgCharge(other *model.LogOther, quota int, discountRatio, wholesaleRatio float64, always bool) {
-	if other == nil {
-		return
+// For task adjustments subtract the amounts already reserved, so rounding
+// a delta separately cannot move the log away from the wallet.
+func attachOrgCharge(other *model.LogOther, total int, discountRatio, wholesaleRatio float64, always bool, before *OrgWalletFunding) *common.QuotaClamp {
+	if other == nil || discountRatio == 0 && wholesaleRatio == 0 {
+		return nil
 	}
-	if discountRatio > 0 && (discountRatio < 1 || (always && discountRatio == 1)) {
+	var chargedBefore, costBefore int
+	if before != nil {
+		chargedBefore, costBefore = before.consumed, before.resellerConsumed
+		if before.directPay {
+			costBefore = before.wholesaleCharge(before.stdConsumed)
+		}
+	}
+	totals := priceOrgUsage(total, discountRatio, wholesaleRatio, wholesaleRatio > 0)
+	var saturation *common.QuotaClamp
+	discountRatio = orgBillingRatio(discountRatio)
+	if discountRatio != 1 || always {
+		charged, clamp := totals.retail, totals.retailClamp
 		other.SetPublic("org_discount_ratio", discountRatio)
-		other.SetPublic("org_charged_quota", common.QuotaRound(float64(quota)*discountRatio))
+		other.SetPublic("org_charged_quota", max(charged, chargedBefore)-min(charged, chargedBefore))
+		if clamp != nil {
+			saturation = clamp
+		}
 	}
-	if wholesaleRatio > 0 && wholesaleRatio <= 1 {
+	if wholesaleRatio > 0 {
+		wholesaleRatio = orgBillingRatio(wholesaleRatio)
+		cost, clamp := totals.wholesale, totals.wholesaleClamp
 		other.SetAdmin("org_wholesale_ratio", wholesaleRatio)
-		other.SetAdmin("org_cost_quota", common.QuotaRound(float64(quota)*wholesaleRatio))
+		other.SetAdmin("org_cost_quota", max(cost, costBefore)-min(cost, costBefore))
+		if clamp != nil {
+			saturation = clamp
+		}
 	}
+	return saturation
 }
 
 func attachQuotaSaturation(ctx *gin.Context, relayInfo *relaycommon.RelayInfo, other *model.LogOther) {
@@ -232,8 +257,13 @@ func appendStreamStatus(relayInfo *relaycommon.RelayInfo, other *model.LogOther)
 	}
 	ss := relayInfo.StreamStatus
 	status := "ok"
-	if !ss.IsNormalEnd() || ss.HasErrors() || ss.ResponseFailed() {
+	emptyFailure := ss.EndedWithoutEvent()
+	if !ss.IsNormalEnd() || ss.HasErrors() || ss.ResponseFailed() || emptyFailure {
 		status = "error"
+	}
+	if emptyFailure {
+		// Charged on a channel that bills streams without output.
+		other.SetPublic("empty_failure", true)
 	}
 	streamInfo := map[string]any{
 		"status":     status,
@@ -243,13 +273,13 @@ func appendStreamStatus(relayInfo *relaycommon.RelayInfo, other *model.LogOther)
 		streamInfo["response_status"] = outcome
 	}
 	if ss.EndError != nil {
-		streamInfo["end_error"] = ss.EndError.Error()
+		streamInfo["end_error"] = common.PublicError(ss.EndError).Error()
 	}
 	if ss.ErrorCount > 0 {
 		streamInfo["error_count"] = ss.ErrorCount
 		messages := make([]string, 0, len(ss.Errors))
 		for _, e := range ss.Errors {
-			messages = append(messages, e.Message)
+			messages = append(messages, common.PublicErrorText(e.Message))
 		}
 		streamInfo["errors"] = messages
 	}

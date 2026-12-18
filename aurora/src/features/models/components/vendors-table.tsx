@@ -16,19 +16,17 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
+import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { getRouteApi, useNavigate } from '@tanstack/react-router'
 import type { ColumnDef } from '@tanstack/react-table'
+import i18next from 'i18next'
 import { MoreHorizontal } from 'lucide-react'
-import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
-
-import {
-  DataTablePage,
-  DataTableBulkActions,
-  useDataTable,
-} from '@/components/data-table'
-import { ErrorState } from '@/components/error-state'
+import { formatTimestampToDate } from '@/lib/format'
+import { getLobeIcon } from '@/lib/lobe-icon'
+import { createServerError } from '@/lib/server-error-message'
+import { useTableUrlState } from '@/hooks/use-table-url-state'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import {
@@ -37,11 +35,12 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
-import { useTableUrlState } from '@/hooks/use-table-url-state'
-import { formatTimestampToDate } from '@/lib/format'
-import { getLobeIcon } from '@/lib/lobe-icon'
-import { createServerError } from '@/lib/server-error-message'
-
+import {
+  DataTablePage,
+  DataTableBulkActions,
+  useDataTable,
+} from '@/components/data-table'
+import { ErrorState } from '@/components/error-state'
 import { searchVendors } from '../api'
 import { vendorsQueryKeys } from '../lib'
 import type { Vendor } from '../types'
@@ -85,7 +84,7 @@ export function VendorsTable() {
     queryFn: async () => {
       const response = await searchVendors(params)
       if (!response.success) {
-        throw createServerError(response, t('Failed to load vendors'))
+        throw createServerError(response, i18next.t('Failed to load vendors'))
       }
       return response.data
     },

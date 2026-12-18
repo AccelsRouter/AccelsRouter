@@ -190,6 +190,18 @@ func TestResellerConsoleIncludesOwnKeyTraffic(t *testing.T) {
 		assert.NotContains(t, l.Other, "wholesale", "the reseller reads the cost from the columns only")
 	}
 
+	// A task adjustment records the difference of rounded totals, not the
+	// rounded price of the difference. Preserve that amount and its rates.
+	require.NoError(t, LOG_DB.Create(&Log{UserId: 7602, Type: LogTypeConsume, TokenId: 7502, ModelName: "claude-opus-4-8", Quota: 1, CreatedAt: now + 3,
+		Other: `{"is_task":true,"org_discount_ratio":1.5,"org_charged_quota":1,"admin_info":{"org_wholesale_ratio":1.2,"org_cost_quota":1}}`}).Error)
+	marked, _, err := ListOrgLogs(customer.Id, now+3, now+10, 0, 50, true)
+	require.NoError(t, err)
+	require.Len(t, marked, 1)
+	assert.Equal(t, 1.5, marked[0].RetailRatio)
+	assert.Equal(t, 1, marked[0].RetailQuota)
+	assert.Equal(t, 1.2, marked[0].CostRatio)
+	assert.Equal(t, 1, marked[0].CostQuota)
+
 	// Rollup: an own-key row written before own calls were tagged (reseller_org_id
 	// 0, org_id = reseller) and one written after (tagged) both count once.
 	require.NoError(t, RecordOrgUsageDaily(now, reseller.Id, ownWs.Id, 0, 7601, "claude-opus-4-8", 1000, 800, 0, 0, 10, 20))

@@ -17,10 +17,9 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { useTranslation } from 'react-i18next'
-
+import { Alert, AlertDescription } from '@/components/ui/alert'
 import { ConfirmDialog } from '@/components/confirm-dialog'
 import { CopyButton } from '@/components/copy-button'
-import { Alert, AlertDescription } from '@/components/ui/alert'
 import {
   parseTiersFromExpr,
   splitBillingExprAndRequestRules,
@@ -32,7 +31,6 @@ import {
   createInitialLaneState,
   pricingAdjustmentRows,
 } from '@/features/system-settings/models/model-pricing-core'
-
 import { formatPricingAmount, type PricingCurrency } from './currency'
 import {
   pricingRow,
@@ -76,7 +74,10 @@ export function PricingConversionDialog(props: {
     splitBillingExprAndRequestRules(props.preview.expression).billingExpr
   )
   const afterRows = tiers.flatMap((tier, index) =>
-    getDynamicPriceEntries(tier, { tokenUnit: 'M' }).map((row) => ({
+    getDynamicPriceEntries(tier, {
+      tokenUnit: 'M',
+      modelName: props.preview.modelName,
+    }).map((row) => ({
       ...row,
       key: `${index}-${row.key}`,
       tierLabel: tiers.length > 1 ? t(tier.conditionText || tier.label) : '',

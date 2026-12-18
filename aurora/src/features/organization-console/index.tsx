@@ -34,25 +34,25 @@ import { Loader2, LogOut } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import { formatQuotaWithCurrency } from '@/lib/currency'
-import { OrgLowBalanceSetting } from '@/components/org-low-balance-setting'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { ConfirmDialog } from '@/components/confirm-dialog'
 import { SectionPageLayout } from '@/components/layout'
+import { OrgLowBalanceSetting } from '@/components/org-low-balance-setting'
 import { OrgKeysPanel } from '@/features/org-keys'
 import { PendingBindings } from '@/features/reseller-binding/pending-bindings'
 import { CompactDateTimeRangePicker } from '@/features/usage-logs/components/compact-date-time-range-picker'
 import { AccountsTab } from './accounts-tab'
-import { myOrgKeysApi } from './api'
 import {
+  getOrgSelf,
+  myOrgKeysApi,
   exportMyOrgLogs,
   getOrgContext,
   leaveMyOrganization,
   leaveMyReseller,
   listOrgLogs,
 } from './api'
-import { getOrgSelf } from './api'
 import { ApplyPanel } from './apply-panel'
 import { AuditTab } from './audit-tab'
 import { ByokTab } from './byok-tab'

@@ -16,15 +16,13 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { Tag as TagIcon } from 'lucide-react'
 import { useMemo, type ReactNode } from 'react'
+import { Tag as TagIcon } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
-
-import { StaticDataTable } from '@/components/data-table'
-import { Badge } from '@/components/ui/badge'
-import { cn } from '@/lib/utils'
 import { useSystemConfigStore } from '@/stores/system-config-store'
-
+import { cn } from '@/lib/utils'
+import { Badge } from '@/components/ui/badge'
+import { StaticDataTable } from '@/components/data-table'
 import {
   BILLING_PRICING_VARS,
   MATCH_CONTAINS,
@@ -49,6 +47,10 @@ import { formatBillingCondition } from '../lib/billing-expression/condition-disp
 import { compileBillingExpression } from '../lib/billing-expression/parser'
 import { isBreakdownTierMatched } from '../lib/breakdown-tier-match'
 import {
+  getCachePriceLabels,
+  getTierCachePricingMode,
+} from '../lib/cache-pricing'
+import {
   formatTaskUsageUnitPrice,
   type DynamicPriceLabelKind,
   type DynamicPriceOptions,
@@ -63,6 +65,7 @@ import {
 import type { BillingUsageSchema, BillingUsageUnit } from '../types'
 
 type DynamicPricingBreakdownProps = {
+  modelName?: string
   billingExpr: string | null | undefined
   /**
    * Label of the tier that fired for the current request. When provided,
@@ -108,6 +111,7 @@ type BreakdownPriceField = {
   unit: BillingUsageUnit | 'request' | 'token' | 'image'
   unitLabel?: string | Record<string, string>
   showTokenUnit?: boolean
+  showZero?: boolean
   value: (tier: BreakdownTier) => number
 }
 
@@ -280,6 +284,7 @@ function nextOccurrenceKey(
 }
 
 export function DynamicPricingBreakdown({
+  modelName,
   billingExpr,
   matchedTierLabel,
   matchedBillingUnit,
@@ -406,24 +411,29 @@ export function DynamicPricingBreakdown({
       }
       return fields
     }
+    const cacheMode = getTierCachePricingMode(
+      tiers.filter((tier): tier is ParsedTier => !isTaskBreakdownTier(tier)),
+      modelName
+    )
     const fields: BreakdownPriceField[] = BILLING_PRICING_VARS.filter(
       (variable) => {
         if (hideCacheColumns && variable.group === 'cache') return false
         return tiers.some(
           (tier) =>
             !isTaskBreakdownTier(tier) &&
-            Number(tier[variable.field as string as keyof ParsedTier] || 0) > 0
+            typeof tier[variable.field as keyof ParsedTier] === 'number'
         )
       }
     ).map((variable, index) => ({
       id: variable.field ?? `price-${index}`,
-      label: variable.shortLabel,
+      label: getCachePriceLabels(variable, cacheMode).shortLabel,
       labelKind: 'i18n' as const,
       unit: 'token',
+      showZero: true,
       value: (tier: BreakdownTier) =>
         isTaskBreakdownTier(tier)
-          ? 0
-          : Number(tier[variable.field as string as keyof ParsedTier] || 0),
+          ? Number.NaN
+          : Number(tier[variable.field as keyof ParsedTier]),
     }))
     if (
       tiers.some(
@@ -553,12 +563,13 @@ export function DynamicPricingBreakdown({
                           </div>
                           <div
                             className={cn(
-                              'break-words font-mono',
+                              'font-mono break-words',
                               compact ? 'text-xs' : 'text-sm font-semibold'
                             )}
                           >
                             {value > 0 ||
-                            ((field.unit === 'request' ||
+                            ((field.showZero ||
+                              field.unit === 'request' ||
                               field.unit === 'image') &&
                               Number.isFinite(value))
                               ? formatBreakdownPrice(
@@ -675,7 +686,9 @@ export function DynamicPricingBreakdown({
                 cell: (tier: BreakdownTier) => {
                   const value = field.value(tier)
                   return value > 0 ||
-                    ((field.unit === 'request' || field.unit === 'image') &&
+                    ((field.showZero ||
+                      field.unit === 'request' ||
+                      field.unit === 'image') &&
                       Number.isFinite(value)) ? (
                     <span className={cn(!compact && 'font-semibold')}>
                       {formatBreakdownPrice(

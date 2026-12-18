@@ -16,16 +16,14 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
+import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { ArrowDown, ArrowUp, Pencil, Play, Plus, Trash2 } from 'lucide-react'
-import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
-
-import { ConfirmDialog } from '@/components/confirm-dialog'
-import { EmptyState } from '@/components/empty-state'
-import { ErrorState } from '@/components/error-state'
-import { SectionPageLayout } from '@/components/layout'
-import { LoadingState } from '@/components/loading-state'
+import {
+  getServerErrorMessage,
+  requireServerSuccess,
+} from '@/lib/server-error-message'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Switch } from '@/components/ui/switch'
@@ -37,6 +35,11 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table'
+import { ConfirmDialog } from '@/components/confirm-dialog'
+import { EmptyState } from '@/components/empty-state'
+import { ErrorState } from '@/components/error-state'
+import { SectionPageLayout } from '@/components/layout'
+import { LoadingState } from '@/components/loading-state'
 import { getEnabledModels, getGroups } from '@/features/channels/api'
 import { NodeSyncIndicator } from '@/features/system-info/components/node-sync-indicator'
 import {
@@ -45,18 +48,16 @@ import {
   saveRequestPluginInstances,
 } from '@/features/task-plugins/api'
 import { PluginIcon } from '@/features/task-plugins/components/plugin-icon'
+import { PluginScopeSummary } from '@/features/task-plugins/components/plugin-scope-summary'
 import { RequestPluginDryRunDialog } from '@/features/task-plugins/components/request-plugin-dry-run-dialog'
 import { RequestPluginInstanceEditor } from '@/features/task-plugins/components/request-plugin-instance-editor'
 import { localizedPluginName } from '@/features/task-plugins/lib/plugin-name'
+import { pluginScopeNeedsReview } from '@/features/task-plugins/lib/plugin-scope'
 import {
   REQUEST_PLUGIN_INSTANCES_QUERY_KEY,
   REQUEST_PLUGIN_OPTIONS_QUERY_KEY,
 } from '@/features/task-plugins/lib/request-plugins'
 import type { RequestPluginInstance } from '@/features/task-plugins/types'
-import {
-  getServerErrorMessage,
-  requireServerSuccess,
-} from '@/lib/server-error-message'
 
 /**
  * The request processing page: the instances in the order they run. Every
@@ -125,7 +126,7 @@ export function RequestProcessing() {
     setEditing(instance)
   }
 
-  let content = null
+  let content: React.ReactNode
   if (instancesQuery.isPending) content = <LoadingState />
   else if (instancesQuery.isError) {
     content = (
@@ -167,6 +168,7 @@ export function RequestProcessing() {
               else if (instance.groups.length) {
                 scope = instance.groups.join(', ')
               }
+              const needsReview = pluginScopeNeedsReview(instance, plugin)
               return (
                 <TableRow key={instance.id || index}>
                   <TableCell>
@@ -219,16 +221,41 @@ export function RequestProcessing() {
                       )}
                     </div>
                   </TableCell>
-                  <TableCell className='max-w-56 break-words whitespace-normal'>
-                    {scope}
-                    {/* Servers before the model filter send no list. */}
-                    {(instance.models ?? []).length > 0 && (
-                      <span className='text-muted-foreground block text-xs'>
-                        {t('Models: {{models}}', {
-                          models: instance.models.join(', '),
-                        })}
-                      </span>
+                  <TableCell className='max-w-72 break-words whitespace-normal'>
+                    {instance.plugin_scope ? (
+                      <div className='space-y-1.5'>
+                        <span>{t('Where the plugin suggests')}</span>
+                        <PluginScopeSummary
+                          scope={instance.plugin_scope}
+                          className='text-xs'
+                        />
+                        {needsReview && (
+                          <Button
+                            variant='link'
+                            size='sm'
+                            className='h-auto p-0'
+                            disabled={busy}
+                            onClick={() => openEditor(instance)}
+                          >
+                            <Badge variant='warning'>
+                              {t('Plugin changed where it runs')}
+                            </Badge>
+                            {t('Review')}
+                          </Button>
+                        )}
+                      </div>
+                    ) : (
+                      scope
                     )}
+                    {/* Servers before the model filter send no list. */}
+                    {!instance.plugin_scope &&
+                      (instance.models ?? []).length > 0 && (
+                        <span className='text-muted-foreground block text-xs'>
+                          {t('Models: {{models}}', {
+                            models: instance.models.join(', '),
+                          })}
+                        </span>
+                      )}
                   </TableCell>
                   <TableCell>
                     <Switch
