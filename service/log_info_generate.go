@@ -41,7 +41,10 @@ func attachOrgRetailDiscount(relayInfo *relaycommon.RelayInfo, other *model.LogO
 	if relayInfo == nil {
 		return
 	}
-	attachOrgCharge(other, quota, relayInfo.OrgDiscountRatio, orgCustomerWholesaleRatio(relayInfo), false)
+	clamp := attachOrgCharge(other, quota, relayInfo.OrgDiscountRatio, orgCustomerWholesaleRatio(relayInfo), false, nil)
+	if relayInfo.QuotaClamp == nil {
+		relayInfo.QuotaClamp = clamp
+	}
 }
 
 // orgCustomerWholesaleRatio is the wholesale ratio the reseller's wallet pays
@@ -62,18 +65,39 @@ func orgCustomerWholesaleRatio(relayInfo *relaycommon.RelayInfo) float64 {
 // discount of exactly 1 is recorded only for a task row (always): rows from
 // before tasks recorded theirs carry none, and the call records fall back to
 // the current settings for those.
-func attachOrgCharge(other *model.LogOther, quota int, discountRatio, wholesaleRatio float64, always bool) {
-	if other == nil {
-		return
+// For task adjustments subtract the amounts already reserved, so rounding
+// a delta separately cannot move the log away from the wallet.
+func attachOrgCharge(other *model.LogOther, total int, discountRatio, wholesaleRatio float64, always bool, before *OrgWalletFunding) *common.QuotaClamp {
+	if other == nil || discountRatio == 0 && wholesaleRatio == 0 {
+		return nil
 	}
-	if discountRatio > 0 && (discountRatio < 1 || (always && discountRatio == 1)) {
+	var chargedBefore, costBefore int
+	if before != nil {
+		chargedBefore, costBefore = before.consumed, before.resellerConsumed
+		if before.directPay {
+			costBefore = before.wholesaleCharge(before.stdConsumed)
+		}
+	}
+	var saturation *common.QuotaClamp
+	discountRatio = orgBillingRatio(discountRatio)
+	if discountRatio != 1 || always {
+		charged, clamp := orgChargeAtRatio(total, discountRatio)
 		other.SetPublic("org_discount_ratio", discountRatio)
-		other.SetPublic("org_charged_quota", common.QuotaRound(float64(quota)*discountRatio))
+		other.SetPublic("org_charged_quota", max(charged, chargedBefore)-min(charged, chargedBefore))
+		if clamp != nil {
+			saturation = clamp
+		}
 	}
-	if wholesaleRatio > 0 && wholesaleRatio <= 1 {
+	if wholesaleRatio > 0 {
+		wholesaleRatio = orgBillingRatio(wholesaleRatio)
+		cost, clamp := orgChargeAtRatio(total, wholesaleRatio)
 		other.SetAdmin("org_wholesale_ratio", wholesaleRatio)
-		other.SetAdmin("org_cost_quota", common.QuotaRound(float64(quota)*wholesaleRatio))
+		other.SetAdmin("org_cost_quota", max(cost, costBefore)-min(cost, costBefore))
+		if clamp != nil {
+			saturation = clamp
+		}
 	}
+	return saturation
 }
 
 func attachQuotaSaturation(ctx *gin.Context, relayInfo *relaycommon.RelayInfo, other *model.LogOther) {

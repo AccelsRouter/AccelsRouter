@@ -64,7 +64,7 @@ import { pluginUsageSchema } from '@/features/pricing/lib/plugin-pricing'
 import { PolicyDecisionRecord } from '@/features/system-settings/request-policies/decision-record'
 import { useCopyToClipboard } from '@/hooks/use-copy-to-clipboard'
 import { formatBillingCurrencyFromUSD } from '@/lib/currency'
-import { formatLogQuota, formatTokens, formatUseTime } from '@/lib/format'
+import { formatLogQuota, formatNumber, formatTokens, formatUseTime } from '@/lib/format'
 import { translateServerText } from '@/lib/server-error-message'
 import { cn } from '@/lib/utils'
 
@@ -391,14 +391,14 @@ function BillingBreakdown(props: {
         value={formatLogQuota(log.quota)}
         mono
       />
-      {/* Reseller retail discount applied to the org-wallet charge (org customers). */}
+      {/* Retail ratio applied to the organization wallet. */}
       {other.org_discount_ratio != null &&
         other.org_discount_ratio > 0 &&
-        other.org_discount_ratio < 1 && (
+        other.org_discount_ratio !== 1 && (
           <>
             <DetailRow
-              label={t('Discount')}
-              value={`${Math.round(other.org_discount_ratio * 100)}%`}
+              label={other.org_discount_ratio > 1 ? t('Multiplier') : t('Discount')}
+              value={`${formatNumber(Math.round(other.org_discount_ratio * 100))}%`}
               mono
             />
             {other.org_charged_quota != null && (

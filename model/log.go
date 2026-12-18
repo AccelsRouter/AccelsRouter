@@ -82,7 +82,7 @@ type Log struct {
 	// = what the customer's org wallet actually paid. Set only on reseller-
 	// customer org log views (see ListOrgLogs); 0/omitted otherwise.
 	RetailQuota int `json:"retail_quota,omitempty" gorm:"-"`
-	// RetailRatio is the discount ratio applied to this row (0,1), shown as the
+	// RetailRatio is the price ratio applied to this row (0,2], shown as the
 	// discount %: the one the request was billed with, as its log records it.
 	// Distinct from RetailQuota/Quota, which fluctuates row to row from integer
 	// rounding at tiny quotas. Computed, non-persisted.

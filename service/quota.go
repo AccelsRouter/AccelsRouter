@@ -249,8 +249,8 @@ func PostWssConsumeQuota(ctx *gin.Context, relayInfo *relaycommon.RelayInfo, mod
 	if tieredResult != nil {
 		InjectTieredBillingInfo(other, relayInfo, tieredResult)
 	}
-	attachQuotaSaturation(ctx, relayInfo, other)
 	attachOrgRetailDiscount(relayInfo, other, quota)
+	attachQuotaSaturation(ctx, relayInfo, other)
 	recordOrgUsageDaily(relayInfo, quota, usage.InputTokens, usage.OutputTokens)
 	model.RecordConsumeLog(ctx, relayInfo.UserId, model.RecordConsumeLogParams{
 		ChannelId:        relayInfo.ChannelId,
@@ -391,8 +391,8 @@ func PostAudioConsumeQuota(ctx *gin.Context, relayInfo *relaycommon.RelayInfo, u
 	if tieredResult != nil {
 		InjectTieredBillingInfo(other, relayInfo, tieredResult)
 	}
-	attachQuotaSaturation(ctx, relayInfo, other)
 	attachOrgRetailDiscount(relayInfo, other, quota)
+	attachQuotaSaturation(ctx, relayInfo, other)
 	recordOrgUsageDaily(relayInfo, quota, usage.PromptTokens, usage.CompletionTokens)
 	model.RecordConsumeLog(ctx, relayInfo.UserId, model.RecordConsumeLogParams{
 		ChannelId:        relayInfo.ChannelId,
@@ -501,16 +501,12 @@ func recordOrgUsageDaily(relayInfo *relaycommon.RelayInfo, quota, promptTokens, 
 		return
 	}
 	std := int64(quota)
-	charged := std
-	if r := relayInfo.OrgDiscountRatio; r > 0 && r < 1 {
-		charged = int64(common.QuotaRound(float64(quota) * r))
-	}
+	retail, _ := orgChargeAtRatio(quota, relayInfo.OrgDiscountRatio)
+	charged := int64(retail)
 	var cost int64
 	if relayInfo.ResellerOrgId > 0 {
-		cost = std
-		if r := relayInfo.OrgWholesaleRatio; r > 0 && r < 1 {
-			cost = int64(common.QuotaRound(float64(quota) * r))
-		}
+		wholesale, _ := orgChargeAtRatio(quota, relayInfo.OrgWholesaleRatio)
+		cost = int64(wholesale)
 	}
 	// A customer that pays the platform itself: the platform keeps the wholesale
 	// part of what it paid and owes the rest to the reseller.

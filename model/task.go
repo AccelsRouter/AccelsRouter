@@ -225,6 +225,8 @@ type TaskOrgFunding struct {
 	DirectPay bool `json:"direct_pay,omitempty"`
 	// StdConsumed is the standard quota that Consumed was charged for.
 	StdConsumed int `json:"std_consumed,omitempty"`
+	// Older submissions saved configured markups but charged the standard price.
+	MarkupApplied bool `json:"markup_applied,omitempty"`
 }
 
 // ResultRetrievable reports whether retrieval surfaces (native query routes,

@@ -107,7 +107,7 @@ export function CallRecords({
   // The price column names its prices once any row was billed at a discount
   // or carries what it cost the reseller.
   const showRetail = items.some(
-    (l) => l.retail_quota != null || l.cost_ratio != null
+    (l) => l.retail_ratio != null || l.cost_ratio != null
   )
   // A reseller's aggregated log spans multiple customers; show which customer
   // each row belongs to. Empty in single-org (customer/enterprise) views.
@@ -235,7 +235,7 @@ export function CallRecords({
                                 l.cost_ratio != null
                                   ? t('Customer price')
                                   : t('Charged'),
-                              quota: l.retail_quota ?? l.quota,
+                              quota: l.retail_ratio != null ? (l.retail_quota ?? 0) : l.quota,
                               ratio: l.retail_ratio,
                               strong: true,
                             },

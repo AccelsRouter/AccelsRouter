@@ -283,7 +283,7 @@ func writeOrgLogsCSV(c *gin.Context, orgId, customerId int, orgName string, from
 			continue
 		}
 		charged := l.Quota
-		if l.RetailQuota > 0 {
+		if l.RetailRatio > 0 {
 			charged = l.RetailQuota
 		}
 		// The discount ratio the row was billed with, not the rounded effective one.

@@ -28,6 +28,7 @@ import (
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
 	"github.com/QuantumNous/new-api/relaykit/types"
 	"github.com/gin-gonic/gin"
+	"github.com/shopspring/decimal"
 )
 
 const BillingSourceOrgWallet = "org_wallet"
@@ -57,7 +58,7 @@ type OrgWalletFunding struct {
 	// usage rollup records — and not once per reservation and settlement,
 	// which left the wallet a unit away from the books.
 	stdConsumed int
-	// discountRatio in (0,1] is the reseller's per-model-series retail discount
+	// discountRatio in (0,2] is the reseller's per-model-series retail discount
 	// for THIS request's model (1.0 = none). It scales what the org wallet and
 	// the member/workspace budget counters are charged, and nothing else — the
 	// platform's price computation, consume log and channel stats stay standard.
@@ -65,7 +66,7 @@ type OrgWalletFunding struct {
 	discountRatio float64
 	// Route-2 (two-pool billing): when this customer belongs to a reseller,
 	// resellerOrgId is that reseller's org and wholesaleRatio is the per-model
-	// wholesale ratio (in (0,1]; 1.0 = reseller pays full standard). Each call
+	// wholesale ratio (in (0,2]; 1.0 = reseller pays full standard). Each call
 	// debits the reseller's wallet by standard × wholesaleRatio in addition to
 	// the customer wallet at retail. resellerConsumed tracks the reserved amount
 	// so Refund/Settle can unwind it exactly (same discipline as `consumed`).
@@ -99,6 +100,7 @@ func (o *OrgWalletFunding) Snapshot() *model.TaskOrgFunding {
 		WholesaleRatio:   o.wholesaleRatio,
 		Consumed:         o.consumed,
 		StdConsumed:      o.stdConsumed,
+		MarkupApplied:    o.discountRatio > 1 || o.wholesaleRatio > 1,
 		ResellerConsumed: o.resellerConsumed,
 		DirectPay:        o.directPay,
 	}
@@ -117,39 +119,50 @@ func OrgWalletFundingFromSnapshot(snapshot *model.TaskOrgFunding) *OrgWalletFund
 		resellerConsumed: snapshot.ResellerConsumed,
 		directPay:        snapshot.DirectPay,
 	}
+	// An in-flight task must settle at the rates used for its reservation.
+	if !snapshot.MarkupApplied {
+		funding.discountRatio = min(funding.discountRatio, 1)
+		funding.wholesaleRatio = min(funding.wholesaleRatio, 1)
+	}
+	funding.discountRatio = orgBillingRatio(funding.discountRatio)
+	funding.wholesaleRatio = orgBillingRatio(funding.wholesaleRatio)
 	// A task submitted before snapshots carried the standard amount: recover
 	// it from what the customer was charged.
 	if funding.stdConsumed == 0 && funding.consumed != 0 {
 		funding.stdConsumed = funding.consumed
-		if r := funding.discountRatio; r > 0 && r < 1 {
+		if r := funding.discountRatio; r != 1 {
 			funding.stdConsumed = common.QuotaRound(float64(funding.consumed) / r)
 		}
 	}
 	return funding
 }
 
-// charge scales a standard quota amount by the retail discount, rounding
-// (half-away-from-zero) via the shared quota-math helper (never a bare cast) so
-// the charged amount stays closest to standard × ratio — truncating made a 0.4
-// discount read as ~0.35 on tiny requests. Sign is preserved so a refund delta
-// discounts symmetrically. A ratio outside (0,1] means no discount.
-func (o *OrgWalletFunding) charge(amount int) int {
-	if o.discountRatio <= 0 || o.discountRatio >= 1 {
-		return amount
+func orgBillingRatio(ratio float64) float64 {
+	if ratio > 0 && ratio <= 2 {
+		return ratio
 	}
-	return common.QuotaRound(float64(amount) * o.discountRatio)
+	return 1
 }
 
-// wholesaleCharge scales a standard amount by the reseller's per-model wholesale
-// ratio — what the reseller pays the platform for this call. A ratio outside
-// (0,1) means no wholesale discount, i.e. the reseller pays the full standard
-// amount. Uses the shared rounding helper (never a bare cast); sign preserved so
-// a settle refund unwinds symmetrically.
-func (o *OrgWalletFunding) wholesaleCharge(amount int) int {
-	if o.wholesaleRatio <= 0 || o.wholesaleRatio >= 1 {
-		return amount
+// orgChargeAtRatio rounds the cumulative standard amount once. Decimal
+// multiplication preserves half units such as 50 × 1.15 = 57.5.
+func orgChargeAtRatio(amount int, ratio float64) (int, *common.QuotaClamp) {
+	ratio = orgBillingRatio(ratio)
+	if ratio <= 1 {
+		// Preserve the rounding of existing discounted reservations.
+		return common.QuotaRoundChecked(float64(amount) * ratio)
 	}
-	return common.QuotaRound(float64(amount) * o.wholesaleRatio)
+	return common.QuotaFromDecimalChecked(decimal.NewFromInt(int64(amount)).Mul(decimal.NewFromFloat(ratio)))
+}
+
+func (o *OrgWalletFunding) charge(amount int) int {
+	charged, _ := orgChargeAtRatio(amount, o.discountRatio)
+	return charged
+}
+
+func (o *OrgWalletFunding) wholesaleCharge(amount int) int {
+	cost, _ := orgChargeAtRatio(amount, o.wholesaleRatio)
+	return cost
 }
 
 func (o *OrgWalletFunding) PreConsume(stdAmount int) error {
@@ -158,16 +171,23 @@ func (o *OrgWalletFunding) PreConsume(stdAmount int) error {
 	}
 	// One request never costs more than a single-request quota; past it the
 	// rounding below would saturate and reserve less than the request costs.
-	stdTotal := o.stdConsumed + stdAmount
-	if stdTotal > common.MaxQuota {
+	if stdAmount > common.MaxQuota-o.stdConsumed {
 		return errOrgWalletInsufficient
 	}
-	amount := o.charge(stdTotal) - o.consumed
-	if amount <= 0 {
-		// Too small to move the wallet yet; Settle charges the running total.
-		o.stdConsumed = stdTotal
-		return nil
+	stdTotal := o.stdConsumed + stdAmount
+	retail, clamp := orgChargeAtRatio(stdTotal, o.discountRatio)
+	if clamp != nil {
+		return errOrgWalletInsufficient
 	}
+	var wholesale int
+	if o.resellerOrgId > 0 {
+		wholesale, clamp = orgChargeAtRatio(stdTotal, o.wholesaleRatio)
+		if clamp != nil {
+			return errResellerBalanceInsufficient
+		}
+	}
+	amount := retail - o.consumed
+	// Rounding may leave the retail amount unchanged while wholesale rises.
 	// 1. Member budget gate.
 	ok, err := model.AddOrgAccountSpend(o.orgId, o.userId, amount, true)
 	if err != nil {
@@ -205,7 +225,7 @@ func (o *OrgWalletFunding) PreConsume(stdAmount int) error {
 	// platform at the per-model wholesale ratio. On failure, unwind the customer
 	// wallet reserve and both budget counters so nothing is left charged.
 	if o.debitsReseller() {
-		wAmount := o.wholesaleCharge(stdTotal) - o.resellerConsumed
+		wAmount := wholesale - o.resellerConsumed
 		if wAmount > 0 {
 			reservedR, rErr := model.TryReserveOrgQuota(o.resellerOrgId, wAmount)
 			if rErr == nil && !reservedR {
@@ -236,6 +256,9 @@ func (o *OrgWalletFunding) PreConsume(stdAmount int) error {
 }
 
 func (o *OrgWalletFunding) Settle(stdDelta int) error {
+	if stdDelta < -o.stdConsumed || stdDelta > common.MaxQuota-o.stdConsumed {
+		return errors.New("organization settlement outside standard quota range")
+	}
 	stdTotal := o.stdConsumed + stdDelta
 	o.stdConsumed = stdTotal
 	delta := o.charge(stdTotal) - o.consumed
