@@ -2098,6 +2098,8 @@
     "Failed to load channel": "Failed to load channel",
     "Failed to load model": "Failed to load model",
     "Failed to load model pricing": "Failed to load model pricing",
+    "Deselect models without a usable upstream": "Deselect models without a usable upstream",
+    "Select at least one model. An empty list allows all models.": "Select at least one model. An empty list allows all models.",
     "Failed to load models": "Failed to load models",
     "FAQ #{{index}} answer cannot exceed 1000 characters": "FAQ #{{index}} answer cannot exceed 1000 characters",
     "FAQ #{{index}} is missing the answer field": "FAQ #{{index}} is missing the answer field",
