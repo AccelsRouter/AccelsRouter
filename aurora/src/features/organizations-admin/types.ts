@@ -39,6 +39,11 @@ export type UserOrgRelation = {
 }
 
 export type Organization = {
+  distribution?: {
+    ancestors?: { id: number; name: string }[]
+    customers: number
+    children: number
+  }
   direct_quota?: number
   model_scope?: string
   config_version?: number

@@ -8508,7 +8508,10 @@
     "Financial reports": "財務レポート",
     "Resellers": "販売代理店",
     "Top-up management": "チャージ管理",
-    "User management": "ユーザー管理"
+    "User management": "ユーザー管理",
+    "Direct customers": "直属顧客",
+    "Distribution path": "販売経路",
+    "Direct distributor ID": "直属代理店 ID"
   },
   "Only an account or organization with zero balance and no prior platform payments can join a prepaid distributor": "残高がゼロでプラットフォームへの支払い履歴がないアカウントまたは組織のみが前払い販売代理店に参加できます",
   "Let new or zero-balance accounts with no prior platform payments join as your prepaid customers, by email invitation or with your join link.": "メール招待または参加リンクを使って、新規または残高ゼロ・支払い履歴なしのアカウントを前払い顧客として受け入れます。",

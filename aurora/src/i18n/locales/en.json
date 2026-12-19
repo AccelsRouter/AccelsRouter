@@ -10043,7 +10043,10 @@
     "Financial reports": "Financial reports",
     "Resellers": "Resellers",
     "Top-up management": "Top-up management",
-    "User management": "User management"
+    "User management": "User management",
+    "Direct customers": "Direct customers",
+    "Distribution path": "Distribution path",
+    "Direct distributor ID": "Direct distributor ID"
   },
   "Only an account or organization with zero balance and no prior platform payments can join a prepaid distributor": "Only an account or organization with zero balance and no prior platform payments can join a prepaid distributor",
   "Let new or zero-balance accounts with no prior platform payments join as your prepaid customers, by email invitation or with your join link.": "Let new or zero-balance accounts with no prior platform payments join as your prepaid customers, by email invitation or with your join link.",

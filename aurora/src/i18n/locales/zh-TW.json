@@ -10111,7 +10111,10 @@
     "Enterprise customers": "企業客戶",
     "Financial reports": "財務報表",
     "Top-up management": "儲值管理",
-    "User management": "使用者管理"
+    "User management": "使用者管理",
+    "Direct customers": "直屬客戶",
+    "Distribution path": "分銷歸屬路徑",
+    "Direct distributor ID": "直屬分銷商 ID"
   },
   "Only an account or organization with zero balance and no prior platform payments can join a prepaid distributor": "僅餘額為零且從未向平台儲值過的帳號或組織可加入預付分銷商",
   "Let new or zero-balance accounts with no prior platform payments join as your prepaid customers, by email invitation or with your join link.": "透過電子郵件邀請或加入連結，讓新註冊或零餘額且未向平台儲值過的帳號加入成為您的預付客戶。",

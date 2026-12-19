@@ -331,6 +331,30 @@ func TestResellerHierarchy(t *testing.T) {
 				assert.Equal(t, tc.total, count, tc.category)
 				assert.Equal(t, tc.id, page[0].Id, tc.category)
 			}
+			require.NoError(t, db.Create(&ResellerCustomerLink{ResellerOrgId: 1, CustomerOrgId: other.Id}).Error)
+			for _, tc := range []struct {
+				owner, id int
+				path      []DistributorRef
+			}{
+				{1, other.Id, []DistributorRef{{1, parent.Name}}},
+				{child.Id, customer.Id, []DistributorRef{{1, parent.Name}, {child.Id, child.Name}}},
+			} {
+				page, total, err := SearchOrganizations(0, 1, "customer", "", tc.owner, "")
+				require.NoError(t, err)
+				require.Len(t, page, 1)
+				assert.EqualValues(t, 1, total)
+				assert.Equal(t, tc.id, page[0].Id)
+				require.NoError(t, FillAdminDistribution(page))
+				require.True(t, page[0].IsCustomer)
+				assert.Equal(t, tc.path, page[0].Distribution.Ancestors)
+			}
+			network, _, err := ListOrganizations(0, 10, "distributors")
+			require.NoError(t, err)
+			require.NoError(t, FillAdminDistribution(network))
+			require.Len(t, network, 2)
+			assert.Equal(t, &AdminDistribution{Customers: 1, Children: 1}, network[1].Distribution)
+			assert.Equal(t, &AdminDistribution{Customers: 1, Ancestors: []DistributorRef{{1, parent.Name}}}, network[0].Distribution)
+			require.NoError(t, db.Where("customer_org_id = ?", other.Id).Delete(&ResellerCustomerLink{}).Error)
 			require.NoError(t, db.Create(&TopUp{TradeNo: "direct-only", UserId: 12, PaymentProvider: PaymentProviderStripe}).Error)
 			common.OptionMapRWMutex.Lock()
 			prior := common.OptionMap

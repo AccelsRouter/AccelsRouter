@@ -86,6 +86,7 @@ import {
 } from './api'
 import { ApplicationsPanel } from './applications'
 import { CreateOrgDialog } from './create-org-dialog'
+import { DistributionRow } from './distribution-row'
 import { InheritancePreview } from './inheritance-preview'
 import {
   ResellerModelPicker,
@@ -128,6 +129,8 @@ export function OrganizationsAdmin({
   const [category, setCategory] = useState<OrgCategory>(
     section === 'directory' || section === 'approvals' ? 'all' : section
   )
+  const parentLabel =
+    category === 'customer' ? t('Direct distributor ID') : t('Parent ID')
   const [page, setPage] = useState(1)
   const [createOpen, setCreateOpen] = useState(false)
   const [editOrg, setEditOrg] = useState<Organization | null>(null)
@@ -188,19 +191,20 @@ export function OrganizationsAdmin({
                 setPage(1)
               }}
             />
-            {(distributors || directory) && category !== 'primary' && (
-              <Input
-                className='w-32'
-                inputMode='numeric'
-                aria-label={t('Parent ID')}
-                placeholder={t('Parent ID')}
-                value={parent}
-                onChange={(e) => {
-                  setParent(e.target.value.replace(/\D/g, ''))
-                  setPage(1)
-                }}
-              />
-            )}
+            {(distributors || directory || section === 'customer') &&
+              category !== 'primary' && (
+                <Input
+                  className='w-32'
+                  inputMode='numeric'
+                  aria-label={parentLabel}
+                  placeholder={parentLabel}
+                  value={parent}
+                  onChange={(e) => {
+                    setParent(e.target.value.replace(/\D/g, ''))
+                    setPage(1)
+                  }}
+                />
+              )}
             <NativeSelect
               aria-label={t('Status')}
               value={state}
@@ -281,7 +285,7 @@ export function OrganizationsAdmin({
             variant='outline'
             size='sm'
             className='gap-1.5'
-            onClick={() => refetch()}
+            onClick={() => void invalidate()}
             disabled={isFetching}
           >
             {isFetching ? (
@@ -353,13 +357,7 @@ export function OrganizationsAdmin({
                   </thead>
                   <tbody className='divide-border/60 divide-y'>
                     {items.map((o) => (
-                      <tr key={o.id} className='hover:bg-muted/30'>
-                        <Td>
-                          <span className='font-medium'>{o.name}</span>
-                          <span className='text-muted-foreground ml-1 text-xs'>
-                            #{o.id}
-                          </span>
-                        </Td>
+                      <DistributionRow key={o.id} org={o}>
                         <Td>
                           {o.type === 'reseller' ? (
                             <div className='flex flex-col items-start gap-1'>
@@ -370,12 +368,6 @@ export function OrganizationsAdmin({
                               >
                                 {distributorTierLabel(o.parent_reseller_id, t)}
                               </Badge>
-                              {!!o.parent_reseller_id && (
-                                <span className='text-muted-foreground text-xs'>
-                                  {t('Tier 1 distributor')} #
-                                  {o.parent_reseller_id}
-                                </span>
-                              )}
                             </div>
                           ) : (
                             <OrgTypeBadge
@@ -465,7 +457,7 @@ export function OrganizationsAdmin({
                             </Button>
                           </div>
                         </Td>
-                      </tr>
+                      </DistributionRow>
                     ))}
                   </tbody>
                 </table>

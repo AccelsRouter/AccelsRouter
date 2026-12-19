@@ -48,12 +48,9 @@ func AdminListOrganizations(c *gin.Context) {
 		common.ApiError(c, err)
 		return
 	}
-	// Mark reseller-provisioned customers so the admin UI can separate them from
-	// enterprise direct clients.
-	if customers, cErr := model.CustomerOrgIdSet(); cErr == nil {
-		for _, o := range orgs {
-			o.IsCustomer = customers[o.Id]
-		}
+	if err := model.FillAdminDistribution(orgs); err != nil {
+		common.ApiError(c, err)
+		return
 	}
 	// Fill in each owner's email so the admin list shows a human-readable owner.
 	ownerIds := make([]int, 0, len(orgs))

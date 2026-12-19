@@ -8508,7 +8508,10 @@
     "Financial reports": "Rapports financiers",
     "Resellers": "Revendeurs",
     "Top-up management": "Gestion des recharges",
-    "User management": "Gestion des utilisateurs"
+    "User management": "Gestion des utilisateurs",
+    "Direct customers": "Clients directs",
+    "Distribution path": "Chaîne de distribution",
+    "Direct distributor ID": "ID du distributeur direct"
   },
   "Only an account or organization with zero balance and no prior platform payments can join a prepaid distributor": "Seul un compte ou une organisation avec un solde nul et sans paiement préalable sur la plateforme peut rejoindre un distributeur prépayé",
   "Let new or zero-balance accounts with no prior platform payments join as your prepaid customers, by email invitation or with your join link.": "Permettez aux nouveaux comptes ou aux comptes à solde nul sans paiement préalable de vous rejoindre en tant que clients prépayés, par invitation par e-mail ou via votre lien.",

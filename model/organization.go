@@ -130,7 +130,8 @@ type Organization struct {
 	// IsCustomer is a computed, non-persisted flag: true when this org is a
 	// reseller-provisioned customer (in ResellerCustomerLink). Lets the admin UI
 	// separate enterprise direct clients from reseller customers.
-	IsCustomer bool `json:"is_customer" gorm:"-"`
+	IsCustomer   bool               `json:"is_customer" gorm:"-"`
+	Distribution *AdminDistribution `json:"distribution,omitempty" gorm:"-"`
 	// OwnerEmail is a computed, non-persisted convenience for admin list display:
 	// the owner user's email, or their username when no email is set.
 	OwnerEmail string `json:"owner_email,omitempty" gorm:"-"`
@@ -1177,7 +1178,7 @@ func SearchOrganizations(offset, limit int, category, search string, parent int,
 		id, _ := strconv.Atoi(strings.TrimPrefix(search, "#"))
 		q = q.Where("(id = ? OR LOWER(name) LIKE ?)", id, "%"+strings.ToLower(search)+"%")
 	}
-	if parent > 0 {
+	if parent > 0 && category != "customer" {
 		q = q.Where("parent_reseller_id = ?", parent)
 	}
 	switch state {
@@ -1201,6 +1202,9 @@ func SearchOrganizations(offset, limit int, category, search string, parent int,
 	case "secondary":
 		q = q.Where("type = ? AND parent_reseller_id > 0", OrgTypeReseller)
 	case "customer":
+		if parent > 0 {
+			sub = sub.Where("reseller_org_id = ?", parent)
+		}
 		q = q.Where("id IN (?)", sub)
 	case "enterprise":
 		q = q.Where("id NOT IN (?)", sub)

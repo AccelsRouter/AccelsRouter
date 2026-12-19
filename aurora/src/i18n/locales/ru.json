@@ -8508,7 +8508,10 @@
     "Financial reports": "Финансовые отчёты",
     "Resellers": "Реселлеры",
     "Top-up management": "Управление пополнениями",
-    "User management": "Управление пользователями"
+    "User management": "Управление пользователями",
+    "Direct customers": "Прямые клиенты",
+    "Distribution path": "Цепочка дистрибуции",
+    "Direct distributor ID": "ID прямого дистрибьютора"
   },
   "Only an account or organization with zero balance and no prior platform payments can join a prepaid distributor": "К предоплатному дистрибьютору может присоединиться только аккаунт или организация с нулевым балансом и без прошлых платежей платформе",
   "Let new or zero-balance accounts with no prior platform payments join as your prepaid customers, by email invitation or with your join link.": "Приглашайте новые аккаунты или аккаунты с нулевым балансом без прошлых платежей стать вашими предоплатными клиентами по e-mail или ссылке для вступления.",
