@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { toIntlLocale } from '@/i18n/languages'
 import { useTranslation } from 'react-i18next'
 import { useAuthStore } from '@/stores/auth-store'
 import { formatNumber, formatTimestamp } from '@/lib/format'
@@ -13,7 +14,7 @@ import {
 } from '@/features/organization-console/api'
 
 export function DistributorInvitations() {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
   const client = useQueryClient()
   const user = useAuthStore((s) => s.auth.user?.id)
   const [selected, setSelected] = useState<DistributorOffer>()
@@ -49,8 +50,12 @@ export function DistributorInvitations() {
               {o.parent_name} · {t('Tier 2 distributor')} · {o.name}
             </p>
             <p className='text-muted-foreground text-sm'>
-              {t('Purchase rate')} {formatNumber(o.percent)}% ·{' '}
-              {t('Expires at')} {formatTimestamp(o.expires_at)}
+              {t('Purchase rate')}{' '}
+              {formatNumber(
+                o.percent,
+                toIntlLocale(i18n.resolvedLanguage || i18n.language)
+              )}
+              % · {t('Expires at')} {formatTimestamp(o.expires_at)}
             </p>
           </div>
           <div className='flex gap-2'>

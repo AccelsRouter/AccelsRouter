@@ -156,7 +156,7 @@ func ResolveSubResellerOffer(id, user int, accept bool) error {
 		if err != nil {
 			return err
 		}
-		if err = tx.Model(org).Updates(map[string]any{"parent_reseller_id": p.Id, "wholesale_ratios": rates, "allowed_models": p.AllowedModels}).Error; err != nil {
+		if err = tx.Model(org).Updates(map[string]any{"parent_reseller_id": p.Id, "wholesale_ratios": rates, "model_scope": "inherit"}).Error; err != nil {
 			return err
 		}
 		opened = org
@@ -183,16 +183,20 @@ func ResolveSubResellerOffer(id, user int, accept bool) error {
 }
 
 type SubReseller struct {
-	Id          int                `json:"id"`
-	Name        string             `json:"name"`
-	Status      string             `json:"status"`
-	WalletQuota int                `json:"wallet_quota"`
-	Rates       map[string]float64 `json:"rates"`
-	Sales       int64              `json:"sales"`
-	Cost        int64              `json:"cost"`
+	ParentPaused   bool               `json:"parent_paused"`
+	PendingPercent int                `json:"pending_percent"`
+	ConfigVersion  int64              `json:"config_version"`
+	Id             int                `json:"id"`
+	Name           string             `json:"name"`
+	Status         string             `json:"status"`
+	WalletQuota    int                `json:"wallet_quota"`
+	Rates          map[string]float64 `json:"rates"`
+	Sales          int64              `json:"sales"`
+	Cost           int64              `json:"cost"`
 }
 
-func SubResellers(parent int) ([]SubReseller, error) {
+func SubResellers(parent int) ([]SubReseller, error) { return SubResellersSince(parent, 0) }
+func SubResellersSince(parent int, since int64) ([]SubReseller, error) {
 	if parent <= 0 {
 		return nil, ErrDistributor
 	}
@@ -204,7 +208,7 @@ func SubResellers(parent int) ([]SubReseller, error) {
 		ResellerOrgId int
 		Sales, Cost   int64
 	}
-	if err := DB.Model(&OrgUsageDaily{}).Select("reseller_org_id, SUM(cost_quota) AS sales, SUM(parent_cost_quota) AS cost").Where("parent_reseller_id = ?", parent).Group("reseller_org_id").Scan(&sums).Error; err != nil {
+	if err := DB.Model(&OrgUsageDaily{}).Select("reseller_org_id, SUM(cost_quota) AS sales, SUM(parent_cost_quota) AS cost").Where("parent_reseller_id = ? AND day_bucket >= ?", parent, since).Group("reseller_org_id").Scan(&sums).Error; err != nil {
 		return nil, err
 	}
 	index := map[int]int{}
@@ -213,7 +217,7 @@ func SubResellers(parent int) ([]SubReseller, error) {
 	}
 	rows := make([]SubReseller, 0, len(orgs))
 	for _, o := range orgs {
-		r := SubReseller{Id: o.Id, Name: o.Name, Status: o.Status, WalletQuota: o.WalletQuota, Rates: ParseWholesaleRatios(o.WholesaleRatios)}
+		r := SubReseller{ParentPaused: o.ParentPaused, PendingPercent: o.PendingPercent, ConfigVersion: o.ConfigVersion, Id: o.Id, Name: o.Name, Status: o.Status, WalletQuota: o.WalletQuota, Rates: ParseWholesaleRatios(o.WholesaleRatios)}
 		if i, ok := index[o.Id]; ok {
 			r.Sales, r.Cost = sums[i].Sales, sums[i].Cost
 		}
@@ -242,7 +246,7 @@ func ApplyChainQuota(reserve bool, deltas ...WalletDelta) (failedOrgID int, err 
 			}
 			q := tx.Model(&Organization{}).Where("id = ?", d.OrgID)
 			if reserve {
-				q = q.Where("status = ? AND wallet_quota >= ?", OrgStatusActive, d.Amount)
+				q = q.Where("status = ? AND parent_paused = ? AND wallet_quota >= ?", OrgStatusActive, false, d.Amount)
 			}
 			var result *gorm.DB
 			if d.Amount == 0 {
@@ -270,6 +274,13 @@ func ApplyChainQuota(reserve bool, deltas ...WalletDelta) (failedOrgID int, err 
 // A prepaid child gets a spending cap like a prepaid customer. The parent
 // pays the platform at usage time only, never on issuing this cap.
 func GrantSubReseller(parent, child, actor, quota int, request string) error {
+	return ChangeChildCredit(parent, child, actor, quota, request, false, "")
+}
+func ChangeChildCredit(parent, child, actor, quota int, request string, reclaim bool, reason string) error {
+	reason = strings.TrimSpace(reason)
+	if reclaim && (reason == "" || len([]rune(reason)) > 200) {
+		return ErrDistributor
+	}
 	key, err := uuid.Parse(request)
 	if err != nil || key == uuid.Nil || quota <= 0 || common.ValidateWalletQuota(quota) != nil {
 		return ErrDistributor
@@ -280,34 +291,48 @@ func GrantSubReseller(parent, child, actor, quota int, request string) error {
 			return err
 		}
 		var org Organization
-		if err := lockForUpdate(tx).Where("id = ? AND type = ? AND status = ? AND parent_reseller_id = ?", child, OrgTypeReseller, OrgStatusActive, parent).First(&org).Error; err != nil {
+		if err := lockForUpdate(tx).Where("id = ? AND type = ? AND parent_reseller_id = ?", child, OrgTypeReseller, parent).First(&org).Error; err != nil {
 			return err
 		}
 		trade := "sub-" + key.String()
+		from, to, kind, delta := parent, child, LedgerTypeAllocate, quota
+		if reclaim {
+			from, to, kind, delta = child, parent, LedgerTypeRevoke, -quota
+		}
 		var prior CreditLedger
-		res := tx.Where("to_org_id = ? AND trade_no = ?", child, trade).Limit(1).Find(&prior)
+		res := tx.Where("trade_no = ?", trade).Limit(1).Find(&prior)
 		if res.Error != nil {
 			return res.Error
 		}
 		if res.RowsAffected > 0 {
-			if prior.Quota == quota && prior.OperatorId == actor && prior.FromOrgId == parent {
+			if prior.Quota == quota && prior.OperatorId == actor && prior.FromOrgId == from && prior.ToOrgId == to && prior.Type == kind && prior.Remark == reason {
 				return nil
 			}
 			return ErrDistributor
 		}
-		if quota > primary.WalletQuota {
+		if reclaim {
+			if !primary.ManageChildren || quota > org.WalletQuota {
+				return ErrDistributor
+			}
+		} else if org.Status != OrgStatusActive || org.ParentPaused || quota > primary.WalletQuota {
 			return ErrDistributor
 		}
-		res = tx.Model(&Organization{}).Where("id = ? AND wallet_quota <= ?", child, common.MaxWalletQuota-quota).Updates(map[string]any{"wallet_quota": gorm.Expr("wallet_quota + ?", quota), "updated_time": common.GetTimestamp()})
+		q := tx.Model(&Organization{}).Where("id = ?", child)
+		if reclaim {
+			q = q.Where("wallet_quota >= ?", quota)
+		} else {
+			q = q.Where("wallet_quota <= ?", common.MaxWalletQuota-quota)
+		}
+		res = q.Updates(map[string]any{"wallet_quota": gorm.Expr("wallet_quota + ?", delta), "updated_time": common.GetTimestamp()})
 		if res.Error != nil {
 			return res.Error
 		}
 		if res.RowsAffected != 1 {
 			return ErrDistributor
 		}
-		if err := insertLedger(tx, parent, child, quota, actor, LedgerTypeAllocate, trade, ""); err != nil {
+		if err := insertLedger(tx, from, to, quota, actor, kind, trade, reason); err != nil {
 			return err
 		}
-		return tx.Create(&OrgAuditLog{OrgId: parent, ActorUserId: actor, Action: "credit.allocate", Target: fmt.Sprintf("org:%d", child), Detail: fmt.Sprintf("quota=%d", quota), CreatedTime: common.GetTimestamp()}).Error
+		return tx.Create(&OrgAuditLog{OrgId: parent, ActorUserId: actor, Action: "credit." + kind, Target: fmt.Sprintf("org:%d", child), Detail: fmt.Sprintf("quota=%d request=%s %s", quota, trade, reason), CreatedTime: common.GetTimestamp()}).Error
 	})
 }

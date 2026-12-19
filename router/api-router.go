@@ -406,6 +406,8 @@ func SetApiRouter(router *gin.Engine) {
 			resellerRoute.GET("/children", controller.MySubResellers)
 			resellerRoute.POST("/children", middleware.CriticalRateLimit(), middleware.UserCriticalRateLimit("invite"), controller.InviteSubReseller)
 			resellerRoute.POST("/children/cancel", middleware.CriticalRateLimit(), controller.CancelDistributorOffer)
+			// Fork: distributor operating controls require a session.
+			resellerRoute.POST("/children/manage", middleware.CriticalRateLimit(), controller.ManageDistributor)
 			resellerRoute.POST("/children/grant", middleware.CriticalRateLimit(), controller.GrantSubReseller)
 			resellerRoute.PUT("/low-balance-threshold", controller.UpdateMyResellerLowBalanceThreshold)   // Fork: per-reseller low-balance alert threshold
 			resellerRoute.POST("/model-pricing-sheet/parse", controller.ResellerParseModelPricingSheet)   // Fork: parse .xlsx/.csv customer model & discount sheet

@@ -516,6 +516,7 @@ var accessTokenRouteRules = map[string]accessTokenRouteRule{
 	"GET /api/reseller/children":                accessTokenSessionRule,
 	"POST /api/reseller/children":               accessTokenSessionRule,
 	"POST /api/reseller/children/cancel":        accessTokenSessionRule,
+	"POST /api/reseller/children/manage":        accessTokenSessionRule,
 	"POST /api/reseller/children/grant":         accessTokenSessionRule,
 }
 

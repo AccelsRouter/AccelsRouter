@@ -196,7 +196,8 @@ export function CustomerOfferDialog(props: {
   }, [catalog, search, vendor, selectionFilter, selected, vendorOfModel])
 
   const ratioValidFor = (m: string, raw: string) => {
-    if (!raw.trim()) return true
+    if (!raw.trim())
+      return !self?.parent_reseller_id || ratioForModel(m, wholesale) <= 1
     const num = Number(raw)
     const floor = ratioForModel(m, wholesale)
     return twoDecimals(raw) && num > 0 && num <= 2 && num >= floor
@@ -610,15 +611,46 @@ export function CustomerOfferDialog(props: {
                                 ) : null
                               })()}
                               {expandedLimitModel === m && (
-                                <CustomOrgModelLimitFields
-                                  value={limitInputs[m] ?? emptyLimitDraft()}
-                                  onChange={(next) =>
-                                    setLimitInputs((prev) => ({
-                                      ...prev,
-                                      [m]: next,
-                                    }))
-                                  }
-                                />
+                                <>
+                                  {modelsQuery.data?.parent_model_limits?.[
+                                    m
+                                  ] && (
+                                    <p className='text-muted-foreground text-xs'>
+                                      {t('Shared parent limits')} ·{' '}
+                                      {formatLimitBadges(
+                                        limitToDraft(
+                                          modelsQuery.data.parent_model_limits[
+                                            m
+                                          ]
+                                        ),
+                                        t
+                                      ).join(' · ')}
+                                    </p>
+                                  )}
+                                  {modelsQuery.data?.reseller_model_limits?.[
+                                    m
+                                  ] && (
+                                    <p className='text-muted-foreground text-xs'>
+                                      {t('Distributor')} ·{' '}
+                                      {formatLimitBadges(
+                                        limitToDraft(
+                                          modelsQuery.data
+                                            .reseller_model_limits[m]
+                                        ),
+                                        t
+                                      ).join(' · ')}
+                                    </p>
+                                  )}
+                                  <CustomOrgModelLimitFields
+                                    value={limitInputs[m] ?? emptyLimitDraft()}
+                                    onChange={(next) =>
+                                      setLimitInputs((prev) => ({
+                                        ...prev,
+                                        [m]: next,
+                                      }))
+                                    }
+                                  />
+                                </>
                               )}
                             </div>
                           )}

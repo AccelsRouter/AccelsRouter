@@ -322,6 +322,7 @@ export type CustomerModels = {
   // Platform-set offerable tokens for the reseller (names or prefixes); empty = whole group.
   offerable: string[]
   model_limits?: Record<string, OrgModelLimit>
+  parent_model_limits?: Record<string, OrgModelLimit>
   reseller_model_limits?: Record<string, OrgModelLimit>
 }
 
@@ -337,6 +338,7 @@ export async function getCustomerModels(
     catalog: data.catalog ?? [],
     offerable: data.offerable ?? [],
     model_limits: data.model_limits,
+    parent_model_limits: data.parent_model_limits,
     reseller_model_limits: data.reseller_model_limits,
   }
 }
@@ -1040,7 +1042,10 @@ export type ResellerSettlementItem = {
   cost_quota: number
   commission_quota: number
   release_at: number
-  status: 'held' | 'payable' | 'paid'
+  held_quota: number
+  payable_quota: number
+  paid_quota: number
+  status: 'held' | 'payable' | 'paid' | 'mixed'
 }
 
 export type ResellerSettlementAdjustment = {
@@ -1157,6 +1162,9 @@ export type DistributorOffer = {
   expires_at: number
 }
 export type SubReseller = {
+  parent_paused: boolean
+  pending_percent: number
+  config_version: number
   id: number
   name: string
   status: string
@@ -1169,25 +1177,34 @@ export type SubReseller = {
 const offersUrl = '/api/organization/distributor-offers'
 const childrenUrl = '/api/reseller/children'
 
-export async function distributorOffers() {
+export type DistributorNetworkData = {
+  children: SubReseller[]
+  pending: DistributorOffer[]
+  manage_children: boolean
+  wallet_quota: number
+  catalog: string[]
+  rates: Record<string, number>
+}
+export async function distributorOffers(): Promise<DistributorOffer[]> {
   return unwrap(
     await api.get<ApiResp<DistributorOffer[]>>(offersUrl),
     'Distributor operation unavailable'
   )
 }
 
-export async function resolveDistributorOffer(id: number, accept: boolean) {
+export async function resolveDistributorOffer(
+  id: number,
+  accept: boolean
+): Promise<void> {
   assertOk(
     await api.post(offersUrl, { id, accept }),
     'Distributor operation unavailable'
   )
 }
 
-export async function listSubResellers() {
+export async function listSubResellers(): Promise<DistributorNetworkData> {
   return unwrap(
-    await api.get<
-      ApiResp<{ children: SubReseller[]; pending: DistributorOffer[] }>
-    >(childrenUrl),
+    await api.get<ApiResp<DistributorNetworkData>>(childrenUrl),
     'Distributor operation unavailable'
   )
 }
@@ -1196,14 +1213,14 @@ export async function inviteDistributor(
   user_id: number,
   name: string,
   percent: number
-) {
+): Promise<void> {
   assertOk(
     await api.post(childrenUrl, { user_id, name, percent }),
     'Distributor operation unavailable'
   )
 }
 
-export async function cancelDistributorOffer(id: number) {
+export async function cancelDistributorOffer(id: number): Promise<void> {
   assertOk(
     await api.post(childrenUrl + '/cancel', { id }),
     'Distributor operation unavailable'
@@ -1214,9 +1231,31 @@ export async function grantDistributor(
   child_id: number,
   quota: number,
   request_id: string
-) {
+): Promise<void> {
   assertOk(
     await api.post(childrenUrl + '/grant', { child_id, quota, request_id }),
+    'Distributor operation unavailable'
+  )
+}
+
+export type DistributorAction =
+  | 'pause'
+  | 'resume'
+  | 'price'
+  | 'accept'
+  | 'decline'
+  | 'reclaim'
+export async function changeDistributor(payload: {
+  action: DistributorAction
+  child_id?: number
+  request_id?: string
+  quota?: number
+  reason?: string
+  percent?: number
+  config_version?: number
+}): Promise<void> {
+  assertOk(
+    await api.post(childrenUrl + '/manage', payload),
     'Distributor operation unavailable'
   )
 }

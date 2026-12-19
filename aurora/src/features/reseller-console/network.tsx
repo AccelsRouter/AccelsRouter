@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { toIntlLocale } from '@/i18n/languages'
 import { Network } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { formatQuotaWithCurrency } from '@/lib/currency'
@@ -14,10 +15,12 @@ import {
   listSubResellers,
 } from '@/features/organization-console/api'
 import { MONEY_OPTS } from '@/features/organization-console/shared'
+import { DistributorActions } from './distributor-actions'
 import { GrantCreditDialog, InviteDistributorDialog } from './network-dialogs'
 
 export function DistributorNetwork(props: { id: number }) {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
+  const locale = toIntlLocale(i18n.resolvedLanguage || i18n.language)
   const client = useQueryClient()
   const list = useQuery({
     queryKey: ['sub-resellers', props.id],
@@ -32,6 +35,7 @@ export function DistributorNetwork(props: { id: number }) {
   })
   const rows = list.data?.children ?? []
   const sales = rows.reduce((n, row) => n + row.sales, 0)
+  const unused = rows.reduce((s, row) => s + Math.max(0, row.wallet_quota), 0)
   const cost = rows.reduce((n, row) => n + row.cost, 0)
   const money = (value: number) => formatQuotaWithCurrency(value, MONEY_OPTS)
 
@@ -48,8 +52,24 @@ export function DistributorNetwork(props: { id: number }) {
             )}
           </p>
         </div>
-        <InviteDistributorDialog id={props.id} />
+        <InviteDistributorDialog id={props.id} data={list.data} />
       </div>
+      {list.data && (
+        <div className='bg-muted/40 flex flex-wrap gap-4 rounded-xl border p-4 text-sm'>
+          <span>
+            {t('Wallet Balance')}{' '}
+            <strong>{money(list.data.wallet_quota)}</strong>
+          </span>
+          <span>
+            {t('Unused credit')} <strong>{money(unused)}</strong>
+          </span>
+          {unused > list.data.wallet_quota && (
+            <span className='text-destructive'>
+              {t('Unused credit exceeds your wallet balance.')}
+            </span>
+          )}
+        </div>
+      )}
       {list.data?.pending.map((offer) => (
         <div
           key={offer.id}
@@ -58,7 +78,7 @@ export function DistributorNetwork(props: { id: number }) {
           <Badge variant='secondary'>{t('Pending')}</Badge>
           <div className='flex-1'>
             <p className='font-medium'>
-              {offer.name} · {formatNumber(offer.percent)}%
+              {offer.name} · {formatNumber(offer.percent, locale)}%
             </p>
             <p className='text-muted-foreground text-sm'>
               {t('User ID')} #{offer.user_id} · {t('Expires at')}{' '}
@@ -85,6 +105,9 @@ export function DistributorNetwork(props: { id: number }) {
         />
       ) : (
         <>
+          <p className='text-muted-foreground text-xs'>
+            {t('This month')} · UTC+8
+          </p>
           <dl className='grid gap-3 sm:grid-cols-3'>
             {[
               [t('Wholesale sales'), money(sales)],
@@ -105,11 +128,13 @@ export function DistributorNetwork(props: { id: number }) {
                 <div className='min-w-44 flex-1'>
                   <span className='font-semibold'>{r.name}</span>{' '}
                   <Badge variant='outline'>
-                    {r.status === 'active' ? t('Active') : t('Suspended')}
+                    {r.status === 'active' && !r.parent_paused
+                      ? t('Active')
+                      : t('Suspended')}
                   </Badge>
                   <div className='text-muted-foreground mt-1 text-xs'>
                     #{r.id} · {t('Purchase rate')}{' '}
-                    {formatNumber((r.rates['*'] ?? 1) * 100)}%
+                    {formatNumber((r.rates['*'] ?? 1) * 100, locale)}%
                   </div>
                 </div>
                 <dl className='grid grow grid-cols-2 gap-3 text-sm tabular-nums'>
@@ -126,7 +151,20 @@ export function DistributorNetwork(props: { id: number }) {
                     <dd>{money(r.sales - r.cost)}</dd>
                   </div>
                 </dl>
-                <GrantCreditDialog id={props.id} child={r} />
+                <div className='flex flex-wrap gap-2'>
+                  <GrantCreditDialog
+                    id={props.id}
+                    child={r}
+                    wallet={list.data?.wallet_quota}
+                  />
+                  {list.data?.manage_children && (
+                    <DistributorActions
+                      id={props.id}
+                      child={r}
+                      data={list.data}
+                    />
+                  )}
+                </div>
               </div>
             ))}
           </div>

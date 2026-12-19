@@ -357,3 +357,15 @@ func RecordOrgModelUsageForLimits(orgID, resellerOrgID int, modelName string, to
 		recordLayer(resellerOrgID, costQuota)
 	}
 }
+
+// CatalogModelLimits exposes only limits that apply to this customer's
+// catalog, including canonical aliases used at request time.
+func CatalogModelLimits(limits map[string]model.OrgModelLimit, catalog []string) map[string]model.OrgModelLimit {
+	out := make(map[string]model.OrgModelLimit)
+	for _, name := range catalog {
+		if _, limit, ok := resolveOrgModelLimit(limits, name); ok {
+			out[name] = limit
+		}
+	}
+	return out
+}

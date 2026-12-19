@@ -51,12 +51,17 @@ type ResellerModelCatalogItem struct {
 // ResellerModelCatalogResponse is the admin-only payload for model-first
 // reseller configuration.
 type ResellerModelCatalogResponse struct {
-	ResellerOrgId int                        `json:"reseller_org_id"`
-	BoundChannels []int                      `json:"bound_channels"`
-	Fallback      bool                       `json:"fallback"`
-	AffinityOff   bool                       `json:"affinity_off"`
-	Vendors       []string                   `json:"vendors"`
-	Models        []ResellerModelCatalogItem `json:"models"`
+	ParentName      string                     `json:"parent_name,omitempty"`
+	EffectiveModels []string                   `json:"effective_models"`
+	InheritedModels []string                   `json:"inherited_models"`
+	RouteModels     []string                   `json:"route_models"`
+	BelowCost       int                        `json:"below_cost"`
+	ResellerOrgId   int                        `json:"reseller_org_id"`
+	BoundChannels   []int                      `json:"bound_channels"`
+	Fallback        bool                       `json:"fallback"`
+	AffinityOff     bool                       `json:"affinity_off"`
+	Vendors         []string                   `json:"vendors"`
+	Models          []ResellerModelCatalogItem `json:"models"`
 }
 
 // BuildResellerModelCatalog aggregates every model served by enabled platform

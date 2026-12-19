@@ -236,6 +236,9 @@ func oudAccumulate(m map[string]*OrgUsageBucket, key string, r oudRow) {
 // GetOrgUsageFromDaily builds an org's usage report from the immutable rollup:
 // by workspace, by model, by member — with standard / charged (retail) / cost.
 func GetOrgUsageFromDaily(orgId int, from, to int64) (*OrgUsageReport, error) {
+	return GetCustomerUsageForReseller(orgId, 0, from, to)
+}
+func GetCustomerUsageForReseller(orgId, reseller int, from, to int64) (*OrgUsageReport, error) {
 	report := &OrgUsageReport{
 		OrgId:       orgId,
 		From:        from,
@@ -244,7 +247,12 @@ func GetOrgUsageFromDaily(orgId int, from, to int64) (*OrgUsageReport, error) {
 		ByModel:     []OrgUsageBucket{},
 		ByMember:    []OrgUsageBucket{},
 	}
-	rows, err := fetchOrgUsageDaily("org_id = ?", []any{orgId}, from, to)
+	where, args := "org_id = ?", []any{orgId}
+	if reseller > 0 {
+		where += " AND reseller_org_id = ?"
+		args = append(args, reseller)
+	}
+	rows, err := fetchOrgUsageDaily(where, args, from, to)
 	if err != nil {
 		return nil, err
 	}

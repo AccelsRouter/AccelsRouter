@@ -24,6 +24,7 @@ sees a short placeholder.
 */
 import { useMemo, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
+import { useNavigate } from '@tanstack/react-router'
 import { Loader2, Search } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { formatQuotaWithCurrency } from '@/lib/currency'
@@ -55,6 +56,7 @@ import { LedgerTab } from '@/features/organization-console/ledger-tab'
 import { usePricingData } from '@/features/pricing/hooks'
 import { ResellerBindingsSection } from '@/features/reseller-binding/reseller-bindings-tab'
 import { CustomerPayments } from './customer-payments'
+import { PendingRate } from './distributor-actions'
 import { EarningsTab } from './earnings-tab'
 import { DistributorNetwork } from './network'
 import { ResellerRecordsTab } from './records-tab'
@@ -63,7 +65,8 @@ import { ResellerUsageTab } from './usage-tab'
 
 export function ResellerConsole({ initialTab }: { initialTab?: string }) {
   const { t } = useTranslation()
-  const [tab, setTab] = useState(initialTab || 'customers')
+  const navigate = useNavigate()
+  const requested = initialTab || 'customers'
   const [auditPage, setAuditPage] = useState(1)
   const [topUpOpen, setTopUpOpen] = useState(false)
   const [wholesaleOpen, setWholesaleOpen] = useState(false)
@@ -81,6 +84,33 @@ export function ResellerConsole({ initialTab }: { initialTab?: string }) {
   })
 
   const isReseller = self?.type === 'reseller'
+  const paused = self?.status === 'suspended' || self?.parent_paused
+  const earnings =
+    !!self?.can_view_earnings ||
+    !!self?.direct_pay_enabled ||
+    !self?.parent_reseller_id
+  const destinations: string[][] = []
+  if (!paused) {
+    destinations.push(['customers', t('Customers')])
+    if (!self?.parent_reseller_id)
+      destinations.push(['network', t('Tier 2 distributors')])
+    destinations.push(
+      ['keys', t('API Keys')],
+      ['models', t('Available models')],
+      ['usage', t('Usage')],
+      ['records', t('Call Records')]
+    )
+  }
+  if (earnings) destinations.push(['earnings', t('Earnings')])
+  destinations.push(['ledger', t('Ledger')], ['audit', t('Audit')])
+  const tab = destinations.some(([key]) => key === requested)
+    ? requested
+    : destinations[0][0]
+  const setTab = (next: string) =>
+    void navigate({
+      to: '/organization',
+      search: { view: 'reseller', tab: next },
+    })
   const pricing = usePricingData(isReseller)
 
   const wholesaleItems = useMemo(() => {
@@ -121,7 +151,7 @@ export function ResellerConsole({ initialTab }: { initialTab?: string }) {
   return (
     <SectionPageLayout>
       <SectionPageLayout.Title>{t('Distributor')}</SectionPageLayout.Title>
-      {self && isReseller && (
+      {self && isReseller && !paused && (
         <SectionPageLayout.Actions>
           {!self.parent_reseller_id && (
             <Button size='sm' onClick={() => setTopUpOpen(true)}>
@@ -166,12 +196,8 @@ export function ResellerConsole({ initialTab }: { initialTab?: string }) {
                       {t('Tier 1 distributor')} #{self.parent_reseller_id}
                     </span>
                   )}
-                  <Badge
-                    variant={
-                      self.status === 'active' ? 'outline' : 'destructive'
-                    }
-                  >
-                    {self.status === 'active' ? t('Active') : t('Suspended')}
+                  <Badge variant={!paused ? 'outline' : 'destructive'}>
+                    {!paused ? t('Active') : t('Suspended')}
                   </Badge>
                   {wholesaleItems.length > 0 && (
                     <button
@@ -208,42 +234,57 @@ export function ResellerConsole({ initialTab }: { initialTab?: string }) {
                 <span className='text-lg font-bold tabular-nums'>
                   {formatQuotaWithCurrency(self.wallet_quota)}
                 </span>
-                <OrgLowBalanceSetting
-                  scope='reseller'
-                  threshold={self.low_balance_threshold ?? 0}
-                  effectiveThreshold={self.effective_low_balance_threshold ?? 0}
-                />
+                {!paused && (
+                  <OrgLowBalanceSetting
+                    scope='reseller'
+                    threshold={self.low_balance_threshold ?? 0}
+                    effectiveThreshold={
+                      self.effective_low_balance_threshold ?? 0
+                    }
+                  />
+                )}
               </div>
             </div>
 
-            <Tabs
-              value={
-                self.parent_reseller_id &&
-                (tab === 'network' ||
-                  (tab === 'earnings' && !self.direct_pay_enabled))
-                  ? 'customers'
-                  : tab
-              }
-              onValueChange={setTab}
-            >
-              <TabsList className='max-w-full justify-start overflow-x-auto group-data-horizontal/tabs:h-auto [&>button]:shrink-0'>
-                <TabsTrigger value='customers'>{t('Customers')}</TabsTrigger>
-                {!self.parent_reseller_id && (
-                  <TabsTrigger value='network'>
-                    {t('Tier 2 distributors')}
+            <PendingRate org={self} />
+            {paused && (
+              <p role='status' className='rounded-xl border p-3 text-sm'>
+                {t('Suspended')} ·{' '}
+                {t('Direct-pay customers keep access to their own balance.')}
+              </p>
+            )}
+            {requested !== tab && initialTab && (
+              <p role='status'>
+                {t('This page is unavailable for your current role.')}
+              </p>
+            )}
+            <Tabs value={tab} onValueChange={setTab}>
+              <select
+                className='bg-background h-10 w-full rounded-lg border px-3 md:hidden'
+                aria-label={t('Distributor')}
+                value={tab}
+                onChange={(e) => setTab(e.target.value)}
+              >
+                {destinations.map(([key, label]) => (
+                  <option value={key} key={key}>
+                    {label}
+                  </option>
+                ))}
+              </select>
+              <TabsList className='hidden max-w-full justify-start overflow-x-auto md:flex'>
+                {destinations.map(([key, label]) => (
+                  <TabsTrigger
+                    key={key}
+                    value={key}
+                    className={
+                      ['keys', 'earnings', 'audit'].includes(key)
+                        ? 'ml-2 border-l pl-3'
+                        : ''
+                    }
+                  >
+                    {label}
                   </TabsTrigger>
-                )}
-                <TabsTrigger value='keys'>{t('API Keys')}</TabsTrigger>
-                <TabsTrigger value='models'>
-                  {t('Available models')}
-                </TabsTrigger>
-                <TabsTrigger value='usage'>{t('Usage')}</TabsTrigger>
-                <TabsTrigger value='records'>{t('Call Records')}</TabsTrigger>
-                {(self.direct_pay_enabled || !self.parent_reseller_id) && (
-                  <TabsTrigger value='earnings'>{t('Earnings')}</TabsTrigger>
-                )}
-                <TabsTrigger value='ledger'>{t('Ledger')}</TabsTrigger>
-                <TabsTrigger value='audit'>{t('Audit')}</TabsTrigger>
+                ))}
               </TabsList>
               {!self.parent_reseller_id && (
                 <TabsContent value='network' className='pt-4'>
@@ -289,7 +330,7 @@ export function ResellerConsole({ initialTab }: { initialTab?: string }) {
               <TabsContent value='records' className='pt-4'>
                 <ResellerRecordsTab />
               </TabsContent>
-              {(self.direct_pay_enabled || !self.parent_reseller_id) && (
+              {earnings && (
                 <TabsContent value='earnings' className='pt-4'>
                   <EarningsTab />
                 </TabsContent>
@@ -301,7 +342,7 @@ export function ResellerConsole({ initialTab }: { initialTab?: string }) {
                     queryKey='reseller-ledger'
                     selfOrgId={self.id}
                   />
-                  {self.direct_pay_enabled && <CustomerPayments />}
+                  {self.direct_pay_enabled && !paused && <CustomerPayments />}
                 </div>
               </TabsContent>
               <TabsContent value='audit' className='pt-4'>

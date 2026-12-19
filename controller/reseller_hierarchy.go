@@ -40,6 +40,22 @@ func ResolveDistributorOffer(c *gin.Context) {
 		common.ApiErrorT(c, "Distributor operation unavailable")
 		return
 	}
+	if *req.Accept {
+		var offer model.SubResellerOffer
+		if err := model.DB.Where("id = ? AND user_id = ?", req.Id, c.GetInt("id")).First(&offer).Error; err != nil {
+			distributorFailure(c, err)
+			return
+		}
+		parent, err := model.GetOrganizationById(offer.ParentId)
+		if err != nil {
+			distributorFailure(c, err)
+			return
+		}
+		if !distributorQuoteAvailable(parent, nil, offer.Percent) {
+			distributorFailure(c, model.ErrDistributor)
+			return
+		}
+	}
 	if err := model.ResolveSubResellerOffer(req.Id, c.GetInt("id"), *req.Accept); err != nil {
 		distributorFailure(c, err)
 		return
@@ -56,7 +72,12 @@ func MySubResellers(c *gin.Context) {
 		common.ApiErrorT(c, "Distributor operation unavailable")
 		return
 	}
-	rows, err := model.SubResellers(p.Id)
+	start, _, err := model.SettlementPeriodBounds(model.SettlementPeriodOf(common.GetTimestamp()))
+	if err != nil {
+		distributorFailure(c, err)
+		return
+	}
+	rows, err := model.SubResellersSince(p.Id, start)
 	if err != nil {
 		distributorFailure(c, err)
 		return
@@ -66,7 +87,7 @@ func MySubResellers(c *gin.Context) {
 		distributorFailure(c, err)
 		return
 	}
-	common.ApiSuccess(c, gin.H{"children": rows, "pending": pending})
+	common.ApiSuccess(c, gin.H{"children": rows, "pending": pending, "manage_children": p.ManageChildren, "wallet_quota": p.WalletQuota, "catalog": resellerOfferableModels(p, "default"), "rates": model.ParseWholesaleRatios(p.WholesaleRatios)})
 }
 
 func CancelDistributorOffer(c *gin.Context) {
@@ -110,6 +131,10 @@ func InviteSubReseller(c *gin.Context) {
 		common.ApiErrorT(c, "Distributor operation unavailable")
 		return
 	}
+	if !distributorQuoteAvailable(p, nil, req.Percent) {
+		distributorFailure(c, model.ErrDistributor)
+		return
+	}
 	if err := model.InviteSubReseller(p.Id, c.GetInt("id"), req.User, req.Name, req.Percent); err != nil {
 		distributorFailure(c, err)
 		return
@@ -138,6 +163,93 @@ func GrantSubReseller(c *gin.Context) {
 	if err := model.GrantSubReseller(p.Id, req.Child, c.GetInt("id"), req.Quota, req.Request); err != nil {
 		distributorFailure(c, err)
 		return
+	}
+	common.ApiSuccess(c, true)
+}
+
+// Pricing preview uses exactly the inherited routes and cost floor that
+// will be checked again by the relay. Only the parent can see its costs.
+func distributorQuoteAvailable(parent, child *model.Organization, percent int) bool {
+	if parent == nil || parent.ParentResellerId != 0 || parent.Type != model.OrgTypeReseller || parent.Status != model.OrgStatusActive {
+		return false
+	}
+	draft := model.Organization{ParentResellerId: parent.Id, Type: model.OrgTypeReseller}
+	if child != nil {
+		draft = *child
+	}
+	rates := model.ParseWholesaleRatios(draft.WholesaleRatios)
+	rates["*"] = float64(percent) / 100
+	draft.WholesaleRatios, _ = model.MarshalWholesaleRatios(rates)
+	catalog := distributorRouteCatalog(parent, "default")
+	if draft.Id != 0 {
+		catalog = distributorRouteCatalog(&draft, "default")
+	}
+	return len(affordableDistributorModels(parent, &draft, catalog)) > 0
+}
+
+func ManageDistributor(c *gin.Context) {
+	if _, ok := middleware.GetSessionAuthIdentity(c); !ok {
+		distributorFailure(c, model.ErrDistributor)
+		return
+	}
+	org, ok := callerReseller(c)
+	if !ok {
+		return
+	}
+	var req struct {
+		Child   int    `json:"child_id"`
+		Action  string `json:"action"`
+		Percent int    `json:"percent"`
+		Version *int64 `json:"config_version"`
+		Reason  string `json:"reason"`
+		Quota   int    `json:"quota"`
+		Request string `json:"request_id"`
+	}
+	if c.ShouldBindJSON(&req) != nil {
+		distributorFailure(c, model.ErrDistributor)
+		return
+	}
+	parent, child := org.Id, req.Child
+	if req.Action == "accept" || req.Action == "decline" {
+		parent, child = org.ParentResellerId, org.Id
+		if parent <= 0 {
+			distributorFailure(c, model.ErrDistributor)
+			return
+		}
+	} else if org.ParentResellerId != 0 || child <= 0 {
+		distributorFailure(c, model.ErrDistributor)
+		return
+	}
+	if req.Action == "reclaim" {
+		if err := model.ChangeChildCredit(parent, child, c.GetInt("id"), req.Quota, req.Request, true, req.Reason); err != nil {
+			distributorFailure(c, err)
+			return
+		}
+	} else {
+		if req.Version == nil {
+			distributorFailure(c, model.ErrDistributor)
+			return
+		}
+		if req.Action == "price" || req.Action == "accept" {
+			p, err := model.GetOrganizationById(parent)
+			if err != nil {
+				distributorFailure(c, err)
+				return
+			}
+			sub, err := model.GetOrganizationById(child)
+			if err != nil {
+				distributorFailure(c, err)
+				return
+			}
+			if sub == nil || sub.ParentResellerId != parent || !distributorQuoteAvailable(p, sub, req.Percent) {
+				distributorFailure(c, model.ErrDistributor)
+				return
+			}
+		}
+		if err := model.ChangeDistributorTerms(parent, child, c.GetInt("id"), req.Action, req.Percent, *req.Version, req.Reason); err != nil {
+			distributorFailure(c, err)
+			return
+		}
 	}
 	common.ApiSuccess(c, true)
 }

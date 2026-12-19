@@ -36,7 +36,21 @@ func callerReseller(c *gin.Context) (*model.Organization, bool) {
 		common.ApiErrorMsg(c, "仅分销商组织可访问")
 		return nil, false
 	}
-	if org.Status == model.OrgStatusSuspended {
+	if org.ParentResellerId > 0 && c.Request.Method != "GET" {
+		parent, err := model.GetOrganizationById(org.ParentResellerId)
+		if err != nil || parent == nil || parent.Status != model.OrgStatusActive || parent.ParentResellerId != 0 || parent.Type != model.OrgTypeReseller {
+			distributorFailure(c, model.ErrDistributor)
+			return nil, false
+		}
+	}
+	if org.Status == model.OrgStatusSuspended || org.ParentPaused {
+		switch c.FullPath() {
+		case "/api/organization/reseller/self", "/api/reseller/earnings", "/api/reseller/settlements", "/api/reseller/settlements/adjustments", "/api/reseller/payouts", "/api/reseller/audit", "/api/organization/reseller/ledger":
+			if c.Request.Method == "GET" {
+				return org, true
+			}
+		}
+
 		common.ApiErrorMsg(c, "组织已被暂停")
 		return nil, false
 	}
@@ -310,7 +324,7 @@ func GetMyCustomerUsage(c *gin.Context) {
 		return
 	}
 	// Immutable rollup already carries the actual charged (retail) per row.
-	report, err := model.GetOrgUsageFromDaily(customerId, from, to)
+	report, err := model.GetCustomerUsageForReseller(customerId, reseller.Id, from, to)
 	if err != nil {
 		common.ApiError(c, err)
 		return
@@ -592,16 +606,18 @@ func resellerOfferableModels(reseller *model.Organization, group string) []strin
 		common.SysError("distributor catalog lookup failed: " + err.Error())
 		return []string{}
 	}
-	if parent == nil || parent.Type != model.OrgTypeReseller || parent.Status != model.OrgStatusActive || parent.ParentResellerId != 0 {
+	if parent == nil || parent.Type != model.OrgTypeReseller || parent.ParentResellerId != 0 {
 		return []string{}
 	}
+	return affordableDistributorModels(parent, reseller, catalog)
+}
+func affordableDistributorModels(parent, reseller *model.Organization, catalog []string) []string {
 	allowed := parent.AllowedModelSet()
-	if allowed == nil {
-		return catalog
-	}
+	cost := model.ParseWholesaleRatios(parent.WholesaleRatios)
+	buy := model.ParseWholesaleRatios(reseller.WholesaleRatios)
 	filtered := make([]string, 0, len(catalog))
 	for _, name := range catalog {
-		if model.ModelAllowedBy(allowed, name, ratio_setting.FormatMatchingModelName(name)) {
+		if model.ModelAllowedBy(allowed, name, ratio_setting.FormatMatchingModelName(name)) && model.WholesaleRatioFor(name, buy) >= model.WholesaleRatioFor(name, cost) {
 			filtered = append(filtered, name)
 		}
 	}
@@ -614,6 +630,7 @@ func distributorRouteCatalog(reseller *model.Organization, group string) []strin
 			if effective, _, err := model.ResellerEffectiveModels(reseller, cfg.ChannelIdList, cfg.RuleList); err == nil {
 				return effective
 			}
+			return []string{}
 		}
 	}
 	if group == "" {
@@ -637,15 +654,26 @@ func GetMyCustomerModels(c *gin.Context) {
 		common.ApiErrorMsg(c, "客户组织不存在")
 		return
 	}
+	catalog := resellerOfferableModels(reseller, customer.PriceGroup)
+	var parentLimits map[string]model.OrgModelLimit
+	if reseller.ParentResellerId > 0 {
+		parent, err := model.GetOrganizationById(reseller.ParentResellerId)
+		if err != nil || parent == nil {
+			distributorFailure(c, model.ErrDistributor)
+			return
+		}
+		parentLimits = model.ParseOrgModelLimits(parent.ModelLimits)
+	}
 	common.ApiSuccess(c, gin.H{
-		"allowed": customer.AllowedModelList(),
-		"catalog": resellerOfferableModels(reseller, customer.PriceGroup),
+		"parent_model_limits": service.CatalogModelLimits(parentLimits, catalog),
+		"allowed":             customer.AllowedModelList(),
+		"catalog":             catalog,
 		// The platform's offerable tokens for this reseller (exact names or
 		// prefixes); empty = the whole group catalog. Lets the console show
 		// which token admits each catalog model.
 		"offerable":             reseller.AllowedModelList(),
 		"model_limits":          model.ParseOrgModelLimits(customer.ModelLimits),
-		"reseller_model_limits": model.ParseOrgModelLimits(reseller.ModelLimits),
+		"reseller_model_limits": service.CatalogModelLimits(model.ParseOrgModelLimits(reseller.ModelLimits), catalog),
 	})
 }
 
@@ -717,6 +745,20 @@ func validateCustomerOffer(reseller *model.Organization, catalog []string, assig
 		callable = model.OfferableCatalog(catalog, set)
 	}
 	wholesale := model.ParseWholesaleRatios(reseller.WholesaleRatios)
+	if reseller.ParentResellerId > 0 {
+		if len(callable) == 0 {
+			return nil, "No available models"
+		}
+		normalized := map[string]float64{}
+		for raw, value := range discounts {
+			normalized[strings.ToLower(strings.TrimSpace(raw))] = value
+		}
+		for _, name := range callable {
+			if model.RetailDiscountFor(name, normalized) < model.WholesaleRatioFor(name, wholesale) {
+				return nil, fmt.Sprintf("客户售价低于进价: %s", name)
+			}
+		}
+	}
 	for token, ratio := range discounts {
 		if ratio <= 0 || ratio > 2 {
 			return nil, "折扣比例必须在 (0,2] 之间: " + token
@@ -918,9 +960,31 @@ func GetMyResellerOrg(c *gin.Context) {
 	if !ok {
 		return
 	}
+	month, err := model.DistributorMonthSummary(reseller.Id, common.GetTimestamp())
+	if err != nil {
+		common.SysError(fmt.Sprintf("distributor month unavailable (%T)", err))
+	}
+	catalog := resellerOfferableModels(reseller, reseller.PriceGroup)
+	canViewEarnings := reseller.ParentResellerId == 0 || reseller.DirectPayEnabled
+	if !canViewEarnings && month != nil {
+		canViewEarnings = month.Commission != 0 || month.Fees != 0
+	}
+	if !canViewEarnings {
+		var count int64
+		if err := model.DB.Model(&model.ResellerSettlementItem{}).Where("reseller_org_id = ?", reseller.Id).Limit(1).Count(&count).Error; err == nil {
+			canViewEarnings = count > 0
+		}
+	}
 	common.ApiSuccess(c, gin.H{
+		"catalog":            catalog,
 		"id":                 reseller.Id,
 		"parent_reseller_id": reseller.ParentResellerId,
+		"pending_percent":    reseller.PendingPercent,
+		"parent_paused":      reseller.ParentPaused,
+		"config_version":     reseller.ConfigVersion,
+		"month":              month,
+		"can_view_earnings":  canViewEarnings,
+		"model_scope":        reseller.ModelScope,
 		"name":               reseller.Name,
 		"type":               reseller.Type,
 		"status":             reseller.Status,

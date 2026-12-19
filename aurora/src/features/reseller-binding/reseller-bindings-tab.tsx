@@ -9,7 +9,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Loader2, RefreshCw, UserPlus } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
-import { ratioForModel } from '@/lib/wholesale-ratio'
+import { seriesFloor } from '@/lib/wholesale-ratio'
 import { Button } from '@/components/ui/button'
 import {
   Dialog,
@@ -394,7 +394,9 @@ function OfferDialog(props: {
               <ModelRatioRows
                 key={seededFor ?? 'closed'}
                 initial={{}}
-                floorFor={(token) => ratioForModel(token, wholesale)}
+                floorFor={(token) =>
+                  seriesFloor(token, self?.catalog ?? [], wholesale)
+                }
                 onChange={(map, ok) => {
                   setDiscounts(map)
                   setValid(ok)

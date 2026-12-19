@@ -42,7 +42,8 @@ func AdminListOrgCustomers(c *gin.Context) {
 // AdminListOrganizations — GET /api/admin/organizations
 func AdminListOrganizations(c *gin.Context) {
 	page := common.GetPageQuery(c)
-	orgs, total, err := model.ListOrganizations(page.GetStartIdx(), page.GetPageSize(), c.Query("category"))
+	parent, _ := strconv.Atoi(c.Query("parent"))
+	orgs, total, err := model.SearchOrganizations(page.GetStartIdx(), page.GetPageSize(), c.Query("category"), c.Query("search"), parent, c.Query("state"))
 	if err != nil {
 		common.ApiError(c, err)
 		return
@@ -139,6 +140,9 @@ func AdminCreateOrganization(c *gin.Context) {
 }
 
 type adminUpdateOrgRequest struct {
+	ManageChildren  *bool                           `json:"manage_children"`
+	ModelScope      *string                         `json:"model_scope"`
+	ConfigVersion   *int64                          `json:"config_version"`
 	Name            *string                         `json:"name"`
 	PriceGroup      *string                         `json:"price_group"`
 	Status          *string                         `json:"status"`
@@ -262,17 +266,43 @@ func AdminUpdateOrganization(c *gin.Context) {
 		}
 		fields["direct_pay_enabled"] = *req.DirectPayEnabled
 	}
+	if req.ManageChildren != nil {
+		if before.Type != model.OrgTypeReseller || before.ParentResellerId != 0 {
+			distributorFailure(c, model.ErrDistributor)
+			return
+		}
+		fields["manage_children"] = *req.ManageChildren
+	}
+	if req.ModelScope != nil {
+		mode := *req.ModelScope
+		if before.ParentResellerId == 0 || (mode != "none" && mode != "inherit" && mode != "custom") {
+			distributorFailure(c, model.ErrDistributor)
+			return
+		}
+		if mode == "custom" {
+			if fields["allowed_models"] == nil || fields["allowed_models"] == "" || fields["allowed_models"] == "[]" {
+				distributorFailure(c, model.ErrDistributor)
+				return
+			}
+		} else {
+			fields["allowed_models"] = ""
+		}
+		fields["model_scope"] = mode
+	}
+	if req.WholesaleRatios != nil && before.ParentResellerId > 0 && fields["wholesale_ratios"] != before.WholesaleRatios {
+		fields["pending_percent"] = 0
+	}
 	if len(fields) == 0 {
 		common.ApiSuccess(c, nil)
 		return
 	}
-	if err := model.UpdateOrganizationFields(id, fields); err != nil {
+	if err := model.UpdateOrganizationVersion(id, req.ConfigVersion, fields); err != nil {
 		common.ApiError(c, err)
 		return
 	}
 	// Suspension and model-allow changes must reflect on the hot path for the
 	// org's accounts at once (both are enforced from the cached OrgPayerInfo).
-	if req.Status != nil || req.AllowedModels != nil || req.ModelLimits != nil {
+	if req.ModelScope != nil || req.Status != nil || req.AllowedModels != nil || req.ModelLimits != nil {
 		invalidateOrgAccountsCache(id)
 	}
 	model.RecordOrgAudit(id, c.GetInt("id"), "org.update", fmt.Sprintf("org:%d", id), orgUpdateAuditDetail(before, fields))
@@ -292,6 +322,8 @@ func orgUpdateAuditDetail(before *model.Organization, fields map[string]any) str
 	changes := map[string]any{}
 	for key, value := range fields {
 		switch key {
+		case "manage_children", "model_scope":
+			changes[key] = value
 		case "name":
 			if value != before.Name {
 				changes[key] = value

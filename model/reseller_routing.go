@@ -538,7 +538,7 @@ func ResellerEffectiveModels(reseller *Organization, boundChannelIds []int, rule
 	for m := range served {
 		servedList = append(servedList, m)
 	}
-	effective, uncovered = splitCoverage(servedList, parseAllowedModels(reseller.AllowedModels))
+	effective, uncovered = splitCoverage(servedList, reseller.AllowedModelSet())
 	return effective, uncovered, nil
 }
 
@@ -596,11 +596,10 @@ func splitCoverage(served []string, allowed map[string]bool) (effective []string
 		}
 	}
 	for token := range allowed {
-		want := strings.ToLower(strings.TrimSpace(token))
+		one := map[string]bool{token: true}
 		hit := false
 		for _, m := range served {
-			have := strings.ToLower(m)
-			if have == want || strings.HasPrefix(have, want) {
+			if ModelAllowedBy(one, m, "") {
 				hit = true
 				break
 			}

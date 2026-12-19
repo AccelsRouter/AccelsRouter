@@ -443,7 +443,7 @@ func tryOrgBillingSession(c *gin.Context, relayInfo *relaycommon.RelayInfo, preC
 	if info == nil {
 		return nil, nil // token not bound to a workspace — personal billing
 	}
-	if info.OrgStatus != model.OrgStatusActive {
+	if info.OrgStatus != model.OrgStatusActive || !model.ModelAllowedBy(info.DistributorModels, relayInfo.OriginModelName, "") {
 		return nil, types.NewErrorWithStatusCode(
 			fmt.Errorf("所属组织已被暂停"),
 			types.ErrorCodeInsufficientUserQuota, http.StatusForbidden,
@@ -505,8 +505,8 @@ func tryOrgBillingSession(c *gin.Context, relayInfo *relaycommon.RelayInfo, preC
 		if e != nil {
 			return nil, types.NewError(e, types.ErrorCodeQueryDataError, types.ErrOptionWithSkipRetry())
 		}
-		invalidParent := parent == nil || parent.Type != model.OrgTypeReseller || parent.ParentResellerId != 0 || parent.Status != model.OrgStatusActive
-		childSuspended := info.ResellerOrgId > 0 && info.ResellerOrgStatus != model.OrgStatusActive
+		invalidParent := parent == nil || parent.Type != model.OrgTypeReseller || parent.ParentResellerId != 0 || (!info.DirectPay && parent.Status != model.OrgStatusActive)
+		childSuspended := !info.DirectPay && info.ResellerOrgId > 0 && info.ResellerOrgStatus != model.OrgStatusActive
 		if invalidParent || childSuspended || !model.ModelAllowedBy(parent.AllowedModelSet(), relayInfo.OriginModelName, ratio_setting.FormatMatchingModelName(relayInfo.OriginModelName)) {
 			return nil, types.NewErrorWithStatusCode(errors.New(i18n.T(c, i18n.MsgDistributorUnavailable)), types.ErrorCodeInsufficientUserQuota, http.StatusForbidden, types.ErrOptionWithSkipRetry())
 		}

@@ -42,8 +42,6 @@ import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import { useAuthStore } from '@/stores/auth-store'
 import { getUserModels } from '@/lib/api'
-import { formatQuotaWithCurrency } from '@/lib/currency'
-import { distributorTierLabel } from '@/lib/distributor'
 import { handleServerError } from '@/lib/handle-server-error'
 import { MOTION_TRANSITION } from '@/lib/motion'
 import { ROLE } from '@/lib/roles'
@@ -73,6 +71,7 @@ import { AnnouncementsPanel } from './announcements-panel'
 import { ApiInfoPanel } from './api-info-panel'
 import { FAQPanel } from './faq-panel'
 import { PerformanceHealthPanel } from './performance-health-panel'
+import { RoleWorkspace } from './role-workspace'
 import { SummaryCards } from './summary-cards'
 import { UptimePanel } from './uptime-panel'
 
@@ -747,136 +746,12 @@ export function OverviewDashboard() {
       <SectionPageLayout.Content>
         <div className='flex flex-col gap-4'>
           {context && !distributor && <DistributorInvitations />}
-          {isAdmin && (
-            <section className='bg-card flex flex-wrap items-center gap-3 rounded-2xl border p-5'>
-              <h2 className='mr-auto flex items-center gap-2 font-semibold'>
-                <ShieldCheck className='text-primary size-5' />
-                {t('Platform administration')}
-              </h2>
-              <Button variant='outline' render={<Link to='/organizations' />}>
-                {t('Organizations')}
-              </Button>
-              <Button variant='outline' render={<Link to='/channels' />}>
-                {t('Channels')}
-              </Button>
-              <Button variant='outline' render={<Link to='/usage-logs' />}>
-                {t('Usage Logs')}
-              </Button>
-            </section>
-          )}
-          {(distributor || member) && (
-            <section className='from-primary/5 to-card space-y-5 rounded-2xl border bg-gradient-to-br p-5 sm:p-6'>
-              <div className='flex flex-wrap items-center justify-between gap-4'>
-                <div>
-                  <p className='text-muted-foreground text-sm'>
-                    {distributor
-                      ? distributorTierLabel(context?.parent_reseller_id, t)
-                      : t('My Organization')}
-                  </p>
-                  <h2 className='mt-1 text-xl font-semibold'>
-                    {business.data?.name || user?.username}
-                  </h2>
-                </div>
-                {business.data && (
-                  <div>
-                    <p className='text-muted-foreground text-sm'>
-                      {context?.parent_reseller_id
-                        ? t('Available credit')
-                        : t('Wallet Balance')}
-                    </p>
-                    <p className='mt-1 text-xl font-semibold tabular-nums'>
-                      {formatQuotaWithCurrency(business.data.wallet_quota)}
-                    </p>
-                  </div>
-                )}
-              </div>
-              <div className='flex flex-wrap gap-2'>
-                {distributor && (
-                  <Button
-                    render={
-                      <Link
-                        to='/organization'
-                        search={{ view: 'reseller', tab: 'customers' }}
-                      />
-                    }
-                  >
-                    {t('Customers')}
-                  </Button>
-                )}
-                {distributor && !context?.parent_reseller_id && (
-                  <Button
-                    variant='outline'
-                    render={
-                      <Link
-                        to='/organization'
-                        search={{ view: 'reseller', tab: 'network' }}
-                      />
-                    }
-                  >
-                    {t('Tier 2 distributors')}
-                  </Button>
-                )}
-                <Button
-                  variant={distributor ? 'outline' : 'default'}
-                  render={
-                    <Link
-                      to='/organization'
-                      search={{
-                        view: distributor ? 'reseller' : 'org',
-                        tab: 'keys',
-                      }}
-                    />
-                  }
-                >
-                  <KeyRound />
-                  {t('API Keys')}
-                </Button>
-                {(distributor ||
-                  business.data?.is_owner ||
-                  business.data?.role === 'admin') && (
-                  <Button
-                    variant='outline'
-                    render={
-                      <Link
-                        to='/organization'
-                        search={{
-                          view: distributor ? 'reseller' : 'org',
-                          tab: 'usage',
-                        }}
-                      />
-                    }
-                  >
-                    {t('Usage')}
-                  </Button>
-                )}
-                {distributor &&
-                  (!context?.parent_reseller_id ||
-                    business.data?.direct_pay_enabled) && (
-                    <Button
-                      variant='outline'
-                      render={
-                        <Link
-                          to='/organization'
-                          search={{ view: 'reseller', tab: 'earnings' }}
-                        />
-                      }
-                    >
-                      {t('Earnings')}
-                    </Button>
-                  )}
-                {member && distributor && (
-                  <Button
-                    variant='outline'
-                    render={
-                      <Link to='/organization' search={{ view: 'org' }} />
-                    }
-                  >
-                    {t('My Organization')}
-                  </Button>
-                )}
-              </div>
-            </section>
-          )}
+          <RoleWorkspace
+            isAdmin={isAdmin}
+            context={context}
+            org={business.data}
+            username={user?.username}
+          />
           <div id={setupGuideId} hidden={!setupGuideExpanded}>
             {setupGuideExpanded && (
               <CardStaggerContainer className='grid items-stretch gap-4 xl:grid-cols-[minmax(0,1fr)_22rem]'>

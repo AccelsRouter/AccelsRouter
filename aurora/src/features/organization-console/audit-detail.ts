@@ -70,6 +70,16 @@ function settingChanges(
   const changes: string[] = []
   for (const [key, value] of Object.entries(fields)) {
     switch (key) {
+      case 'manage_children':
+        changes.push(
+          t('Allow recovery, suspension and rate changes') +
+            ' · ' +
+            (value ? t('Enabled') : t('Disabled'))
+        )
+        break
+      case 'model_scope':
+        changes.push(t('Inheritance') + ' · ' + String(value))
+        break
       case 'name':
         changes.push(t('name set to {{value}}', { value }))
         break
@@ -219,6 +229,16 @@ export function auditDetailText(entry: OrgAuditLog, t: TFunction): string {
       : text
 
   switch (entry.action) {
+    case 'distributor.pause':
+      return [t('Pause'), target, detail].join(' · ')
+    case 'distributor.resume':
+      return [t('Resume'), target, detail].join(' · ')
+    case 'distributor.price':
+      return [t('Purchase rate'), target, detail].join(' · ')
+    case 'distributor.accept':
+      return [t('Accept'), target, detail].join(' · ')
+    case 'distributor.decline':
+      return [t('Decline'), target, detail].join(' · ')
     case 'distributor.created':
       return [t('Tier 2 distributor'), target, detail].join(' · ')
     case 'distributor.joined':

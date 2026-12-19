@@ -65,7 +65,7 @@ func TestResellerHierarchy(t *testing.T) {
 			// TIER_* must point to dedicated, disposable databases only.
 			schemas := []any{&Organization{}, &OrgUsageDaily{}, &User{}, &Token{}, &WorkspaceToken{}, &ResellerAdmin{}, &CreditLedger{}, &OrgAuditLog{}}
 
-			schemas = append(schemas, &SubResellerOffer{}, &UserSession{}, &ResellerSettlementItem{}, &ResellerSettlementAdjustment{}, &TopUp{}, &OrgTopUp{})
+			schemas = append(schemas, &OrgAccount{}, &ResellerCustomerLink{}, &SubResellerOffer{}, &UserSession{}, &ResellerSettlementItem{}, &ResellerSettlementAdjustment{}, &TopUp{}, &OrgTopUp{})
 			for range 2 {
 				require.NoError(t, db.AutoMigrate(schemas...))
 				require.NoError(t, migrateDistributorUsageIndex(db))
@@ -215,7 +215,102 @@ func TestResellerHierarchy(t *testing.T) {
 					assert.EqualValues(t, 170, r.ChargedQuota)
 				}
 			}
+			prev := SettlementPeriodOf(ts - 45*86400)
+			require.NoError(t, RecordOrgUsageDaily(ts-45*86400, customer.Id, 1, 1, 12, "chat", 100, 90, 60, 30, 1, 1))
+			_, _, err = CloseSettlementPeriod(prev, now)
+			require.NoError(t, err)
+			oldItems, _, err := ListSettlementItems(1, prev, 0, 10, now)
+			require.NoError(t, err)
+			require.Len(t, oldItems, 1)
+			assert.Equal(t, customer.Id, oldItems[0].CustomerOrgId, "direct-only previous month")
+			other := Organization{Name: "Second Retail", Type: OrgTypeEnterprise, FundingMode: OrgFundingDirect, Status: OrgStatusActive}
+			require.NoError(t, db.Create(&other).Error)
+			require.NoError(t, RecordOrgUsageDaily(ts, other.Id, 1, child.Id, 13, "chat", 100, 90, 80, 10, 1, 1, ParentUsage{ID: 1, Cost: 60, Commission: 20}))
+			_, _, err = CloseSettlementPeriod(period, now)
+			require.NoError(t, err)
+			pair, total, err := ListSettlementItems(1, period, 0, 10, now)
+			require.NoError(t, err)
+			require.Len(t, pair, 1)
+			assert.EqualValues(t, 1, total)
+			assert.Equal(t, child.Id, pair[0].CustomerOrgId)
+			assert.EqualValues(t, 40, pair[0].CommissionQuota)
+			assert.Zero(t, pair[0].ReleaseAt)
+			mixed, total, err := ListSettlementItems(1, month, 0, 1, now)
+			require.NoError(t, err)
+			require.Len(t, mixed, 1)
+			assert.EqualValues(t, 2, total)
+			assert.Equal(t, child.Id, mixed[0].CustomerOrgId)
+			assert.EqualValues(t, 20, mixed[0].CommissionQuota)
+			mixed, _, err = ListSettlementItems(1, month, 1, 1, now)
+			require.NoError(t, err)
+			require.Len(t, mixed, 1)
+			assert.Equal(t, customer.Id, mixed[0].CustomerOrgId)
+			assert.EqualValues(t, 30, mixed[0].CommissionQuota)
+			require.Error(t, ChangeDistributorTerms(1, child.Id, 10, "pause", 0, 0, "review"))
+			require.NoError(t, db.Model(&Organization{}).Where("id = ?", 1).Update("manage_children", true).Error)
+			require.NoError(t, ChangeDistributorTerms(1, child.Id, 10, "pause", 0, 0, "review"))
+			require.Error(t, GrantSubReseller(1, child.Id, 10, 1, common.GetUUID()))
+			reclaim := common.GetUUID()
+			for range 2 {
+				require.NoError(t, ChangeChildCredit(1, child.Id, 10, 20, reclaim, true, "unused"))
+			}
+			require.Error(t, ChangeChildCredit(1, child.Id, 10, 21, reclaim, true, "unused"))
+			require.Error(t, ChangeChildCredit(1, child.Id, 10, 401, common.GetUUID(), true, "unused"))
+			require.Error(t, ChangeDistributorTerms(1, child.Id, 10, "resume", 0, 0, "stale"))
+			require.NoError(t, ChangeDistributorTerms(1, child.Id, 10, "resume", 0, 1, "restored"))
+			require.NoError(t, ChangeDistributorTerms(1, child.Id, 10, "price", 90, 2, ""))
+			actual, err := GetOrganizationById(child.Id)
+			require.NoError(t, err)
+			assert.Equal(t, 400, actual.WalletQuota)
+			assert.Equal(t, 90, actual.PendingPercent)
+			assert.Equal(t, 0.8, ParseWholesaleRatios(actual.WholesaleRatios)["*"])
+			require.Error(t, ChangeDistributorTerms(1, child.Id, 10, "accept", 90, 3, ""))
+			require.NoError(t, ChangeDistributorTerms(1, child.Id, 11, "accept", 90, 3, ""))
+			actual, err = GetOrganizationById(child.Id)
+			require.NoError(t, err)
+			assert.Equal(t, 0.9, ParseWholesaleRatios(actual.WholesaleRatios)["*"])
+			require.NoError(t, ChangeDistributorTerms(1, child.Id, 10, "price", 70, 4, ""))
+			actual, err = GetOrganizationById(child.Id)
+			require.NoError(t, err)
+			assert.Equal(t, 0.7, ParseWholesaleRatios(actual.WholesaleRatios)["*"])
+			parent, err = GetOrganizationById(1)
+			require.NoError(t, err)
+			assert.Equal(t, 940, parent.WalletQuota)
 
+			require.NoError(t, db.Create(&ResellerCustomerLink{ResellerOrgId: child.Id, CustomerOrgId: customer.Id}).Error)
+			require.NoError(t, db.Create(&TopUp{TradeNo: "direct-only", UserId: 12, PaymentProvider: PaymentProviderStripe}).Error)
+			common.OptionMapRWMutex.Lock()
+			prior := common.OptionMap
+			common.OptionMap = map[string]string{}
+			common.OptionMapRWMutex.Unlock()
+			t.Cleanup(func() { common.OptionMapRWMutex.Lock(); common.OptionMap = prior; common.OptionMapRWMutex.Unlock() })
+			for range 2 {
+				require.NoError(t, chargeAcquiringFee(db, customer.Id, "direct-only", 10000))
+			}
+			var fees []ResellerSettlementAdjustment
+			require.NoError(t, db.Where("type = ?", SettlementAdjustAcquiringFee).Find(&fees).Error)
+			require.Len(t, fees, 1)
+			assert.Equal(t, child.Id, fees[0].ResellerOrgId)
+			assert.EqualValues(t, -400, fees[0].Quota)
+			direct, err := DistributorMonthSummary(child.Id, common.GetTimestamp())
+			require.NoError(t, err)
+			assert.EqualValues(t, 400, direct.Fees)
+			upstream, err := DistributorMonthSummary(1, common.GetTimestamp())
+			require.NoError(t, err)
+			assert.Zero(t, upstream.Fees)
+			for range 2 {
+				require.NoError(t, returnAcquiringFee(db, "direct-only"))
+			}
+			direct, err = DistributorMonthSummary(child.Id, common.GetTimestamp())
+			require.NoError(t, err)
+			assert.Zero(t, direct.Fees)
+			shown, _, err := ListSettlementAdjustments(1, 0, 50)
+			require.NoError(t, err)
+			require.NotEmpty(t, shown)
+			for _, adjustment := range shown {
+				assert.Equal(t, child.Id, adjustment.CustomerOrgId)
+				assert.Empty(t, adjustment.Ref)
+			}
 		})
 	}
 }

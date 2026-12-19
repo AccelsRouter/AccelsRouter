@@ -7,14 +7,13 @@
 //   - The org wallet only changes through atomic conditional updates
 //     (TryReserveOrgQuota) or row-locked ledger transactions.
 //   - credit_ledger is append-only; every wallet movement writes one row.
-//   - Payer resolution is single-hop by construction: Organization has no
-//     parent id, and OrgAccount.UserId is UNIQUE, so a user has at most one
-//     paying organization and organizations never chain.
+//   - Each key has one payer. A customer may have two upstream distributors.
 package model
 
 import (
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -22,6 +21,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/setting/ratio_setting"
 	"gorm.io/gorm"
 )
 
@@ -61,6 +61,11 @@ const (
 // Organization owns its wallet. A tier-two distributor also records its
 // primary distributor for routing, limits and chain settlement.
 type Organization struct {
+	ModelScope       string `json:"model_scope" gorm:"type:varchar(12);not null;default:''"`
+	ParentPaused     bool   `json:"parent_paused" gorm:"not null;default:false"`
+	ManageChildren   bool   `json:"manage_children" gorm:"not null;default:false"`
+	PendingPercent   int    `json:"pending_percent" gorm:"not null;default:0"`
+	ConfigVersion    int64  `json:"config_version" gorm:"not null;default:0"`
 	ParentResellerId int    `json:"parent_reseller_id" gorm:"index;not null;default:0"`
 	Id               int    `json:"id" gorm:"primarykey"`
 	Name             string `json:"name" gorm:"type:varchar(128);not null"`
@@ -273,6 +278,9 @@ func parseAllowedModels(s string) map[string]bool {
 
 // AllowedModelSet returns the org's allow-list as a set, or nil if unrestricted.
 func (org *Organization) AllowedModelSet() map[string]bool {
+	if org.ModelScope == "none" {
+		return map[string]bool{}
+	}
 	return parseAllowedModels(org.AllowedModels)
 }
 
@@ -285,13 +293,16 @@ func ModelAllowedBy(allowed map[string]bool, model, matchName string) bool {
 	if allowed == nil {
 		return true
 	}
+	if matchName == "" {
+		matchName = ratio_setting.FormatMatchingModelName(model)
+	}
 	if allowed[model] || (matchName != "" && allowed[matchName]) {
 		return true
 	}
 	name := strings.ToLower(model)
 	for token := range allowed {
 		t := strings.ToLower(strings.TrimSpace(token))
-		if t != "" && strings.HasPrefix(name, t) {
+		if t != "" && (strings.HasPrefix(name, t) || strings.EqualFold(t, matchName)) {
 			return true
 		}
 	}
@@ -502,7 +513,7 @@ func GetOrgPayerInfo(userId int) (*OrgPayerInfo, error) {
 				OrgStatus:        reseller.Status,
 				OrgType:          OrgTypeReseller,
 				AccountStatus:    OrgStatusActive,
-				AllowedModels:    parseAllowedModels(reseller.AllowedModels),
+				AllowedModels:    reseller.AllowedModelSet(),
 				ModelLimits:      ParseOrgModelLimits(reseller.ModelLimits),
 				ResellerOrgId:    reseller.Id,
 				ParentResellerId: reseller.ParentResellerId,
@@ -530,7 +541,7 @@ func GetOrgPayerInfo(userId int) (*OrgPayerInfo, error) {
 			if reseller, rErr := GetOrganizationById(resellerId); rErr != nil || reseller == nil {
 				return nil, ErrDistributor
 			} else {
-				info.ResellerAllowedModels = parseAllowedModels(reseller.AllowedModels)
+				info.ResellerAllowedModels = reseller.AllowedModelSet()
 				info.ResellerModelLimits = ParseOrgModelLimits(reseller.ModelLimits)
 				info.ParentResellerId = reseller.ParentResellerId
 			}
@@ -538,7 +549,7 @@ func GetOrgPayerInfo(userId int) (*OrgPayerInfo, error) {
 	}
 	if info != nil && info.ParentResellerId > 0 {
 		parent, err := GetOrganizationById(info.ParentResellerId)
-		if err != nil || parent == nil {
+		if err != nil || parent == nil || parent.Type != OrgTypeReseller || parent.ParentResellerId != 0 {
 			return nil, ErrDistributor
 		}
 		info.ParentAllowedModels = parent.AllowedModelSet()
@@ -716,11 +727,12 @@ func InvalidateTokenWorkspaceCache(tokenId int) {
 // a request bills the org only when its key lives in an org workspace; a
 // personal/unbound key bills the user personally).
 type WorkspaceBillingInfo struct {
-	ParentResellerId int
-	WorkspaceId      int
-	OrgId            int
-	OrgStatus        string
-	WorkspaceStatus  string
+	DistributorModels map[string]bool
+	ParentResellerId  int
+	WorkspaceId       int
+	OrgId             int
+	OrgStatus         string
+	WorkspaceStatus   string
 	// RetailDiscounts is the customer org's per-model-series retail discount
 	// map (JSON). For a reseller customer it makes the org-wallet charge honor
 	// the reseller's discount; empty = standard price. Carried here from the
@@ -789,6 +801,10 @@ func GetWorkspaceBillingInfo(tokenId int) (*WorkspaceBillingInfo, error) {
 	// reseller's wholesale price for the model (its cost basis) — the same
 	// price a customer call would have cost it. Nothing to debit twice.
 	if org.Type == OrgTypeReseller {
+		info.DistributorModels = org.AllowedModelSet()
+		if org.ParentPaused {
+			info.OrgStatus = OrgStatusSuspended
+		}
 		info.WholesaleRatios = org.WholesaleRatios
 		info.ParentResellerId = org.ParentResellerId
 	}
@@ -807,7 +823,11 @@ func GetWorkspaceBillingInfo(tokenId int) (*WorkspaceBillingInfo, error) {
 		} else {
 			info.WholesaleRatios = reseller.WholesaleRatios
 			info.ParentResellerId = reseller.ParentResellerId
+			info.DistributorModels = reseller.AllowedModelSet()
 			info.ResellerOrgStatus = reseller.Status
+			if reseller.ParentPaused {
+				info.ResellerOrgStatus = OrgStatusSuspended
+			}
 		}
 	}
 	return info, nil
@@ -1142,7 +1162,27 @@ func GetOrganizationById(id int) (*Organization, error) {
 // in the link table), or "" / "all" (everything). This is the hard separation
 // between the two user groups in the admin UI.
 func ListOrganizations(offset, limit int, category string) ([]*Organization, int64, error) {
+	return SearchOrganizations(offset, limit, category, "", 0, "")
+}
+func SearchOrganizations(offset, limit int, category, search string, parent int, state string) ([]*Organization, int64, error) {
 	q := DB.Model(&Organization{})
+	if search = strings.TrimSpace(search); search != "" {
+		id, _ := strconv.Atoi(strings.TrimPrefix(search, "#"))
+		q = q.Where("(id = ? OR LOWER(name) LIKE ?)", id, "%"+strings.ToLower(search)+"%")
+	}
+	if parent > 0 {
+		q = q.Where("parent_reseller_id = ?", parent)
+	}
+	switch state {
+	case "paused":
+		q = q.Where("(status = ? OR parent_paused = ?)", OrgStatusSuspended, true)
+	case "legacy":
+		q = q.Where("parent_reseller_id > 0 AND model_scope = '' AND allowed_models IS NOT NULL AND allowed_models NOT IN ?", []string{"", "[]"})
+	case "none":
+		q = q.Where("model_scope = ?", "none")
+	case "pending":
+		q = q.Where("pending_percent > 0")
+	}
 	sub := DB.Model(&ResellerCustomerLink{}).Select("customer_org_id")
 	switch category {
 	case "primary":

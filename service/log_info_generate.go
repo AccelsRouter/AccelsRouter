@@ -42,6 +42,9 @@ func attachOrgRetailDiscount(relayInfo *relaycommon.RelayInfo, other *model.LogO
 		return
 	}
 	clamp := attachOrgCharge(other, quota, relayInfo.OrgDiscountRatio, orgCustomerWholesaleRatio(relayInfo), false, nil)
+	if clamp == nil && relayInfo.ParentResellerId > 0 {
+		_, clamp = orgChargeAtRatio(quota, relayInfo.ParentRatio)
+	}
 	if relayInfo.QuotaClamp == nil {
 		relayInfo.QuotaClamp = clamp
 	}

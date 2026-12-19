@@ -1,4 +1,6 @@
-import { useState } from 'react'
+import { useId, useState } from 'react'
+import { useForm } from 'react-hook-form'
+import { zodResolver } from '@hookform/resolvers/zod'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { Plus } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
@@ -6,34 +8,48 @@ import { toast } from 'sonner'
 import { v4 as uuid } from 'uuid'
 import { formatQuotaWithCurrency, quotaFromUSD } from '@/lib/currency'
 import { handleServerError } from '@/lib/handle-server-error'
+import { ratioForModel } from '@/lib/wholesale-ratio'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
 import { ConfirmDialog } from '@/components/confirm-dialog'
 import {
   inviteDistributor,
   grantDistributor,
+  changeDistributor,
+  type DistributorNetworkData,
   type SubReseller,
 } from '@/features/organization-console/api'
-import { Field, MONEY_OPTS } from '@/features/organization-console/shared'
+import { MONEY_OPTS } from '@/features/organization-console/shared'
+import {
+  invitation,
+  amount,
+  type InviteFields,
+  type AmountFields,
+} from './lib/distributor-forms'
 
-export function InviteDistributorDialog(props: { id: number }) {
+export function InviteDistributorDialog(props: {
+  id: number
+  data?: DistributorNetworkData
+}) {
   const { t } = useTranslation()
+  const id = useId()
   const client = useQueryClient()
   const [open, setOpen] = useState(false)
-  const [name, setName] = useState('')
-  const [user, setUser] = useState('')
-  const [rate, setRate] = useState('100')
-
-  const invalid =
-    !Number.isSafeInteger(Number(user)) ||
-    Number(user) <= 0 ||
-    !/^[\p{L}\p{Nd} _-]{3,64}$/u.test(name.trim()) ||
-    !Number.isInteger(Number(rate)) ||
-    Number(rate) < 1 ||
-    Number(rate) > 200
+  const form = useForm<InviteFields>({
+    resolver: zodResolver(invitation),
+    mode: 'onChange',
+    defaultValues: { user: '', name: '', rate: '100' },
+  })
+  const { errors, isValid } = form.formState
+  const percent = Number(form.watch('rate'))
+  const catalog = props.data?.catalog ?? []
+  const unavailable = catalog.filter(
+    (m) => ratioForModel(m, props.data?.rates ?? {}) > percent / 100
+  )
   const submit = useMutation({
-    mutationFn: () =>
-      inviteDistributor(Number(user), name.trim(), Number(rate)),
+    mutationFn: (values: InviteFields) =>
+      inviteDistributor(Number(values.user), values.name, Number(values.rate)),
     onSuccess: () => {
       void client.invalidateQueries({ queryKey: ['sub-resellers', props.id] })
       toast.success(
@@ -47,9 +63,7 @@ export function InviteDistributorDialog(props: { id: number }) {
     <>
       <Button
         onClick={() => {
-          setName('')
-          setRate('100')
-          setUser('')
+          form.reset()
           setOpen(true)
         }}
       >
@@ -63,103 +77,200 @@ export function InviteDistributorDialog(props: { id: number }) {
         desc={t(
           'The rate is a percentage of list price. Requests below cost are blocked.'
         )}
-        disabled={invalid}
+        disabled={
+          !isValid || unavailable.length === props.data?.catalog?.length
+        }
         confirmText={t('Invite distributor')}
         isLoading={submit.isPending}
-        handleConfirm={() => submit.mutate()}
+        handleConfirm={form.handleSubmit((values) => submit.mutate(values))}
       >
-        <div className='space-y-3'>
-          <Field label={t('User ID')}>
-            <Input
-              aria-label={t('User ID')}
-              inputMode='numeric'
-              value={user}
-              onChange={(e) => setUser(e.target.value)}
-            />
-          </Field>
-          <Field label={t('Organization name')}>
-            <Input
-              aria-label={t('Organization name')}
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-            />
-          </Field>
-          <Field label={t('Purchase rate (%)')}>
-            <Input
-              aria-label={t('Purchase rate')}
-              type='number'
-              min={1}
-              max={200}
-              value={rate}
-              onChange={(e) => setRate(e.target.value)}
-            />
-          </Field>
+        <div className='grid gap-2'>
+          <Label htmlFor={id + 'uid'}>{t('User ID')}</Label>
+          <Input
+            id={id + 'uid'}
+            inputMode='numeric'
+            {...form.register('user')}
+          />
+          {errors.user && (
+            <p role='alert' className='text-destructive text-xs'>
+              {t('Invalid user ID')}
+            </p>
+          )}
+          <Label htmlFor={id + 'name'}>{t('Organization name')}</Label>
+          <Input id={id + 'name'} {...form.register('name')} />
+          {errors.name && (
+            <p role='alert' className='text-destructive text-xs'>
+              {t('Use 3–64 letters, digits, spaces, underscores or hyphens.')}
+            </p>
+          )}
+          <Label htmlFor={id + 'rate'}>{t('Purchase rate (%)')}</Label>
+          <Input
+            id={id + 'rate'}
+            type='number'
+            min={1}
+            max={200}
+            {...form.register('rate')}
+          />
+          {errors.rate && (
+            <p role='alert' className='text-destructive text-xs'>
+              {t('Enter an integer from 1 to 200.')}
+            </p>
+          )}
+          <p className='text-sm'>
+            {t('Available models')} · {catalog.length - unavailable.length} /{' '}
+            {catalog.length}
+          </p>
+          {unavailable.length > 0 && (
+            <details className='text-muted-foreground max-h-32 overflow-y-auto text-sm'>
+              <summary>{t('Below cost')}</summary>
+              {unavailable.join(', ')}
+            </details>
+          )}
         </div>
       </ConfirmDialog>
     </>
   )
 }
 
-export function GrantCreditDialog(props: { id: number; child: SubReseller }) {
+export function GrantCreditDialog(props: {
+  id: number
+  child: SubReseller
+  wallet?: number
+  reclaim?: boolean
+}) {
   const { t } = useTranslation()
   const client = useQueryClient()
+  const id = useId()
   const [open, setOpen] = useState(false)
-  const child = props.child
-  const [usd, setUsd] = useState('')
+  const [reason, setReason] = useState('')
   const [request, setRequest] = useState('')
-  const quota = quotaFromUSD(Number(usd) || 0)
-
-  const invalid = !Number.isSafeInteger(quota) || quota <= 0
-  const money = (value: number) => formatQuotaWithCurrency(value, MONEY_OPTS)
+  const [uncertain, setUncertain] = useState(false)
+  const form = useForm<AmountFields>({
+    resolver: zodResolver(amount),
+    mode: 'onChange',
+    defaultValues: { usd: '' },
+  })
+  const { errors, isValid } = form.formState
+  const quota = quotaFromUSD(Number(form.watch('usd')) || 0)
+  const child = props.child
+  const reclaim = props.reclaim
+  const max = reclaim ? child.wallet_quota : props.wallet
+  const invalid =
+    !isValid ||
+    (max !== undefined && quota > max) ||
+    (reclaim && !reason.trim())
+  const money = (n: number) => formatQuotaWithCurrency(n, MONEY_OPTS)
+  const label = reclaim ? t('Reclaim credit') : t('Grant credit')
   const submit = useMutation({
-    mutationFn: () => grantDistributor(child.id, quota, request),
+    mutationFn: () =>
+      reclaim
+        ? changeDistributor({
+            child_id: child.id,
+            action: 'reclaim',
+            request_id: request,
+            quota,
+            reason,
+          })
+        : grantDistributor(child.id, quota, request),
     onSuccess: () => {
-      void client.invalidateQueries({ queryKey: ['sub-resellers', props.id] })
-      void client.invalidateQueries({ queryKey: ['reseller-ledger'] })
-      void client.invalidateQueries({ queryKey: ['reseller-audit'] })
+      for (const key of [
+        'sub-resellers',
+        'reseller-ledger',
+        'reseller-audit',
+        'reseller-self',
+      ])
+        void client.invalidateQueries({ queryKey: [key] })
+      setUncertain(false)
       setOpen(false)
     },
-    onError: (e) => handleServerError(e),
+    onError: (e) => {
+      setUncertain(true)
+      handleServerError(e)
+    },
   })
   return (
     <>
       <Button
         variant='outline'
-        disabled={child.status !== 'active'}
+        disabled={
+          !uncertain &&
+          (reclaim
+            ? child.wallet_quota <= 0
+            : child.status !== 'active' || child.parent_paused)
+        }
         onClick={() => {
-          setRequest(uuid())
-          setUsd('')
+          if (!uncertain) {
+            form.reset()
+            setRequest(uuid())
+            setReason('')
+          }
           setOpen(true)
         }}
       >
-        {t('Grant credit')}
+        {label}
       </Button>
       <ConfirmDialog
         open={open}
         onOpenChange={setOpen}
         title={child.name}
         desc={t(
-          'Credit limits are consumed per request. Your wallet pays at your cost price.'
+          'Only the credit limit changes. Your wallet balance stays the same.'
         )}
-        disabled={invalid}
-        confirmText={t('Grant credit')}
+        confirmText={uncertain ? t('Retry') : label}
         isLoading={submit.isPending}
-        handleConfirm={() => submit.mutate()}
+        disabled={!uncertain && invalid}
+        handleConfirm={form.handleSubmit(() => submit.mutate())}
       >
-        <div className='space-y-2'>
-          <Field label={t('Amount (USD)')}>
-            <Input
-              aria-label={t('Amount (USD)')}
-              type='number'
-              min='0'
-              value={usd}
-              onChange={(e) => setUsd(e.target.value)}
-            />
-          </Field>
-          {!invalid && (
-            <p className='text-muted-foreground text-sm'>
-              {money(child.wallet_quota)} → {money(child.wallet_quota + quota)}
+        <div className='grid gap-2'>
+          <Label htmlFor={id}>{t('Amount (USD)')}</Label>
+          <Input
+            id={id}
+            readOnly={uncertain || submit.isPending}
+            type='number'
+            min='0'
+            {...form.register('usd')}
+          />
+          {reclaim && (
+            <>
+              <Label htmlFor={id + 'reason'}>{t('Reason')}</Label>
+              <Input
+                id={id + 'reason'}
+                maxLength={200}
+                readOnly={uncertain || submit.isPending}
+                value={reason}
+                onChange={(e) => setReason(e.target.value)}
+              />
+            </>
+          )}
+          {max !== undefined && (
+            <p className='text-muted-foreground text-xs'>
+              {t('Maximum')} · {money(max)}
             </p>
+          )}
+          {(errors.usd || (max !== undefined && quota > max)) && (
+            <p role='alert' className='text-destructive text-xs'>
+              {t('Invalid amount')}
+            </p>
+          )}
+          {!invalid && !uncertain && (
+            <p className='text-sm tabular-nums'>
+              {money(child.wallet_quota)} →{' '}
+              {money(child.wallet_quota + (reclaim ? -quota : quota))}
+            </p>
+          )}
+          {uncertain && (
+            <div role='alert' className='text-sm'>
+              {t('Check the ledger before starting a new request.')}
+              <Button
+                variant='link'
+                onClick={() => {
+                  setUncertain(false)
+                  setOpen(false)
+                }}
+              >
+                {t('Checked')}
+              </Button>
+            </div>
           )}
         </div>
       </ConfirmDialog>

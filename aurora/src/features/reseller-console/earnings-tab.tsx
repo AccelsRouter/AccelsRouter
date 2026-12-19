@@ -36,6 +36,7 @@ function statusBadge(
   status: ResellerSettlementItem['status'],
   t: (key: string) => string
 ) {
+  if (status === 'mixed') return <Badge variant='outline'>{t('Mixed')}</Badge>
   if (status === 'paid') return <Badge variant='secondary'>{t('Paid')}</Badge>
   if (status === 'payable') return <Badge>{t('Payable')}</Badge>
   return <Badge variant='outline'>{t('Held')}</Badge>
@@ -93,6 +94,11 @@ export function EarningsTab() {
 
   return (
     <div className='flex flex-col gap-4'>
+      <p className='rounded-lg border p-3 text-sm'>
+        {t(
+          'Only the direct distributor pays the processing fee. No fee is shared upstream.'
+        )}
+      </p>
       <p className='text-muted-foreground text-sm'>
         {t(
           'You earn commission on customers that top up directly: what they pay for each call, less your wholesale price, less the payment processing fee on each of their top-ups, currently {{fees}}. A month is closed on the 3rd of the next one.',
@@ -137,7 +143,7 @@ export function EarningsTab() {
               {(items ?? []).map((item) => (
                 <tr key={item.id}>
                   <Td>{item.period}</Td>
-                  <Td>{item.customer_name}</Td>
+                  <Td>{item.customer_name || t('Unassigned')}</Td>
                   <Td className='text-right tabular-nums'>
                     {quota(item.charged_quota)}
                   </Td>
@@ -149,7 +155,21 @@ export function EarningsTab() {
                   </Td>
                   <Td>{statusBadge(item.status, t)}</Td>
                   <Td className='text-muted-foreground'>
-                    {day(item.release_at)}
+                    {item.release_at ? (
+                      day(item.release_at)
+                    ) : (
+                      <div className='space-y-1 text-xs'>
+                        <div>
+                          {t('Held')} {quota(item.held_quota)}
+                        </div>
+                        <div>
+                          {t('Payable')} {quota(item.payable_quota)}
+                        </div>
+                        <div>
+                          {t('Paid')} {quota(item.paid_quota)}
+                        </div>
+                      </div>
+                    )}
                   </Td>
                 </tr>
               ))}

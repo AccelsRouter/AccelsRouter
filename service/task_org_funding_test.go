@@ -470,6 +470,21 @@ func TestTwoTierWorkspacePricing(t *testing.T) {
 	assert.Equal(t, 0.6, snapshot.ParentRatio)
 	assert.Equal(t, 0.8, snapshot.WholesaleRatio)
 	assert.Equal(t, 0.9, snapshot.DiscountRatio)
+	require.NoError(t, db.Model(&model.Organization{}).Where("id = ?", 3).Update("funding_mode", model.OrgFundingDirect).Error)
+	for _, id := range []int{1, 2, 3} {
+		require.NoError(t, db.Model(&model.Organization{}).Where("id = ?", id).Update("status", model.OrgStatusSuspended).Error)
+		model.InvalidateTokenWorkspaceCache(token)
+		_, e := tryOrgBillingSession(c, info, 0)
+		if id == 3 {
+			require.NotNil(t, e)
+			assert.Equal(t, 403, e.StatusCode)
+		} else {
+			require.Nil(t, e)
+		}
+		require.NoError(t, db.Model(&model.Organization{}).Where("id = ?", id).Update("status", model.OrgStatusActive).Error)
+	}
+	require.NoError(t, db.Model(&model.Organization{}).Where("id = ?", 3).Update("funding_mode", "").Error)
+	model.InvalidateTokenWorkspaceCache(token)
 	parent := db.Model(&model.Organization{}).Where("id = ?", 1)
 	require.NoError(t, parent.Updates(map[string]any{"allowed_models": `["gpt-4o-gizmo-*"]`, "wholesale_ratios": `{"*":0.6}`}).Error)
 	info.OriginModelName = "gpt-4o-gizmo-abc"
