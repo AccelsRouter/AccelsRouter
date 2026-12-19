@@ -2098,6 +2098,8 @@
     "Failed to load channel": "通道載入失敗",
     "Failed to load model": "載入模型失敗",
     "Failed to load model pricing": "載入模型定價失敗",
+    "Deselect models without a usable upstream": "一鍵取消選取無可用上游的模型",
+    "Select at least one model. An empty list allows all models.": "請至少選取一個模型。清空清單會開放所有模型。",
     "Failed to load models": "載入模型失敗",
     "FAQ #{{index}} answer cannot exceed 1000 characters": "第 {{index}} 個 FAQ 的答案長度不能超過 1000 字元",
     "FAQ #{{index}} is missing the answer field": "第 {{index}} 個 FAQ 缺少答案欄位",

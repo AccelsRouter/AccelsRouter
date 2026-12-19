@@ -3503,6 +3503,8 @@
     "Failed to load logs": "Échec du chargement des journaux",
     "Failed to load model": "Échec du chargement du modèle",
     "Failed to load model pricing": "Échec du chargement des tarifs",
+    "Deselect models without a usable upstream": "Désélectionner les modèles sans canal disponible",
+    "Select at least one model. An empty list allows all models.": "Sélectionnez au moins un modèle. Une liste vide autorise tous les modèles.",
     "Failed to load models": "Impossible de charger les modèles",
     "Failed to load Passkey status": "Échec du chargement du statut Passkey",
     "Failed to load playground groups": "Échec du chargement des groupes du playground",

@@ -374,6 +374,7 @@ export function OrganizationsAdmin() {
           onSaved={invalidate}
         />
         <EditOrgDialog
+          key={editOrg?.id}
           org={editOrg}
           onClose={() => setEditOrg(null)}
           onSaved={invalidate}
@@ -612,8 +613,13 @@ function EditOrgDialog(props: {
     )
   })()
   const useModelPicker = isReseller && resellerMode === 'model' && !!pickerDraft
+  const pickerPending = isReseller && resellerMode === 'model' && !pickerDraft
+  const wouldClearAllowlist =
+    useModelPicker &&
+    offerableList.length > 0 &&
+    pickerDraft.allowedModels.length === 0
   const coverageBlocked = useModelPicker
-    ? pickerDraft.uncoveredCount > 0 ||
+    ? pickerDraft.uncoveredModels.length > 0 ||
       (pickerDraft.allowedModels.length > 0 &&
         pickerDraft.channelIds.length === 0)
     : isReseller && uncovered.length > 0
@@ -665,7 +671,7 @@ function EditOrgDialog(props: {
             queryKey: ['admin-reseller-model-upstreams', org!.id],
           })
           await queryClient.invalidateQueries({
-            queryKey: ['admin-reseller-routing', org!.id],
+            queryKey: ['reseller-routing', org!.id],
           })
         } catch (e) {
           toast.error(e instanceof Error ? e.message : String(e))
@@ -910,14 +916,14 @@ function EditOrgDialog(props: {
                 <TabsTrigger value='reseller' className='gap-1.5'>
                   {t('Upstream, models & pricing')}
                   {(useModelPicker
-                    ? pickerDraft.uncoveredCount > 0
+                    ? pickerDraft.uncoveredModels.length > 0
                     : uncovered.length > 0) && (
                     <Badge
                       variant='destructive'
                       className='h-4 min-w-4 px-1 text-[10px] tabular-nums'
                     >
                       {useModelPicker
-                        ? pickerDraft.uncoveredCount
+                        ? pickerDraft.uncoveredModels.length
                         : uncovered.length}
                     </Badge>
                   )}
@@ -938,7 +944,10 @@ function EditOrgDialog(props: {
                   </button>
                   <button
                     type='button'
-                    onClick={() => setResellerMode('channel')}
+                    onClick={() => {
+                      setPickerDraft(null)
+                      setResellerMode('channel')
+                    }}
                     className={`rounded px-2.5 py-1 transition-colors ${
                       resellerMode === 'channel'
                         ? 'bg-background text-foreground font-medium shadow-xs'
@@ -1016,11 +1025,18 @@ function EditOrgDialog(props: {
             >
               {t('Cancel')}
             </Button>
-            {coverageBlocked && (
+            {wouldClearAllowlist && (
+              <span className='text-destructive mr-auto self-center text-xs'>
+                {t(
+                  'Select at least one model. An empty list allows all models.'
+                )}
+              </span>
+            )}
+            {!pickerPending && coverageBlocked && (
               <span className='text-destructive mr-auto self-center text-xs'>
                 {useModelPicker
                   ? t('{{count}} selected models have no upstream channel.', {
-                      count: pickerDraft.uncoveredCount,
+                      count: pickerDraft.uncoveredModels.length,
                     })
                   : boundCount === 0
                     ? t('Bind an upstream channel before saving.')
@@ -1038,6 +1054,8 @@ function EditOrgDialog(props: {
                 name.trim().length === 0 ||
                 (isReseller &&
                   (useModelPicker ? !pickerDraft.valid : !wholesaleValid)) ||
+                pickerPending ||
+                wouldClearAllowlist ||
                 coverageBlocked ||
                 mutation.isPending
               }

@@ -2,6 +2,13 @@ import { useEffect, useMemo, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Search, Sparkles } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
+import { Alert, AlertDescription } from '@/components/ui/alert'
+import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
+import { Checkbox } from '@/components/ui/checkbox'
+import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
+import { Switch } from '@/components/ui/switch'
 import {
   CustomOrgModelLimitFields,
   draftToLimit,
@@ -12,21 +19,17 @@ import {
   type OrgModelLimit,
   type OrgModelLimitDraft,
 } from '@/components/custom-org-model-limit-fields'
+import { EmptyState } from '@/components/empty-state'
+import { ErrorState } from '@/components/error-state'
+import { LoadingState } from '@/components/loading-state'
 import {
   ModelPricingSheetActions,
   type ModelPricingSheetRow,
   type SheetImportMode,
   type ValidatedSheetRow,
 } from '@/components/model-pricing-sheet-dialog'
-import { EmptyState } from '@/components/empty-state'
-import { LoadingState } from '@/components/loading-state'
-import { Badge } from '@/components/ui/badge'
-import { Button } from '@/components/ui/button'
-import { Checkbox } from '@/components/ui/checkbox'
-import { Input } from '@/components/ui/input'
-import { Label } from '@/components/ui/label'
-import { Switch } from '@/components/ui/switch'
 import { getResellerModelUpstreams } from './api'
+import { initialChannels, selectedRouting } from './reseller-model-routing'
 import type {
   Organization,
   ResellerModelCatalogItem,
@@ -43,12 +46,12 @@ export type ResellerModelPickerDraft = {
   fallback: boolean
   affinityOff: boolean
   valid: boolean
-  uncoveredCount: number
+  uncoveredModels: string[]
 }
 
 type Props = {
   org: Organization
-  onDraftChange: (draft: ResellerModelPickerDraft) => void
+  onDraftChange: (draft: ResellerModelPickerDraft | null) => void
 }
 
 type NatureFilter = 'ALL' | 'TOKEN' | 'PER_CALL' | 'TASK_PLUGIN'
@@ -81,6 +84,8 @@ function upstreamNatureSummary(o: ResellerUpstreamOffer): string[] {
   return tags
 }
 
+const emptyModels: ResellerModelCatalogItem[] = []
+
 export function ResellerModelPicker(props: Props) {
   const { t } = useTranslation()
   const org = props.org
@@ -88,6 +93,7 @@ export function ResellerModelPicker(props: Props) {
   const catalogQuery = useQuery({
     queryKey: ['admin-reseller-model-upstreams', org.id],
     queryFn: () => getResellerModelUpstreams(org.id),
+    refetchOnMount: 'always',
   })
 
   const [initializedOrgId, setInitializedOrgId] = useState<number | null>(null)
@@ -107,24 +113,20 @@ export function ResellerModelPicker(props: Props) {
     null
   )
   const [batchLimitOpen, setBatchLimitOpen] = useState(false)
-  const [batchLimitDraft, setBatchLimitDraft] = useState<OrgModelLimitDraft>(
-    emptyLimitDraft()
-  )
+  const [batchLimitDraft, setBatchLimitDraft] =
+    useState<OrgModelLimitDraft>(emptyLimitDraft())
   const [fallback, setFallback] = useState(false)
   const [affinityOff, setAffinityOff] = useState(false)
 
   const [search, setSearch] = useState('')
   const [vendorFilter, setVendorFilter] = useState('ALL')
   const [natureFilter, setNatureFilter] = useState<NatureFilter>('ALL')
-  const [selectionFilter, setSelectionFilter] =
-    useState<SelectionFilter>('ALL')
+  const [selectionFilter, setSelectionFilter] = useState<SelectionFilter>('ALL')
   const [batchRatio, setBatchRatio] = useState('0.85')
   const [batchMarkupPct, setBatchMarkupPct] = useState('5')
 
-  useEffect(() => {
-    const data = catalogQuery.data
-    if (!data || initializedOrgId === data.reseller_org_id) return
-
+  const data = catalogQuery.isFetchedAfterMount ? catalogQuery.data : undefined
+  if (data && initializedOrgId !== data.reseller_org_id) {
     const nextSelected: Record<string, boolean> = {}
     const nextChannels: Record<string, number[]> = {}
     const nextRatios: Record<string, string> = {}
@@ -140,15 +142,7 @@ export function ResellerModelPicker(props: Props) {
       if (m.model_limit) {
         nextLimits[m.model_name] = limitToDraft(m.model_limit)
       }
-      const exclusiveRuled = m.upstreams
-        .filter((u) => u.bound && u.exclusive)
-        .sort((a, b) => (b.priority ?? -1) - (a.priority ?? -1))
-        .map((u) => u.channel_id)
-      const fallbackBound = m.upstreams
-        .filter((u) => u.bound)
-        .sort((a, b) => (b.priority ?? -1) - (a.priority ?? -1))
-        .map((u) => u.channel_id)
-      const chosen = exclusiveRuled.length > 0 ? exclusiveRuled : fallbackBound
+      const chosen = initialChannels(m.upstreams)
       if (chosen.length > 0) {
         nextChannels[m.model_name] = chosen
       }
@@ -161,9 +155,16 @@ export function ResellerModelPicker(props: Props) {
     setFallback(data.fallback)
     setAffinityOff(data.affinity_off)
     setInitializedOrgId(data.reseller_org_id)
-  }, [catalogQuery.data, initializedOrgId])
+  }
 
-  const models = catalogQuery.data?.models ?? []
+  const models = useMemo(() => {
+    if (!data) return emptyModels
+    return data.models.filter(
+      (m) =>
+        selectedModels[m.model_name] ||
+        m.upstreams.some((u) => !u.model_missing)
+    )
+  }, [data, selectedModels])
 
   const vendorCounts = useMemo(() => {
     const counts = new Map<string, number>()
@@ -171,9 +172,7 @@ export function ResellerModelPicker(props: Props) {
       const v = m.vendor || t('Other')
       counts.set(v, (counts.get(v) ?? 0) + 1)
     }
-    return Array.from(counts.entries()).sort((a, b) =>
-      a[0].localeCompare(b[0])
-    )
+    return Array.from(counts.entries()).sort((a, b) => a[0].localeCompare(b[0]))
   }, [models, t])
 
   const filteredModels = useMemo(() => {
@@ -204,10 +203,7 @@ export function ResellerModelPicker(props: Props) {
     const allowedModels: string[] = []
     const wholesaleRatios: Record<string, number> = {}
     const modelLimits: Record<string, OrgModelLimit> = {}
-    const channelSet = new Set<number>()
-    const rules: ResellerRoutingRule[] = []
     let valid = true
-    let uncoveredCount = 0
 
     for (const m of models) {
       const isSelected = Boolean(selectedModels[m.model_name])
@@ -233,25 +229,6 @@ export function ResellerModelPicker(props: Props) {
             }
           }
         }
-        const chosen = modelChannels[m.model_name] ?? []
-        const usableIds = new Set(
-          m.upstreams.filter(isUpstreamUsable).map((u) => u.channel_id)
-        )
-        if (!chosen.some((chId) => usableIds.has(chId))) {
-          uncoveredCount++
-        }
-        if (chosen.length > 0) {
-          chosen.forEach((chId, index) => {
-            channelSet.add(chId)
-            rules.push({
-              model: m.model_name,
-              channel_id: chId,
-              priority: Math.max(0, 50 - index),
-              weight: 0,
-              exclusive: true,
-            })
-          })
-        }
       }
     }
 
@@ -259,12 +236,10 @@ export function ResellerModelPicker(props: Props) {
       allowedModels,
       wholesaleRatios,
       modelLimits,
-      channelIds: Array.from(channelSet),
-      rules,
+      ...selectedRouting(models, selectedModels, modelChannels),
       fallback,
       affinityOff,
       valid,
-      uncoveredCount,
     }
   }, [
     models,
@@ -276,9 +251,11 @@ export function ResellerModelPicker(props: Props) {
     affinityOff,
   ])
 
+  const ready = initializedOrgId === org.id && !catalogQuery.isError
+  const { onDraftChange } = props
   useEffect(() => {
-    props.onDraftChange(draft)
-  }, [draft, props.onDraftChange])
+    onDraftChange(ready ? draft : null)
+  }, [draft, ready, onDraftChange])
 
   const toggleModel = (item: ResellerModelCatalogItem, checked: boolean) => {
     setSelectedModels((prev) => ({ ...prev, [item.model_name]: checked }))
@@ -309,7 +286,7 @@ export function ResellerModelPicker(props: Props) {
     setSelectedModels((prev) => {
       const next = { ...prev }
       for (const m of filteredModels) {
-        next[m.model_name] = true
+        if (m.upstreams.some(isUpstreamUsable)) next[m.model_name] = true
       }
       return next
     })
@@ -372,9 +349,7 @@ export function ResellerModelPicker(props: Props) {
         if (!selectedModels[m.model_name]) continue
         const chosen = modelChannels[m.model_name] ?? []
         const usable = m.upstreams.filter(isUpstreamUsable)
-        const chosenOffers = usable.filter((u) =>
-          chosen.includes(u.channel_id)
-        )
+        const chosenOffers = usable.filter((u) => chosen.includes(u.channel_id))
         const pool = chosenOffers.length > 0 ? chosenOffers : usable
         const discounts = pool
           .map((u) => u.discount_pct)
@@ -403,8 +378,18 @@ export function ResellerModelPicker(props: Props) {
     setBatchLimitOpen(false)
   }
 
-  if (catalogQuery.isLoading) {
-    return <LoadingState message={t('Loading models & supplier upstreams...')} />
+  if (catalogQuery.isError) {
+    return (
+      <ErrorState
+        title={t('Failed to load models')}
+        onRetry={() => void catalogQuery.refetch()}
+      />
+    )
+  }
+  if (!ready) {
+    return (
+      <LoadingState message={t('Loading models & supplier upstreams...')} />
+    )
   }
 
   if (models.length === 0) {
@@ -420,6 +405,29 @@ export function ResellerModelPicker(props: Props) {
 
   return (
     <div className='flex min-h-0 flex-1 flex-col gap-3'>
+      {draft.uncoveredModels.length > 0 && (
+        <Alert>
+          <AlertDescription className='flex flex-wrap items-center gap-2'>
+            <Button
+              type='button'
+              size='xs'
+              variant='outline'
+              onClick={() => {
+                setSelectedModels((prev) => {
+                  const next = { ...prev }
+                  for (const model of draft.uncoveredModels) delete next[model]
+                  return next
+                })
+              }}
+            >
+              {t('Deselect models without a usable upstream')}
+            </Button>
+            <span className='max-h-14 min-w-0 flex-1 overflow-y-auto text-xs break-all'>
+              {draft.uncoveredModels.join(', ')}
+            </span>
+          </AlertDescription>
+        </Alert>
+      )}
       <div className='bg-muted/30 flex flex-col gap-2 rounded-md border p-2.5'>
         <div className='flex flex-col gap-2 lg:flex-row lg:items-center'>
           <div className='relative flex-1'>
@@ -477,7 +485,9 @@ export function ResellerModelPicker(props: Props) {
             </Button>
             <ModelPricingSheetActions
               scope='admin'
-              catalog={models.map((m) => m.model_name)}
+              catalog={models
+                .filter((m) => m.upstreams.some(isUpstreamUsable))
+                .map((m) => m.model_name)}
               currentRows={models
                 .filter((m) => selectedModels[m.model_name])
                 .map((m): ModelPricingSheetRow => {
@@ -612,7 +622,10 @@ export function ResellerModelPicker(props: Props) {
               {t('Fallback to platform')}
             </Label>
             <Label className='flex cursor-pointer items-center gap-1.5 text-xs'>
-              <Switch checked={!affinityOff} onCheckedChange={(v) => setAffinityOff(!v)} />
+              <Switch
+                checked={!affinityOff}
+                onCheckedChange={(v) => setAffinityOff(!v)}
+              />
               {t('Sticky affinity')}
             </Label>
           </div>
@@ -649,6 +662,7 @@ export function ResellerModelPicker(props: Props) {
           <div className='divide-y'>
             {filteredModels.map((item) => {
               const isSelected = Boolean(selectedModels[item.model_name])
+              const offers = item.upstreams.filter((u) => !u.model_missing)
               const chosen = modelChannels[item.model_name] ?? []
               const rawRatio = wholesaleInputs[item.model_name] ?? ''
               const ratioNum = Number(rawRatio)
@@ -741,7 +755,7 @@ export function ResellerModelPicker(props: Props) {
                         }`}
                       />
                       {isMarkup && (
-                        <Badge className='bg-amber-500 text-white hover:bg-amber-500 text-[10px] tabular-nums'>
+                        <Badge className='bg-amber-500 text-[10px] text-white tabular-nums hover:bg-amber-500'>
                           {t('Markup +{{pct}}%', {
                             pct: Math.round((ratioNum - 1) * 100),
                           })}
@@ -817,12 +831,12 @@ export function ResellerModelPicker(props: Props) {
                     )}
 
                   <div className='flex flex-wrap gap-1.5 pl-6'>
-                    {item.upstreams.length === 0 ? (
+                    {offers.length === 0 ? (
                       <span className='text-destructive text-xs'>
                         {t('No enabled upstream channel serves this model')}
                       </span>
                     ) : (
-                      [...item.upstreams]
+                      offers
                         .sort((a, b) => {
                           const oa = chosen.indexOf(a.channel_id)
                           const ob = chosen.indexOf(b.channel_id)
@@ -842,74 +856,69 @@ export function ResellerModelPicker(props: Props) {
                             u.discount_pct != null &&
                             item.min_discount_pct != null &&
                             u.discount_pct === item.min_discount_pct
-                        return (
-                          <button
-                            key={u.channel_id}
-                            type='button'
-                            onClick={() =>
-                              toggleUpstream(item.model_name, u.channel_id)
-                            }
-                            className={`flex items-center gap-1.5 rounded-md border px-2 py-1 text-left text-[11px] transition-colors ${
-                              checked
-                                ? isUnavailable
-                                  ? 'border-amber-500/60 bg-amber-500/10 text-foreground border-dashed font-medium'
-                                  : 'border-primary bg-primary/10 text-foreground font-medium'
-                                : 'border-border bg-background text-muted-foreground hover:border-foreground/30'
-                            } ${isUnavailable && !checked ? 'opacity-60' : ''}`}
-                          >
-                            <span
-                              className={`inline-block h-2 w-2 rounded-full ${
+                          return (
+                            <button
+                              key={u.channel_id}
+                              type='button'
+                              onClick={() =>
+                                toggleUpstream(item.model_name, u.channel_id)
+                              }
+                              className={`flex items-center gap-1.5 rounded-md border px-2 py-1 text-left text-[11px] transition-colors ${
                                 checked
                                   ? isUnavailable
-                                    ? 'bg-amber-500'
-                                    : 'bg-primary'
-                                  : 'bg-muted-foreground/30'
-                              }`}
-                            />
-                            {checked && chosen.length > 1 && (
-                              <span className='bg-primary text-primary-foreground rounded px-1 text-[10px] font-semibold tabular-nums'>
-                                #{order + 1}
-                              </span>
-                            )}
-                            <span>{u.channel_name}</span>
-                            {isDisabled && (
-                              <span className='rounded bg-amber-500/15 px-1 text-[10px] text-amber-700 dark:text-amber-400'>
-                                {t('Disabled')}
-                              </span>
-                            )}
-                            {u.model_missing && (
-                              <span className='rounded bg-amber-500/15 px-1 text-[10px] text-amber-700 dark:text-amber-400'>
-                                {t('Removed')}
-                              </span>
-                            )}
-                            {u.supplier_name && (
-                              <span className='opacity-75'>
-                                ({u.supplier_name})
-                              </span>
-                            )}
-                            {u.discount_pct != null ? (
+                                    ? 'text-foreground border-dashed border-amber-500/60 bg-amber-500/10 font-medium'
+                                    : 'border-primary bg-primary/10 text-foreground font-medium'
+                                  : 'border-border bg-background text-muted-foreground hover:border-foreground/30'
+                              } ${isUnavailable && !checked ? 'opacity-60' : ''}`}
+                            >
                               <span
-                                className={`rounded px-1 py-0.2 font-semibold tabular-nums ${
-                                  isCheapest
-                                    ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-400'
-                                    : 'bg-amber-500/15 text-amber-700 dark:text-amber-400'
+                                className={`inline-block h-2 w-2 rounded-full ${
+                                  checked
+                                    ? isUnavailable
+                                      ? 'bg-amber-500'
+                                      : 'bg-primary'
+                                    : 'bg-muted-foreground/30'
                                 }`}
-                              >
-                                {u.discount_pct}%
-                              </span>
-                            ) : (
-                              <span className='opacity-60'>
-                                {t('No discount')}
-                              </span>
-                            )}
-                            {natures.length > 0 && (
-                              <span className='opacity-70'>
-                                · {natures.join(' / ')}
-                              </span>
-                            )}
-                          </button>
-                        )
-                      })
+                              />
+                              {checked && chosen.length > 1 && (
+                                <span className='bg-primary text-primary-foreground rounded px-1 text-[10px] font-semibold tabular-nums'>
+                                  #{order + 1}
+                                </span>
+                              )}
+                              <span>{u.channel_name}</span>
+                              {isDisabled && (
+                                <span className='rounded bg-amber-500/15 px-1 text-[10px] text-amber-700 dark:text-amber-400'>
+                                  {t('Disabled')}
+                                </span>
+                              )}
+                              {u.supplier_name && (
+                                <span className='opacity-75'>
+                                  ({u.supplier_name})
+                                </span>
+                              )}
+                              {u.discount_pct != null ? (
+                                <span
+                                  className={`py-0.2 rounded px-1 font-semibold tabular-nums ${
+                                    isCheapest
+                                      ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-400'
+                                      : 'bg-amber-500/15 text-amber-700 dark:text-amber-400'
+                                  }`}
+                                >
+                                  {u.discount_pct}%
+                                </span>
+                              ) : (
+                                <span className='opacity-60'>
+                                  {t('No discount')}
+                                </span>
+                              )}
+                              {natures.length > 0 && (
+                                <span className='opacity-70'>
+                                  · {natures.join(' / ')}
+                                </span>
+                              )}
+                            </button>
+                          )
+                        })
                     )}
                   </div>
                 </div>
