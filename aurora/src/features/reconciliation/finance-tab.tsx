@@ -9,6 +9,7 @@ import { Loader2 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { formatCurrencyFromUSD, formatQuotaWithCurrency } from '@/lib/currency'
 import { formatNumber } from '@/lib/format'
+import { ErrorState } from '@/components/error-state'
 import { getPaymentMethodName } from '@/features/wallet/lib/billing'
 import {
   getFinanceReport,
@@ -88,9 +89,13 @@ function Empty() {
   )
 }
 
-export function FinanceTab(props: { from?: number; to?: number }) {
+export function FinanceTab(props: {
+  from?: number
+  to?: number
+  settlements: boolean
+}) {
   const { t } = useTranslation()
-  const { data, isLoading } = useQuery({
+  const { data, isLoading, isError, refetch } = useQuery({
     queryKey: ['admin-finance-report', props.from, props.to],
     queryFn: () => getFinanceReport(props.from, props.to),
     placeholderData: keepPreviousData,
@@ -123,6 +128,7 @@ export function FinanceTab(props: { from?: number; to?: number }) {
     direct_customer: t('Self-funded organization wallets'),
   }
 
+  if (isError) return <ErrorState onRetry={() => void refetch()} />
   if (isLoading || !data) {
     return (
       <div className='flex h-40 items-center justify-center'>
@@ -131,6 +137,7 @@ export function FinanceTab(props: { from?: number; to?: number }) {
     )
   }
 
+  if (props.settlements) return <FinanceSettlement payables={data.payables} />
   const revenueTotal = data.revenue.reduce(
     (sum, row) => ({
       standard: sum.standard + row.standard_quota,
@@ -267,8 +274,6 @@ export function FinanceTab(props: { from?: number; to?: number }) {
           </tr>
         </Table>
       </Section>
-
-      <FinanceSettlement payables={data.payables} />
 
       <Section
         title={t('Balances customers hold')}

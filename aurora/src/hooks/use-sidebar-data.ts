@@ -37,13 +37,11 @@ import {
   MessageSquare,
   PlugZap,
   Radio,
-  Scale,
   ServerCog,
   Settings,
   ShieldCheck,
   Ticket,
   User,
-  Users,
   Wallet,
   Workflow,
 } from 'lucide-react'
@@ -56,6 +54,7 @@ import {
 } from '@/lib/admin-permissions'
 import { ROLE } from '@/lib/roles'
 import { useStatus } from '@/hooks/use-status'
+import { adminWorkspace } from '@/components/layout/config/admin-workspace'
 import {
   type NavItem,
   type SidebarBadges,
@@ -238,7 +237,11 @@ export function useSidebarData(badges: SidebarBadges = {}): SidebarData {
     },
     {
       title:
-        isResellerAdmin && !isOrgMember ? t('Distributor') : t('Organization'),
+        isResellerAdmin && !isOrgMember
+          ? t('Distributor')
+          : isPlatformAdmin
+            ? t('My Organization')
+            : t('Organization'),
       url: '/organization',
       activeUrls: ['/reseller'],
       icon: Building2,
@@ -362,15 +365,11 @@ export function useSidebarData(badges: SidebarBadges = {}): SidebarData {
             },
           ]
         : []),
+      ...adminWorkspace(t, userRole ?? ROLE.GUEST),
       {
         id: 'admin',
         title: t('Admin'),
         items: [
-          {
-            title: t('Reconciliation'),
-            url: '/reconciliation',
-            icon: Scale,
-          },
           ...(canSeeBd
             ? [
                 {
@@ -399,16 +398,6 @@ export function useSidebarData(badges: SidebarBadges = {}): SidebarData {
             title: t('Models'),
             url: '/models/metadata',
             icon: Box,
-          },
-          {
-            title: t('Users'),
-            url: '/users',
-            icon: Users,
-          },
-          {
-            title: t('Organizations'),
-            url: '/organizations',
-            icon: Building2,
           },
           {
             title: t('Redemption Codes'),

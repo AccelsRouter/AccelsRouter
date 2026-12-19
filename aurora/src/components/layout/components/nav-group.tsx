@@ -144,7 +144,21 @@ function SidebarMenuLink({ item, href }: { item: NavLink; href: string }) {
         isActive={isActive}
         tooltip={item.title}
         render={
-          item.orgSearch ? (
+          item.customerSection ? (
+            <Link
+              to='/organizations'
+              search={{ section: item.customerSection }}
+              preload={isMobile ? false : undefined}
+              onClick={() => setOpenMobile(false)}
+            />
+          ) : item.financeSection ? (
+            <Link
+              to='/reconciliation'
+              search={{ section: item.financeSection }}
+              preload={isMobile ? false : undefined}
+              onClick={() => setOpenMobile(false)}
+            />
+          ) : item.orgSearch ? (
             <Link
               to='/organization'
               search={item.orgSearch}

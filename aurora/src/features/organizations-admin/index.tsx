@@ -29,6 +29,7 @@ import {
   useQuery,
   useQueryClient,
 } from '@tanstack/react-query'
+import { Link } from '@tanstack/react-router'
 import { Inbox, Loader2, Plus, RefreshCw, Trash2 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
@@ -53,7 +54,9 @@ import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
 import { Switch } from '@/components/ui/switch'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Textarea } from '@/components/ui/textarea'
+import { ErrorState } from '@/components/error-state'
 import { SectionPageLayout } from '@/components/layout'
+import type { CustomerSection } from '@/components/layout/config/admin-workspace'
 import { ModelMultiPicker } from '@/components/model-multi-picker'
 import { ModelRatioRows } from '@/components/model-ratio-rows'
 import { getChannelTypeConfig } from '@/features/channels/lib/channel-type-config'
@@ -98,19 +101,33 @@ import type {
 } from './types'
 
 const PAGE_SIZE = 20
-type OrgCategory = 'all' | 'enterprise' | 'customer' | 'primary' | 'secondary'
+type OrgCategory =
+  | 'distributors'
+  | 'direct'
+  | 'all'
+  | 'enterprise'
+  | 'customer'
+  | 'primary'
+  | 'secondary'
 
-export function OrganizationsAdmin() {
+export function OrganizationsAdmin({
+  section,
+  orgId,
+}: {
+  section: CustomerSection
+  orgId?: number
+}) {
   const { t } = useTranslation()
   const queryClient = useQueryClient()
-  const [view, setView] = useState<'orgs' | 'applications' | 'bindings'>('orgs')
-  // Default to platform-managed orgs (enterprise direct + resellers), hiding
-  // reseller customers — those are a reseller's private clients; the admin can
-  // still switch to "All organizations" or "Reseller customers" to see them.
-  const [search, setSearch] = useState('')
+  const directory = section === 'directory'
+  const approvals = section === 'approvals'
+  const distributors = section === 'distributors'
+  const [search, setSearch] = useState(orgId ? '#' + orgId : '')
   const [parent, setParent] = useState('')
   const [state, setState] = useState('')
-  const [category, setCategory] = useState<OrgCategory>('enterprise')
+  const [category, setCategory] = useState<OrgCategory>(
+    section === 'directory' || section === 'approvals' ? 'all' : section
+  )
   const [page, setPage] = useState(1)
   const [createOpen, setCreateOpen] = useState(false)
   const [editOrg, setEditOrg] = useState<Organization | null>(null)
@@ -122,7 +139,8 @@ export function OrganizationsAdmin() {
   const [usageOrg, setUsageOrg] = useState<Organization | null>(null)
   const [detailOrg, setDetailOrg] = useState<Organization | null>(null)
 
-  const { data, isLoading, isFetching, refetch } = useQuery({
+  const { data, isLoading, isFetching, refetch, isError } = useQuery({
+    enabled: !approvals,
     queryKey: ['admin-organizations', page, category, search, parent, state],
     queryFn: () =>
       listOrganizations({
@@ -146,8 +164,18 @@ export function OrganizationsAdmin() {
 
   return (
     <SectionPageLayout>
-      <SectionPageLayout.Title>{t('Organizations')}</SectionPageLayout.Title>
-      {view === 'orgs' && (
+      <SectionPageLayout.Title>
+        {
+          {
+            direct: t('Enterprise customers'),
+            distributors: t('Distributor management'),
+            customer: t('Distributor customers'),
+            approvals: t('Applications & approvals'),
+            directory: t('Customers & distribution'),
+          }[section]
+        }
+      </SectionPageLayout.Title>
+      {!approvals && (
         <SectionPageLayout.Actions>
           <div className='flex flex-wrap items-center gap-2'>
             <Input
@@ -160,17 +188,19 @@ export function OrganizationsAdmin() {
                 setPage(1)
               }}
             />
-            <Input
-              className='w-32'
-              inputMode='numeric'
-              aria-label={t('Parent ID')}
-              placeholder={t('Parent ID')}
-              value={parent}
-              onChange={(e) => {
-                setParent(e.target.value.replace(/\D/g, ''))
-                setPage(1)
-              }}
-            />
+            {(distributors || directory) && category !== 'primary' && (
+              <Input
+                className='w-32'
+                inputMode='numeric'
+                aria-label={t('Parent ID')}
+                placeholder={t('Parent ID')}
+                value={parent}
+                onChange={(e) => {
+                  setParent(e.target.value.replace(/\D/g, ''))
+                  setPage(1)
+                }}
+              />
+            )}
             <NativeSelect
               aria-label={t('Status')}
               value={state}
@@ -185,40 +215,68 @@ export function OrganizationsAdmin() {
               <NativeSelectOption value='paused'>
                 {t('Suspended')}
               </NativeSelectOption>
-              <NativeSelectOption value='legacy'>
-                {t('Review inheritance')}
-              </NativeSelectOption>
-              <NativeSelectOption value='pending'>
-                {t('Pending price change')}
-              </NativeSelectOption>
-              <NativeSelectOption value='none'>
-                {t('All models disabled')}
-              </NativeSelectOption>
+              {(directory || distributors) && (
+                <>
+                  <NativeSelectOption value='legacy'>
+                    {t('Review inheritance')}
+                  </NativeSelectOption>
+                  <NativeSelectOption value='pending'>
+                    {t('Pending price change')}
+                  </NativeSelectOption>
+                  <NativeSelectOption value='none'>
+                    {t('All models disabled')}
+                  </NativeSelectOption>
+                </>
+              )}{' '}
             </NativeSelect>
           </div>
-          <NativeSelect
-            value={category}
-            onChange={(e) => {
-              setCategory(e.target.value as OrgCategory)
-              setPage(1)
-            }}
-          >
-            <NativeSelectOption value='all'>
+          {(directory || distributors) && (
+            <NativeSelect
+              aria-label={t('Type')}
+              value={category}
+              onChange={(e) => {
+                setParent('')
+                setCategory(e.target.value as OrgCategory)
+                setPage(1)
+              }}
+            >
+              {directory && (
+                <>
+                  <NativeSelectOption value='all'>
+                    {t('All organizations')}
+                  </NativeSelectOption>
+                  <NativeSelectOption value='enterprise'>
+                    {t('Enterprise & resellers')}
+                  </NativeSelectOption>
+                </>
+              )}
+              <NativeSelectOption value='distributors'>
+                {t('All distributors')}
+              </NativeSelectOption>
+              <NativeSelectOption value='primary'>
+                {t('Tier 1 distributors')}
+              </NativeSelectOption>
+              <NativeSelectOption value='secondary'>
+                {t('Tier 2 distributors')}
+              </NativeSelectOption>
+              {directory && (
+                <NativeSelectOption value='customer'>
+                  {t('Reseller customers')}
+                </NativeSelectOption>
+              )}
+            </NativeSelect>
+          )}
+          {section === 'direct' && (
+            <Button
+              variant='outline'
+              size='sm'
+              render={
+                <Link to='/organizations' search={{ section: 'directory' }} />
+              }
+            >
               {t('All organizations')}
-            </NativeSelectOption>
-            <NativeSelectOption value='enterprise'>
-              {t('Enterprise & resellers')}
-            </NativeSelectOption>
-            <NativeSelectOption value='primary'>
-              {t('Tier 1 distributors')}
-            </NativeSelectOption>
-            <NativeSelectOption value='secondary'>
-              {t('Tier 2 distributors')}
-            </NativeSelectOption>
-            <NativeSelectOption value='customer'>
-              {t('Reseller customers')}
-            </NativeSelectOption>
-          </NativeSelect>
+            </Button>
+          )}
           <Button
             variant='outline'
             size='sm'
@@ -233,35 +291,39 @@ export function OrganizationsAdmin() {
             )}
             {t('Refresh')}
           </Button>
-          <Button
-            size='sm'
-            className='gap-1.5'
-            onClick={() => setCreateOpen(true)}
-          >
-            <Plus className='h-3.5 w-3.5' />
-            {t('New Organization')}
-          </Button>
+          {section !== 'customer' && category !== 'secondary' && (
+            <Button
+              size='sm'
+              className='gap-1.5'
+              onClick={() => setCreateOpen(true)}
+            >
+              <Plus className='h-3.5 w-3.5' />
+              {t('New Organization')}
+            </Button>
+          )}
         </SectionPageLayout.Actions>
       )}
       <SectionPageLayout.Content>
-        <Tabs
-          value={view}
-          onValueChange={(v) =>
-            setView(v as 'orgs' | 'applications' | 'bindings')
-          }
-          className='mb-4'
-        >
-          <TabsList>
-            <TabsTrigger value='orgs'>{t('Organizations')}</TabsTrigger>
-            <TabsTrigger value='applications'>{t('Applications')}</TabsTrigger>
-            <TabsTrigger value='bindings'>
-              {t('Distributor bindings')}
-            </TabsTrigger>
-          </TabsList>
-        </Tabs>
-        {view === 'applications' && <ApplicationsPanel />}
-        {view === 'bindings' && <AdminBindRequests />}
-        {view === 'orgs' && (
+        {approvals ? (
+          <Tabs defaultValue='applications'>
+            <TabsList>
+              <TabsTrigger value='applications'>
+                {t('Applications')}
+              </TabsTrigger>
+              <TabsTrigger value='bindings'>
+                {t('Distributor bindings')}
+              </TabsTrigger>
+            </TabsList>
+            <TabsContent value='applications'>
+              <ApplicationsPanel />
+            </TabsContent>
+            <TabsContent value='bindings'>
+              <AdminBindRequests />
+            </TabsContent>
+          </Tabs>
+        ) : isError ? (
+          <ErrorState onRetry={() => void refetch()} />
+        ) : (
           <div className='flex flex-col gap-4'>
             {isLoading ? (
               <div className='flex h-40 items-center justify-center'>
@@ -437,6 +499,13 @@ export function OrganizationsAdmin() {
         )}
 
         <CreateOrgDialog
+          initialType={
+            distributors
+              ? 'reseller'
+              : section === 'direct'
+                ? 'enterprise'
+                : undefined
+          }
           open={createOpen}
           onOpenChange={setCreateOpen}
           onSaved={invalidate}

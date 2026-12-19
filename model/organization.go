@@ -1188,10 +1188,14 @@ func SearchOrganizations(offset, limit int, category, search string, parent int,
 	case "none":
 		q = q.Where("model_scope = ?", "none")
 	case "pending":
-		q = q.Where("pending_percent > 0")
+		q = q.Where("(pending_percent > 0 OR pending_models <> ?)", "")
 	}
 	sub := DB.Model(&ResellerCustomerLink{}).Select("customer_org_id")
 	switch category {
+	case "direct":
+		q = q.Where("type = ? AND id NOT IN (?)", OrgTypeEnterprise, sub)
+	case "distributors":
+		q = q.Where("type = ?", OrgTypeReseller)
 	case "primary":
 		q = q.Where("type = ? AND parent_reseller_id = 0", OrgTypeReseller)
 	case "secondary":

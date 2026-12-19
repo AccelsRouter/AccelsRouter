@@ -40,6 +40,8 @@ type BaseNavItem = {
  * Navigation link type - single link item
  */
 export type NavLink = BaseNavItem & {
+  customerSection?: import('./config/admin-workspace').CustomerSection
+  financeSection?: import('./config/admin-workspace').FinanceSection
   orgSearch?: { view: 'org' | 'reseller'; tab?: string }
   url: LinkProps['to'] | (string & {})
   items?: never

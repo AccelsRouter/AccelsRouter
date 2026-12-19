@@ -58,6 +58,14 @@ export function checkIsActive(
   item: NavItem,
   mainNav = false
 ): boolean {
+  if ('customerSection' in item || 'financeSection' in item) {
+    if (normalizeHref(href) !== item.url) return false
+    const section = new URLSearchParams(href.split('?')[1]?.split('#')[0]).get(
+      'section'
+    )
+    if (item.customerSection) return section === item.customerSection
+    return (section || 'channels') === item.financeSection
+  }
   if ('orgSearch' in item && item.orgSearch) {
     if (normalizeHref(href) !== '/organization') return false
     const params = new URLSearchParams(href.split('?')[1])

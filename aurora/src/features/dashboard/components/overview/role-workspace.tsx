@@ -30,7 +30,7 @@ export function RoleWorkspace(props: {
             {t('Platform administration')}
           </h2>
           <Button variant='outline' render={<Link to='/organizations' />}>
-            {t('Organizations')}
+            {t('Customers & distribution')}
           </Button>
           <Button variant='outline' render={<Link to='/channels' />}>
             {t('Channels')}

@@ -294,6 +294,11 @@ func TestResellerHierarchy(t *testing.T) {
 			actual, err = GetOrganizationById(child.Id)
 			require.NoError(t, err)
 			assert.Equal(t, map[string]int{"image": 95}, actual.PendingModelRates())
+			waiting, numWaiting, err := SearchOrganizations(0, 10, "distributors", "", 1, "pending")
+			require.NoError(t, err)
+			require.Len(t, waiting, 1)
+			assert.EqualValues(t, 1, numWaiting)
+			assert.Equal(t, child.Id, waiting[0].Id)
 			rates := ParseWholesaleRatios(actual.WholesaleRatios)
 			assert.Equal(t, 0.65, WholesaleRatioFor("CHAT", rates))
 			assert.Equal(t, 0.7, WholesaleRatioFor("chat-mini", rates))
@@ -312,6 +317,20 @@ func TestResellerHierarchy(t *testing.T) {
 			assert.Equal(t, 0.7, WholesaleRatioFor("image", ParseWholesaleRatios(actual.WholesaleRatios)))
 
 			require.NoError(t, db.Create(&ResellerCustomerLink{ResellerOrgId: child.Id, CustomerOrgId: customer.Id}).Error)
+			for _, tc := range []struct {
+				category string
+				offset   int
+				id       int
+				total    int64
+			}{
+				{"direct", 0, other.Id, 1}, {"customer", 0, customer.Id, 1}, {"distributors", 0, child.Id, 2}, {"distributors", 1, 1, 2}, {"enterprise", 0, other.Id, 3},
+			} {
+				page, count, e := ListOrganizations(tc.offset, 1, tc.category)
+				require.NoError(t, e)
+				require.Len(t, page, 1)
+				assert.Equal(t, tc.total, count, tc.category)
+				assert.Equal(t, tc.id, page[0].Id, tc.category)
+			}
 			require.NoError(t, db.Create(&TopUp{TradeNo: "direct-only", UserId: 12, PaymentProvider: PaymentProviderStripe}).Error)
 			common.OptionMapRWMutex.Lock()
 			prior := common.OptionMap

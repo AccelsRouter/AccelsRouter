@@ -106,7 +106,13 @@ export async function listOrganizations(params: {
   state?: string
   page: number
   pageSize: number
-  category?: 'enterprise' | 'customer' | 'primary' | 'secondary'
+  category?:
+    | 'direct'
+    | 'distributors'
+    | 'enterprise'
+    | 'customer'
+    | 'primary'
+    | 'secondary'
 }): Promise<PagedResponse<Organization>> {
   const qs = new URLSearchParams()
   qs.set('p', String(params.page))

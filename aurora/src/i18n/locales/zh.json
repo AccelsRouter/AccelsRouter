@@ -10051,7 +10051,17 @@
     "Team members": "团队成员",
     "The platform manages access for these distributor administrators.": "以下成员可管理本分销商业务，成员权限由平台统一管理。",
     "Transaction history": "资金流水",
-    "Wallet & top-up": "钱包充值"
+    "Wallet & top-up": "钱包充值",
+    "All distributors": "全部分销商",
+    "Applications & approvals": "申请与审批",
+    "Channel reconciliation": "渠道对账",
+    "Customers & distribution": "客户与分销",
+    "Distributor customers": "分销客户",
+    "Distributor settlements": "分销结算",
+    "Enterprise customers": "企业客户",
+    "Financial reports": "财务报表",
+    "Top-up management": "充值管理",
+    "User management": "用户管理"
   },
   "Only an account or organization with zero balance and no prior platform payments can join a prepaid distributor": "仅余额为零且从未向平台充值过的账号或组织可加入预付分销商",
   "Let new or zero-balance accounts with no prior platform payments join as your prepaid customers, by email invitation or with your join link.": "通过邮件邀请或加入链接，让新注册或零余额且未向平台充值过的账号加入成为您的预付客户。",
