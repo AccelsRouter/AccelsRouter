@@ -3503,6 +3503,8 @@
     "Failed to load logs": "Không tải được nhật ký",
     "Failed to load model": "Không thể tải mô hình",
     "Failed to load model pricing": "Không thể tải giá mô hình",
+    "Deselect models without a usable upstream": "Bỏ chọn các mô hình không có kênh khả dụng",
+    "Select at least one model. An empty list allows all models.": "Chọn ít nhất một mô hình. Danh sách trống cho phép tất cả mô hình.",
     "Failed to load models": "Không thể tải mô hình",
     "Failed to load Passkey status": "Không thể tải trạng thái Passkey",
     "Failed to load playground groups": "Tải nhóm playground thất bại",
