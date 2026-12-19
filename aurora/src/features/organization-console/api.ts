@@ -179,11 +179,12 @@ export async function getResellerWallet(): Promise<ResellerWallet> {
 }
 
 export async function purchaseResellerCredit(
-  quota: number
+  quota: number,
+  request_id: string
 ): Promise<{ quota: number; cost: number; wallet_quota: number }> {
   const res = await api.post<
     ApiResp<{ quota: number; cost: number; wallet_quota: number }>
-  >('/api/reseller/wallet/purchase', { quota })
+  >('/api/reseller/wallet/purchase', { quota, request_id })
   return unwrap(res, 'Failed to purchase credit')
 }
 
@@ -1162,6 +1163,8 @@ export type DistributorOffer = {
   expires_at: number
 }
 export type SubReseller = {
+  catalog?: string[]
+  pending_models?: Record<string, number>
   parent_paused: boolean
   pending_percent: number
   config_version: number
@@ -1242,11 +1245,17 @@ export type DistributorAction =
   | 'pause'
   | 'resume'
   | 'price'
+  | 'wallet_direct'
+  | 'wallet_grant'
+  | 'models'
+  | 'accept_models'
+  | 'decline_models'
   | 'accept'
   | 'decline'
   | 'reclaim'
 export async function changeDistributor(payload: {
   action: DistributorAction
+  models?: Record<string, number>
   child_id?: number
   request_id?: string
   quota?: number

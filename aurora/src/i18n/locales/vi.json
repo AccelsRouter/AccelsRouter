@@ -8472,7 +8472,13 @@
     "The reseller pays standard × this ratio per call for matching models. Exact model name beats prefix.": "Giá chuẩn nhân tỷ lệ này. Ưu tiên tên chính xác hơn tiền tố.",
     "Removed from your catalog and dropped on save: {{models}}": "Sẽ xóa khi lưu {{models}}",
     "Let new or zero-balance accounts with no prior platform payments join as your prepaid customers, by email invitation or with your join link.": "Mời tài khoản mới hoặc tài khoản số dư bằng không chưa từng thanh toán tham gia trả trước qua email hoặc liên kết.",
-    "Only changes in this tab will be saved.": "Chỉ lưu thay đổi trong thẻ này."
+    "Only changes in this tab will be saved.": "Chỉ lưu thay đổi trong thẻ này.",
+    "Platform balance": "Số dư nạp trực tiếp",
+    "Credit from primary distributor": "Hạn mức từ nhà phân phối cấp một",
+    "Switch balance": "Đổi nguồn thanh toán",
+    "New requests use only the selected balance. Existing tasks keep their original payment source.": "Yêu cầu mới chỉ dùng số dư đã chọn. Tác vụ hiện có vẫn dùng nguồn thanh toán ban đầu.",
+    "Move personal funds 1:1 to your own platform balance. New requests use this balance only. The primary distributor receives nothing.": "Chuyển số dư cá nhân theo tỷ lệ 1:1 vào tài khoản riêng trên nền tảng. Yêu cầu mới chỉ dùng số dư này. Nhà phân phối cấp một không nhận tiền.",
+    "Clear a rate to use the default. The placeholder shows the inherited rate.": "Xóa tỷ lệ để dùng mức mặc định. Chữ mờ hiển thị tỷ lệ kế thừa."
   },
   "Only an account or organization with zero balance and no prior platform payments can join a prepaid distributor": "Chỉ tài khoản hoặc tổ chức có số dư bằng 0 và chưa từng thanh toán cho nền tảng mới có thể tham gia nhà phân phối trả trước",
   "Let new or zero-balance accounts with no prior platform payments join as your prepaid customers, by email invitation or with your join link.": "Cho phép tài khoản mới hoặc số dư bằng 0 chưa từng thanh toán tham gia làm khách hàng trả trước qua lời mời email hoặc liên kết tham gia.",

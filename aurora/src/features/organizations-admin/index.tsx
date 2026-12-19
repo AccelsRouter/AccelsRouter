@@ -326,7 +326,20 @@ export function OrganizationsAdmin() {
                           <OrgStatusBadge status={o.status} />
                         </Td>
                         <Td className='text-right font-semibold tabular-nums'>
-                          {formatQuotaWithCurrency(o.wallet_quota)}
+                          {o.parent_reseller_id ? (
+                            <div className='space-y-1 text-xs'>
+                              <div>
+                                {t('Platform balance')} ·{' '}
+                                {formatQuotaWithCurrency(o.direct_quota ?? 0)}
+                              </div>
+                              <div>
+                                {t('Credit from primary distributor')} ·{' '}
+                                {formatQuotaWithCurrency(o.wallet_quota)}
+                              </div>
+                            </div>
+                          ) : (
+                            formatQuotaWithCurrency(o.wallet_quota)
+                          )}
                         </Td>
                         <Td className='text-muted-foreground'>
                           {o.price_group || '-'}
@@ -753,7 +766,19 @@ function EditOrgDialog(props: {
             ...(org?.parent_reseller_id && wholesaleRatios['*']
               ? { '*': wholesaleRatios['*'] }
               : {}),
-            ...pickerDraft.wholesaleRatios,
+            ...Object.fromEntries(
+              Object.entries(pickerDraft.wholesaleRatios).map(
+                ([name, value]) => {
+                  const exact = '=' + name.toLowerCase()
+                  return [wholesaleRatios[exact] != null ? exact : name, value]
+                }
+              )
+            ),
+            ...Object.fromEntries(
+              Object.entries(wholesaleRatios).filter(
+                ([key]) => wholesaleRatios['=' + key] != null
+              )
+            ),
           }
         : wholesaleRatios
       const nextModels = useModelPicker

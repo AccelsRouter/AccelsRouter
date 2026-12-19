@@ -9,7 +9,9 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Loader2 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
-
+import { v4 as uuid } from 'uuid'
+import { formatQuotaWithCurrency, quotaFromUSD } from '@/lib/currency'
+import { formatNumber } from '@/lib/format'
 import { Button } from '@/components/ui/button'
 import {
   Dialog,
@@ -25,17 +27,19 @@ import {
   purchaseResellerCredit,
 } from '@/features/organization-console/api'
 import { Field } from '@/features/organization-console/shared'
-import { formatQuotaWithCurrency, quotaFromUSD } from '@/lib/currency'
 
 export function ResellerTopUpDialog({
   open,
+  secondary,
   onClose,
 }: {
+  secondary: boolean
   open: boolean
   onClose: () => void
 }) {
   const { t } = useTranslation()
   const queryClient = useQueryClient()
+  const [request, setRequest] = useState(() => uuid())
   const [dollars, setDollars] = useState('')
 
   const { data: wallet } = useQuery({
@@ -52,15 +56,20 @@ export function ResellerTopUpDialog({
   const cost = credit
   const personal = wallet?.personal_quota ?? 0
   const insufficient = cost > personal
-  const canSubmit = credit > 0 && !insufficient
+  const canSubmit =
+    Number.isSafeInteger(credit) &&
+    Number.isFinite(Number(dollars)) &&
+    credit > 0 &&
+    !insufficient
 
   const mutation = useMutation({
-    mutationFn: () => purchaseResellerCredit(credit),
+    mutationFn: () => purchaseResellerCredit(credit, request),
     onSuccess: (res) => {
       toast.success(t('Credit purchased'))
       queryClient.invalidateQueries({ queryKey: ['reseller-self'] })
       queryClient.invalidateQueries({ queryKey: ['reseller-wallet'] })
       queryClient.invalidateQueries({ queryKey: ['reseller-ledger'] })
+      setRequest(uuid())
       setDollars('')
       onClose()
       void res
@@ -69,14 +78,23 @@ export function ResellerTopUpDialog({
   })
 
   return (
-    <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
+    <Dialog
+      open={open}
+      onOpenChange={(o) => !o && !mutation.isPending && onClose()}
+    >
       <DialogContent className='sm:max-w-md'>
         <DialogHeader>
-          <DialogTitle>{t('Buy wallet credit')}</DialogTitle>
+          <DialogTitle>
+            {secondary ? t('Direct top-up') : t('Buy wallet credit')}
+          </DialogTitle>
           <DialogDescription>
-            {t(
-              'Top up your wallet 1:1 from your personal balance. It is your cost balance: each customer call debits it at your per-model wholesale ratio.'
-            )}
+            {secondary
+              ? t(
+                  'Move personal funds 1:1 to your own platform balance. New requests use this balance only. The primary distributor receives nothing.'
+                )
+              : t(
+                  'Top up your wallet 1:1 from your personal balance. It is your cost balance: each customer call debits it at your per-model wholesale ratio.'
+                )}
           </DialogDescription>
         </DialogHeader>
         <div className='flex flex-col gap-3'>
@@ -90,13 +108,17 @@ export function ResellerTopUpDialog({
                 min={0}
                 step='0.01'
                 value={dollars}
-                onChange={(e) => setDollars(e.target.value)}
+                disabled={mutation.isPending}
+                onChange={(e) => {
+                  setRequest(uuid())
+                  setDollars(e.target.value)
+                }}
                 className='pl-6'
               />
             </div>
             {credit > 0 && (
               <span className='text-muted-foreground text-xs'>
-                = {credit.toLocaleString()} {t('credit units')}
+                = {formatNumber(credit)} {t('credit units')}
               </span>
             )}
           </Field>
@@ -133,7 +155,7 @@ export function ResellerTopUpDialog({
             className='gap-1.5'
           >
             {mutation.isPending && <Loader2 className='h-4 w-4 animate-spin' />}
-            {t('Buy credit')}
+            {secondary ? t('Direct top-up') : t('Buy credit')}
           </Button>
         </DialogFooter>
       </DialogContent>

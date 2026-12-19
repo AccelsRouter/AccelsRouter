@@ -182,8 +182,18 @@ func ResolveSubResellerOffer(id, user int, accept bool) error {
 	return err
 }
 
+func (o *Organization) SpendingBalance() int {
+	if o.DirectWallet {
+		return o.DirectQuota
+	}
+	return o.WalletQuota
+}
+
 type SubReseller struct {
+	Organization   Organization       `json:"-" gorm:"-"`
+	Catalog        []string           `json:"catalog"`
 	ParentPaused   bool               `json:"parent_paused"`
+	PendingModels  map[string]int     `json:"pending_models"`
 	PendingPercent int                `json:"pending_percent"`
 	ConfigVersion  int64              `json:"config_version"`
 	Id             int                `json:"id"`
@@ -217,7 +227,7 @@ func SubResellersSince(parent int, since int64) ([]SubReseller, error) {
 	}
 	rows := make([]SubReseller, 0, len(orgs))
 	for _, o := range orgs {
-		r := SubReseller{ParentPaused: o.ParentPaused, PendingPercent: o.PendingPercent, ConfigVersion: o.ConfigVersion, Id: o.Id, Name: o.Name, Status: o.Status, WalletQuota: o.WalletQuota, Rates: ParseWholesaleRatios(o.WholesaleRatios)}
+		r := SubReseller{Organization: o, PendingModels: o.PendingModelRates(), ParentPaused: o.ParentPaused, PendingPercent: o.PendingPercent, ConfigVersion: o.ConfigVersion, Id: o.Id, Name: o.Name, Status: o.Status, WalletQuota: o.WalletQuota, Rates: ParseWholesaleRatios(o.WholesaleRatios)}
 		if i, ok := index[o.Id]; ok {
 			r.Sales, r.Cost = sums[i].Sales, sums[i].Cost
 		}
@@ -234,7 +244,13 @@ type WalletDelta struct {
 // ApplyChainQuota locks wallets in the same order as TransferOrgCredit.
 // A declined reservation returns the affected organization after rollback.
 // Settlement records actual usage even when it exceeds the reservation.
-func ApplyChainQuota(reserve bool, deltas ...WalletDelta) (failedOrgID int, err error) {
+func ApplyChainQuota(reserve bool, deltas ...WalletDelta) (int, error) {
+	return ApplyDistributorQuota(reserve, 0, deltas...)
+}
+
+// directID is the secondary paying from platform credit. All other rows
+// use their original wallets, including legacy asynchronous reservations.
+func ApplyDistributorQuota(reserve bool, directID int, deltas ...WalletDelta) (failedOrgID int, err error) {
 	slices.SortFunc(deltas, func(a, b WalletDelta) int { return cmp.Compare(a.OrgID, b.OrgID) })
 	err = DB.Transaction(func(tx *gorm.DB) error {
 		for i, d := range deltas {
@@ -245,15 +261,22 @@ func ApplyChainQuota(reserve bool, deltas ...WalletDelta) (failedOrgID int, err 
 				continue
 			}
 			q := tx.Model(&Organization{}).Where("id = ?", d.OrgID)
-			if reserve {
-				q = q.Where("status = ? AND parent_paused = ? AND wallet_quota >= ?", OrgStatusActive, false, d.Amount)
+			column := "wallet_quota"
+			if d.OrgID == directID {
+				column = "direct_quota"
+				q = q.Where("parent_reseller_id > 0 AND type = ?", OrgTypeReseller)
+				if reserve {
+					q = q.Where("status = ? AND direct_wallet = ? AND direct_quota >= ?", OrgStatusActive, true, d.Amount)
+				}
+			} else if reserve {
+				q = q.Where("status = ? AND parent_paused = ? AND direct_wallet = ? AND wallet_quota >= ?", OrgStatusActive, false, false, d.Amount)
 			}
 			var result *gorm.DB
 			if d.Amount == 0 {
 				var org Organization
 				result = lockForUpdate(q).Select("id").Limit(1).Find(&org)
 			} else {
-				result = q.Updates(map[string]any{"wallet_quota": gorm.Expr("wallet_quota - ?", d.Amount), "updated_time": common.GetTimestamp()})
+				result = q.Updates(map[string]any{column: gorm.Expr(column+" - ?", d.Amount), "updated_time": common.GetTimestamp()})
 			}
 			if result.Error != nil {
 				return result.Error
@@ -335,4 +358,67 @@ func ChangeChildCredit(parent, child, actor, quota int, request string, reclaim 
 		}
 		return tx.Create(&OrgAuditLog{OrgId: parent, ActorUserId: actor, Action: "credit." + kind, Target: fmt.Sprintf("org:%d", child), Detail: fmt.Sprintf("quota=%d request=%s %s", quota, trade, reason), CreatedTime: common.GetTimestamp()}).Error
 	})
+}
+
+// PurchaseChildCredit credits only the secondary. The primary has no
+// entry in either the purchase ledger or the subsequent wallet settlement.
+func PurchaseChildCredit(parent, child, actor, quota int, request string) (bool, error) {
+	key, err := uuid.Parse(request)
+	if err != nil || key == uuid.Nil || quota <= 0 || common.ValidateWalletQuota(quota) != nil || parent <= 0 || child <= 0 || actor <= 0 {
+		return false, ErrDistributor
+	}
+	trade := "rspur-" + strconv.Itoa(child) + "-" + key.String()
+	applied := false
+	err = DB.Transaction(func(tx *gorm.DB) error {
+		var o Organization
+		var admin ResellerAdmin
+		if err := lockForUpdate(tx).Where("reseller_org_id = ? AND user_id = ?", child, actor).First(&admin).Error; err != nil {
+			return err
+		}
+		if admin.Status == OrgStatusSuspended {
+			return ErrDistributor
+		}
+		if err := lockForUpdate(tx).Where("id = ? AND type = ? AND parent_reseller_id = ? AND status = ?", child, OrgTypeReseller, parent, OrgStatusActive).First(&o).Error; err != nil {
+			return err
+		}
+		var prior CreditLedger
+		r := tx.Where("trade_no = ? AND to_org_id = ?", trade, child).Limit(1).Find(&prior)
+		if r.Error != nil {
+			return r.Error
+		}
+		if r.RowsAffected > 0 {
+			if prior.OperatorId == actor && prior.Quota == quota && prior.FromOrgId == 0 && prior.Type == LedgerTypePurchase {
+				return nil
+			}
+			return ErrDistributor
+		}
+		if o.DirectQuota > common.MaxWalletQuota-quota {
+			return ErrTopUpQuotaLimitExceeded
+		}
+		debit := tx.Model(&User{}).Where("id = ? AND quota >= ?", actor, quota).Update("quota", gorm.Expr("quota - ?", quota))
+		if debit.Error != nil {
+			return debit.Error
+		}
+		if debit.RowsAffected != 1 {
+			return ErrDistributor
+		}
+		if err := tx.Model(&o).Updates(map[string]any{"direct_wallet": true, "direct_quota": o.DirectQuota + quota, "config_version": gorm.Expr("config_version + 1"), "updated_time": common.GetTimestamp()}).Error; err != nil {
+			return err
+		}
+		if err := insertLedger(tx, 0, child, quota, actor, LedgerTypePurchase, trade, "distributor wallet purchase"); err != nil {
+			return err
+		}
+		applied = true
+		return nil
+	})
+	if err != nil {
+		return false, err
+	}
+	if applied {
+		InvalidateOrgPayerCacheForOrg(child)
+		if err := cacheDecrUserQuota(actor, int64(quota)); err != nil {
+			common.SysLog("distributor purchase: " + err.Error())
+		}
+	}
+	return applied, nil
 }

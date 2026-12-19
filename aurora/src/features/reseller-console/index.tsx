@@ -56,7 +56,7 @@ import { LedgerTab } from '@/features/organization-console/ledger-tab'
 import { usePricingData } from '@/features/pricing/hooks'
 import { ResellerBindingsSection } from '@/features/reseller-binding/reseller-bindings-tab'
 import { CustomerPayments } from './customer-payments'
-import { PendingRate } from './distributor-actions'
+import { PendingRate, WalletSource } from './distributor-actions'
 import { EarningsTab } from './earnings-tab'
 import { DistributorNetwork } from './network'
 import { ResellerRecordsTab } from './records-tab'
@@ -84,7 +84,9 @@ export function ResellerConsole({ initialTab }: { initialTab?: string }) {
   })
 
   const isReseller = self?.type === 'reseller'
-  const paused = self?.status === 'suspended' || self?.parent_paused
+  const paused =
+    self?.status === 'suspended' ||
+    (self?.parent_paused && !self?.direct_wallet)
   const earnings =
     !!self?.can_view_earnings ||
     !!self?.direct_pay_enabled ||
@@ -123,9 +125,9 @@ export function ResellerConsole({ initialTab }: { initialTab?: string }) {
     )
     return entries
       .map(([model, ratio]) => ({
-        model,
+        model: model.replace(/^=/, ''),
         ratio,
-        vendor: vendorMap.get(model) || t('Other'),
+        vendor: vendorMap.get(model.replace(/^=/, '')) || t('Other'),
       }))
       .sort((a, b) => a.model.localeCompare(b.model))
   }, [self?.wholesale_ratios, pricing.models, t])
@@ -151,16 +153,15 @@ export function ResellerConsole({ initialTab }: { initialTab?: string }) {
   return (
     <SectionPageLayout>
       <SectionPageLayout.Title>{t('Distributor')}</SectionPageLayout.Title>
-      {self && isReseller && !paused && (
+      {self && isReseller && self.status === 'active' && (
         <SectionPageLayout.Actions>
-          {!self.parent_reseller_id && (
-            <Button size='sm' onClick={() => setTopUpOpen(true)}>
-              {t('Buy credit')}
-            </Button>
-          )}
+          <Button size='sm' onClick={() => setTopUpOpen(true)}>
+            {self.parent_reseller_id ? t('Direct top-up') : t('Buy credit')}
+          </Button>
           <Button
             variant='outline'
             size='sm'
+            disabled={paused}
             onClick={() => setAllocationMode('allocate')}
           >
             {t('Adjust customer balance')}
@@ -228,12 +229,15 @@ export function ResellerConsole({ initialTab }: { initialTab?: string }) {
               <div className='flex flex-col items-start sm:items-end'>
                 <span className='text-muted-foreground text-xs'>
                   {self.parent_reseller_id
-                    ? t('Available credit')
+                    ? self.direct_wallet
+                      ? t('Platform balance')
+                      : t('Credit from primary distributor')
                     : t('Wallet Balance')}
                 </span>
                 <span className='text-lg font-bold tabular-nums'>
                   {formatQuotaWithCurrency(self.wallet_quota)}
                 </span>
+                {!!self.parent_reseller_id && <WalletSource org={self} />}
                 {!paused && (
                   <OrgLowBalanceSetting
                     scope='reseller'
@@ -363,6 +367,7 @@ export function ResellerConsole({ initialTab }: { initialTab?: string }) {
           onClose={() => setAllocationMode(null)}
         />
         <ResellerTopUpDialog
+          secondary={!!self?.parent_reseller_id}
           open={topUpOpen}
           onClose={() => setTopUpOpen(false)}
         />

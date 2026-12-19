@@ -23,3 +23,9 @@ test('series floor covers only the callable models', () => {
   assert.equal(seriesFloor('Claude', ['claude-haiku'], rates), 0.6)
   assert.equal(seriesFloor('claude-opus-4', [], rates), 0.95)
 })
+test('individual quotes do not change related models or series pricing', () => {
+  const rates = { '*': 0.7, chat: 0.8, '=chat': 0.65, '=chat-plus': 0.9 }
+  assert.equal(ratioForModel('CHAT', rates), 0.65)
+  assert.equal(ratioForModel('chat-v2', rates), 0.8)
+  assert.equal(seriesFloor('chat', ['chat', 'chat-plus'], rates), 0.9)
+})

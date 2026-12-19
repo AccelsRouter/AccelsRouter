@@ -8472,7 +8472,13 @@
     "The reseller pays standard × this ratio per call for matching models. Exact model name beats prefix.": "Цена равна стандартной цене с коэффициентом. Точное имя важнее префикса.",
     "Removed from your catalog and dropped on save: {{models}}": "Будут удалены при сохранении {{models}}",
     "Let new or zero-balance accounts with no prior platform payments join as your prepaid customers, by email invitation or with your join link.": "Приглашайте по почте или ссылке новых клиентов или клиентов с нулевым балансом без истории платежей на предоплату.",
-    "Only changes in this tab will be saved.": "Сохраняются изменения только на этой вкладке."
+    "Only changes in this tab will be saved.": "Сохраняются изменения только на этой вкладке.",
+    "Platform balance": "プラットフォーム残高",
+    "Credit from primary distributor": "一次代理店の与信枠",
+    "Switch balance": "支払元を切り替える",
+    "New requests use only the selected balance. Existing tasks keep their original payment source.": "新規リクエストには選択した残高のみを使用します。既存のタスクは元の支払元で精算します。",
+    "Move personal funds 1:1 to your own platform balance. New requests use this balance only. The primary distributor receives nothing.": "個人残高を等価で自社のプラットフォーム残高に移します。新規リクエストはこの残高だけを使用し、一次代理店に入金されません。",
+    "Clear a rate to use the default. The placeholder shows the inherited rate.": "空欄にすると既定値に戻ります。薄い文字は継承する料率です。"
   },
   "Only an account or organization with zero balance and no prior platform payments can join a prepaid distributor": "К предоплатному дистрибьютору может присоединиться только аккаунт или организация с нулевым балансом и без прошлых платежей платформе",
   "Let new or zero-balance accounts with no prior platform payments join as your prepaid customers, by email invitation or with your join link.": "Приглашайте новые аккаунты или аккаунты с нулевым балансом без прошлых платежей стать вашими предоплатными клиентами по e-mail или ссылке для вступления.",

@@ -39,6 +39,7 @@ export type UserOrgRelation = {
 }
 
 export type Organization = {
+  direct_quota?: number
   model_scope?: string
   config_version?: number
   manage_children?: boolean

@@ -52,7 +52,7 @@ func currentFinanceBalances() (map[string]int64, error) {
 		return nil, err
 	}
 	var orgs []Organization
-	if err := DB.Select("id", "type", "wallet_quota", "funding_mode").Find(&orgs).Error; err != nil {
+	if err := DB.Select("id", "type", "wallet_quota", "direct_quota", "funding_mode").Find(&orgs).Error; err != nil {
 		return nil, err
 	}
 	for _, org := range orgs {
@@ -65,7 +65,7 @@ func currentFinanceBalances() (map[string]int64, error) {
 		case customers[org.Id]:
 			category = FinanceBalancePrepaidCustomer
 		}
-		balances[category] += int64(org.WalletQuota)
+		balances[category] += int64(org.WalletQuota) + int64(org.DirectQuota)
 	}
 	return balances, nil
 }

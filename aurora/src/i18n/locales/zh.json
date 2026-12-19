@@ -10026,7 +10026,13 @@
     "Eligible before local restrictions": "应用本级限制前可售",
     "Removed from your catalog and dropped on save: {{models}}": "已从目录移除，保存后删除 {{models}}",
     "Let new or zero-balance accounts with no prior platform payments join as your prepaid customers, by email invitation or with your join link.": "通过邮件邀请或加入链接，让新账号或从未向平台付款的零余额账号成为预付客户。",
-    "Only changes in this tab will be saved.": "仅保存当前页签的修改。"
+    "Only changes in this tab will be saved.": "仅保存当前页签的修改。",
+    "Platform balance": "平台直充余额",
+    "Credit from primary distributor": "一级授信额度",
+    "Switch balance": "切换扣款账户",
+    "New requests use only the selected balance. Existing tasks keep their original payment source.": "新请求仅扣所选账户，已提交任务仍按原账户结算。",
+    "Move personal funds 1:1 to your own platform balance. New requests use this balance only. The primary distributor receives nothing.": "个人余额按 1:1 转入本组织的平台直充账户，一级不收款。新请求将仅扣直充余额。",
+    "Clear a rate to use the default. The placeholder shows the inherited rate.": "清空折扣即可恢复默认，输入框灰字显示继承的折扣。"
   },
   "Only an account or organization with zero balance and no prior platform payments can join a prepaid distributor": "仅余额为零且从未向平台充值过的账号或组织可加入预付分销商",
   "Let new or zero-balance accounts with no prior platform payments join as your prepaid customers, by email invitation or with your join link.": "通过邮件邀请或加入链接，让新注册或零余额且未向平台充值过的账号加入成为您的预付客户。",

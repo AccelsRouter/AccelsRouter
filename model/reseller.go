@@ -108,6 +108,10 @@ func RetailDiscountFor(modelName string, discounts map[string]float64) float64 {
 // model. Exact model name beats prefix. The optional "*" purchase rate
 // applies when neither matches, otherwise the full list price applies.
 func WholesaleRatioFor(modelName string, ratios map[string]float64) float64 {
+	// An individual distributor quote must not also change similarly named variants.
+	if r := ratios["="+strings.ToLower(strings.TrimSpace(modelName))]; r > 0 {
+		return r
+	}
 	return discountRatioFor(modelName, ratios, ratios["*"])
 }
 

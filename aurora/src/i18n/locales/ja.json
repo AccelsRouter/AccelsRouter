@@ -8472,7 +8472,13 @@
     "The reseller pays standard × this ratio per call for matching models. Exact model name beats prefix.": "標準価格にこの率を掛けます。完全一致が接頭辞より優先されます。",
     "Removed from your catalog and dropped on save: {{models}}": "保存時に削除される対象 {{models}}",
     "Let new or zero-balance accounts with no prior platform payments join as your prepaid customers, by email invitation or with your join link.": "新規アカウントまたは支払履歴のない残高ゼロのアカウントをメールやリンクで前払い顧客として招待します。",
-    "Only changes in this tab will be saved.": "このタブの変更のみ保存されます。"
+    "Only changes in this tab will be saved.": "このタブの変更のみ保存されます。",
+    "Platform balance": "Баланс на платформе",
+    "Credit from primary distributor": "Лимит от дистрибьютора первого уровня",
+    "Switch balance": "Сменить счёт",
+    "New requests use only the selected balance. Existing tasks keep their original payment source.": "Новые запросы оплачиваются только с выбранного счёта. Для запущенных задач счёт не меняется.",
+    "Move personal funds 1:1 to your own platform balance. New requests use this balance only. The primary distributor receives nothing.": "Личные средства переводятся на ваш баланс платформы 1:1. Новые запросы оплачиваются только с него. Дистрибьютор первого уровня ничего не получает.",
+    "Clear a rate to use the default. The placeholder shows the inherited rate.": "Очистите поле, чтобы вернуть ставку по умолчанию. Серым показана наследуемая ставка."
   },
   "Only an account or organization with zero balance and no prior platform payments can join a prepaid distributor": "残高がゼロでプラットフォームへの支払い履歴がないアカウントまたは組織のみが前払い販売代理店に参加できます",
   "Let new or zero-balance accounts with no prior platform payments join as your prepaid customers, by email invitation or with your join link.": "メール招待または参加リンクを使って、新規または残高ゼロ・支払い履歴なしのアカウントを前払い顧客として受け入れます。",

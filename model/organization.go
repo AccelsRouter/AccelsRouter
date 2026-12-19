@@ -61,9 +61,13 @@ const (
 // Organization owns its wallet. A tier-two distributor also records its
 // primary distributor for routing, limits and chain settlement.
 type Organization struct {
-	ModelScope       string `json:"model_scope" gorm:"type:varchar(12);not null;default:''"`
-	ParentPaused     bool   `json:"parent_paused" gorm:"not null;default:false"`
-	ManageChildren   bool   `json:"manage_children" gorm:"not null;default:false"`
+	ModelScope     string `json:"model_scope" gorm:"type:varchar(12);not null;default:''"`
+	ParentPaused   bool   `json:"parent_paused" gorm:"not null;default:false"`
+	ManageChildren bool   `json:"manage_children" gorm:"not null;default:false"`
+	// A secondary's own money is separate from its parent's revocable cap.
+	DirectQuota      int    `json:"direct_quota" gorm:"not null;default:0"`
+	DirectWallet     bool   `json:"direct_wallet" gorm:"not null;default:false"`
+	PendingModels    string `json:"-" gorm:"type:text"`
 	PendingPercent   int    `json:"pending_percent" gorm:"not null;default:0"`
 	ConfigVersion    int64  `json:"config_version" gorm:"not null;default:0"`
 	ParentResellerId int    `json:"parent_reseller_id" gorm:"index;not null;default:0"`
@@ -727,6 +731,7 @@ func InvalidateTokenWorkspaceCache(tokenId int) {
 // a request bills the org only when its key lives in an org workspace; a
 // personal/unbound key bills the user personally).
 type WorkspaceBillingInfo struct {
+	DirectWallet      bool
 	DistributorModels map[string]bool
 	ParentResellerId  int
 	WorkspaceId       int
@@ -802,7 +807,8 @@ func GetWorkspaceBillingInfo(tokenId int) (*WorkspaceBillingInfo, error) {
 	// price a customer call would have cost it. Nothing to debit twice.
 	if org.Type == OrgTypeReseller {
 		info.DistributorModels = org.AllowedModelSet()
-		if org.ParentPaused {
+		info.DirectWallet = org.DirectWallet
+		if org.ParentPaused && !info.DirectWallet {
 			info.OrgStatus = OrgStatusSuspended
 		}
 		info.WholesaleRatios = org.WholesaleRatios
@@ -825,7 +831,8 @@ func GetWorkspaceBillingInfo(tokenId int) (*WorkspaceBillingInfo, error) {
 			info.ParentResellerId = reseller.ParentResellerId
 			info.DistributorModels = reseller.AllowedModelSet()
 			info.ResellerOrgStatus = reseller.Status
-			if reseller.ParentPaused {
+			info.DirectWallet = reseller.DirectWallet
+			if reseller.ParentPaused && !info.DirectWallet {
 				info.ResellerOrgStatus = OrgStatusSuspended
 			}
 		}

@@ -198,6 +198,9 @@ func BuildResellerModelCatalog(org *Organization) (*ResellerModelCatalogResponse
 		}
 	}
 	for modelName := range wholesaleMap {
+		if strings.HasPrefix(modelName, "=") {
+			continue
+		}
 		if modelName == "*" {
 			continue
 		}
@@ -492,7 +495,9 @@ func newCatalogItem(
 		Allowed:   allowedSet[modelName],
 		Upstreams: make([]ResellerUpstreamOffer, 0),
 	}
-	if ratio, ok := wholesaleMap[modelName]; ok {
+	if ratio, ok := wholesaleMap["="+strings.ToLower(modelName)]; ok {
+		item.WholesaleRatio = &ratio
+	} else if ratio, ok := wholesaleMap[modelName]; ok {
 		r := ratio
 		item.WholesaleRatio = &r
 	}

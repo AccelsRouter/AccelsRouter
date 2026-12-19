@@ -3,6 +3,7 @@ package controller
 import (
 	"errors"
 	"fmt"
+	"github.com/QuantumNous/new-api/setting/ratio_setting"
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/middleware"
@@ -86,6 +87,9 @@ func MySubResellers(c *gin.Context) {
 	if err != nil {
 		distributorFailure(c, err)
 		return
+	}
+	for i := range rows {
+		rows[i].Catalog = childQuoteCatalog(p, &rows[i].Organization)
 	}
 	common.ApiSuccess(c, gin.H{"children": rows, "pending": pending, "manage_children": p.ManageChildren, "wallet_quota": p.WalletQuota, "catalog": resellerOfferableModels(p, "default"), "rates": model.ParseWholesaleRatios(p.WholesaleRatios)})
 }
@@ -187,6 +191,17 @@ func distributorQuoteAvailable(parent, child *model.Organization, percent int) b
 	return len(affordableDistributorModels(parent, &draft, catalog)) > 0
 }
 
+func childQuoteCatalog(parent, child *model.Organization) []string {
+	allowed := parent.AllowedModelSet()
+	result := []string{}
+	for _, name := range distributorRouteCatalog(child, "default") {
+		if model.ModelAllowedBy(allowed, name, ratio_setting.FormatMatchingModelName(name)) {
+			result = append(result, name)
+		}
+	}
+	return result
+}
+
 func ManageDistributor(c *gin.Context) {
 	if _, ok := middleware.GetSessionAuthIdentity(c); !ok {
 		distributorFailure(c, model.ErrDistributor)
@@ -197,20 +212,21 @@ func ManageDistributor(c *gin.Context) {
 		return
 	}
 	var req struct {
-		Child   int    `json:"child_id"`
-		Action  string `json:"action"`
-		Percent int    `json:"percent"`
-		Version *int64 `json:"config_version"`
-		Reason  string `json:"reason"`
-		Quota   int    `json:"quota"`
-		Request string `json:"request_id"`
+		Child   int            `json:"child_id"`
+		Action  string         `json:"action"`
+		Percent int            `json:"percent"`
+		Models  map[string]int `json:"models"`
+		Version *int64         `json:"config_version"`
+		Reason  string         `json:"reason"`
+		Quota   int            `json:"quota"`
+		Request string         `json:"request_id"`
 	}
 	if c.ShouldBindJSON(&req) != nil {
 		distributorFailure(c, model.ErrDistributor)
 		return
 	}
 	parent, child := org.Id, req.Child
-	if req.Action == "accept" || req.Action == "decline" {
+	if req.Action == "wallet_direct" || req.Action == "wallet_grant" || req.Action == "accept" || req.Action == "decline" || req.Action == "accept_models" || req.Action == "decline_models" {
 		parent, child = org.ParentResellerId, org.Id
 		if parent <= 0 {
 			distributorFailure(c, model.ErrDistributor)
@@ -246,7 +262,17 @@ func ManageDistributor(c *gin.Context) {
 				return
 			}
 		}
-		if err := model.ChangeDistributorTerms(parent, child, c.GetInt("id"), req.Action, req.Percent, *req.Version, req.Reason); err != nil {
+		quote := model.DistributorQuote{Percent: req.Models}
+		if req.Action == "models" || req.Action == "accept_models" {
+			p, err := model.GetOrganizationById(parent)
+			sub, subErr := model.GetOrganizationById(child)
+			if err != nil || subErr != nil || p == nil || sub == nil || sub.ParentResellerId != parent {
+				distributorFailure(c, model.ErrDistributor)
+				return
+			}
+			quote.Catalog = childQuoteCatalog(p, sub)
+		}
+		if err := model.ChangeDistributorTerms(parent, child, c.GetInt("id"), req.Action, req.Percent, *req.Version, req.Reason, quote); err != nil {
 			distributorFailure(c, err)
 			return
 		}

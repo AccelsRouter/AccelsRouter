@@ -291,6 +291,7 @@ func AdminUpdateOrganization(c *gin.Context) {
 	}
 	if req.WholesaleRatios != nil && before.ParentResellerId > 0 && fields["wholesale_ratios"] != before.WholesaleRatios {
 		fields["pending_percent"] = 0
+		fields["pending_models"] = ""
 	}
 	if len(fields) == 0 {
 		common.ApiSuccess(c, nil)

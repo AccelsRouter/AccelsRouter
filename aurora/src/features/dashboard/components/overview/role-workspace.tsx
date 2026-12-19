@@ -57,7 +57,9 @@ export function RoleWorkspace(props: {
               <div>
                 <p className='text-muted-foreground text-sm'>
                   {context?.parent_reseller_id
-                    ? t('Available credit')
+                    ? org.direct_wallet
+                      ? t('Platform balance')
+                      : t('Available credit')
                     : t('Wallet Balance')}
                 </p>
                 <p className='mt-1 text-xl font-semibold tabular-nums'>
@@ -93,7 +95,7 @@ export function RoleWorkspace(props: {
               <span>
                 {t('Available models')} · {org.catalog?.length ?? '—'}
               </span>
-              {!!org.pending_percent && (
+              {(!!org.pending_percent || !!org.pending_models) && (
                 <Link
                   className='text-primary underline'
                   to='/organization'
@@ -102,13 +104,19 @@ export function RoleWorkspace(props: {
                   {t('Pending price change')}
                 </Link>
               )}
-              {org.parent_paused && (
+              {org.parent_paused && !org.direct_wallet && (
                 <span className='text-destructive'>
                   {t('Paused by parent')}
                 </span>
               )}
               {!!context?.parent_reseller_id && org.wallet_quota <= 0 && (
-                <p>{t('Contact your distributor for prepaid credit.')}</p>
+                <Link
+                  className='text-primary underline'
+                  to='/organization'
+                  search={{ view: 'reseller' }}
+                >
+                  {t('Direct top-up')}
+                </Link>
               )}
             </div>
           )}

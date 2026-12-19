@@ -36,14 +36,15 @@ func callerReseller(c *gin.Context) (*model.Organization, bool) {
 		common.ApiErrorMsg(c, "仅分销商组织可访问")
 		return nil, false
 	}
-	if org.ParentResellerId > 0 && c.Request.Method != "GET" {
+	walletAction := c.FullPath() == "/api/reseller/wallet/purchase" || c.FullPath() == "/api/reseller/children/manage"
+	if org.ParentResellerId > 0 && !org.DirectWallet && !walletAction && c.Request.Method != "GET" {
 		parent, err := model.GetOrganizationById(org.ParentResellerId)
 		if err != nil || parent == nil || parent.Status != model.OrgStatusActive || parent.ParentResellerId != 0 || parent.Type != model.OrgTypeReseller {
 			distributorFailure(c, model.ErrDistributor)
 			return nil, false
 		}
 	}
-	if org.Status == model.OrgStatusSuspended || org.ParentPaused {
+	if org.Status == model.OrgStatusSuspended || (org.ParentPaused && !org.DirectWallet && !walletAction) {
 		switch c.FullPath() {
 		case "/api/organization/reseller/self", "/api/reseller/earnings", "/api/reseller/settlements", "/api/reseller/settlements/adjustments", "/api/reseller/payouts", "/api/reseller/audit", "/api/organization/reseller/ledger":
 			if c.Request.Method == "GET" {
@@ -257,7 +258,7 @@ func CreateMyCustomer(c *gin.Context) {
 	}
 	// As with a later allocation (AllocateFromMyOrg): a grant is a spending
 	// cap, not a transfer, but it never exceeds what the distributor holds.
-	if req.InitialQuota > reseller.WalletQuota {
+	if req.InitialQuota > reseller.SpendingBalance() {
 		common.ApiErrorMsg(c, "初始划拨额度不能超过分销商钱包余额")
 		return
 	}
@@ -979,6 +980,10 @@ func GetMyResellerOrg(c *gin.Context) {
 		"catalog":            catalog,
 		"id":                 reseller.Id,
 		"parent_reseller_id": reseller.ParentResellerId,
+		"paid_credit":        reseller.DirectQuota,
+		"direct_wallet":      reseller.DirectWallet,
+		"grant_quota":        reseller.WalletQuota,
+		"pending_models":     reseller.PendingModelRates(),
 		"pending_percent":    reseller.PendingPercent,
 		"parent_paused":      reseller.ParentPaused,
 		"config_version":     reseller.ConfigVersion,
@@ -988,7 +993,7 @@ func GetMyResellerOrg(c *gin.Context) {
 		"name":               reseller.Name,
 		"type":               reseller.Type,
 		"status":             reseller.Status,
-		"wallet_quota":       reseller.WalletQuota,
+		"wallet_quota":       reseller.SpendingBalance(),
 		"price_group":        reseller.PriceGroup,
 		"wholesale_ratio":    reseller.WholesaleRatio,
 		"wholesale_ratios":   model.ParseWholesaleRatios(reseller.WholesaleRatios),
@@ -1132,7 +1137,7 @@ func GetMyResellerWallet(c *gin.Context) {
 		return
 	}
 	common.ApiSuccess(c, gin.H{
-		"wallet_quota":    reseller.WalletQuota,
+		"wallet_quota":    reseller.SpendingBalance(),
 		"wholesale_ratio": reseller.EffectiveWholesaleRatio(),
 		"personal_quota":  personal,
 	})
@@ -1146,12 +1151,9 @@ func PurchaseMyResellerCredit(c *gin.Context) {
 	if !ok {
 		return
 	}
-	if reseller.ParentResellerId != 0 {
-		common.ApiErrorT(c, "Distributor operation unavailable")
-		return
-	}
 	var req struct {
-		Quota int `json:"quota"`
+		Request string `json:"request_id"`
+		Quota   int    `json:"quota"`
 	}
 	if err := c.ShouldBindJSON(&req); err != nil {
 		common.ApiError(c, err)
@@ -1176,6 +1178,18 @@ func PurchaseMyResellerCredit(c *gin.Context) {
 	// is applied per call, per model, against the reseller wallet (see
 	// service/org_funding.go). ratio-at-purchase is gone.
 	cost := req.Quota
+	if reseller.ParentResellerId > 0 {
+		applied, err := model.PurchaseChildCredit(reseller.ParentResellerId, reseller.Id, c.GetInt("id"), cost, req.Request)
+		if err != nil {
+			distributorFailure(c, err)
+			return
+		}
+		if applied {
+			model.RecordOrgAudit(reseller.Id, c.GetInt("id"), "wallet.purchase", fmt.Sprintf("org:%d", reseller.Id), fmt.Sprintf("credit=%d cost=%d", cost, cost))
+		}
+		common.ApiSuccess(c, gin.H{"quota": cost, "cost": cost})
+		return
+	}
 	tradeNo := "rspur-" + common.GetUUID()
 	if err := model.PurchaseResellerCredit(reseller.Id, c.GetInt("id"), req.Quota, cost, tradeNo, "reseller wallet purchase"); err != nil {
 		common.ApiErrorMsg(c, err.Error())

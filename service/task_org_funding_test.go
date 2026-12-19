@@ -515,4 +515,47 @@ func TestTwoTierWorkspacePricing(t *testing.T) {
 			require.Nil(t, apiErr)
 		}
 	}
+
+	// A direct-funded secondary has no dependency on the primary wallet, even if
+	// the primary is suspended. Its model quote and route limits still apply.
+	require.NoError(t, db.Model(&model.Organization{}).Where("id = ?", 2).Updates(map[string]any{"direct_wallet": true, "direct_quota": 100, "wallet_quota": 400, "wholesale_ratios": `{"*":0.8,"=chat-pro":0.75}`}).Error)
+	require.NoError(t, db.Model(&model.Organization{}).Where("id = ?", 3).Update("wallet_quota", 200).Error)
+	require.NoError(t, db.AutoMigrate(&model.Token{}))
+	require.NoError(t, db.Create(&model.Token{Id: token, UserId: 9, RemainQuota: 1000}).Error)
+	session, apiErr = tryOrgBillingSession(c, info, 100)
+	require.Nil(t, apiErr)
+	snapshot = session.OrgFunding()
+	require.NotNil(t, snapshot)
+	assert.Zero(t, snapshot.ParentResellerId)
+	assert.Zero(t, info.ParentResellerId)
+	assert.Equal(t, 2, snapshot.DirectDistributorId)
+	assert.Equal(t, 75, snapshot.ResellerConsumed)
+	assert.Equal(t, 90, snapshot.Consumed)
+	var child model.Organization
+	require.NoError(t, db.First(&child, 2).Error)
+	assert.Equal(t, 25, child.DirectQuota)
+	assert.Equal(t, 400, child.WalletQuota)
+	_, apiErr = tryOrgBillingSession(c, info, 100)
+	require.NotNil(t, apiErr)
+	require.NoError(t, db.Model(&model.Organization{}).Where("id = ?", 2).Update("direct_wallet", false).Error)
+	require.NoError(t, OrgWalletFundingFromSnapshot(snapshot).Refund())
+	var all []model.Organization
+	require.NoError(t, db.Order("id").Find(&all).Error)
+	require.Len(t, all, 3)
+	assert.Zero(t, all[0].WalletQuota)
+	assert.Equal(t, 400, all[1].WalletQuota)
+	assert.Equal(t, 100, all[1].DirectQuota)
+	assert.Equal(t, 200, all[2].WalletQuota)
+
+	// A distributor's own key pays only its own model-specific cost.
+	require.NoError(t, db.Model(&model.Organization{}).Where("id = ?", 2).Update("direct_wallet", true).Error)
+	own := &OrgWalletFunding{orgId: 2, userId: 9, directID: 2, discountRatio: 0.75}
+	require.NoError(t, own.PreConsume(100))
+	require.NoError(t, own.Settle(-20))
+	require.NoError(t, db.First(&child, 2).Error)
+	assert.Equal(t, 40, child.DirectQuota)
+	assert.Equal(t, 400, child.WalletQuota)
+	require.NoError(t, OrgWalletFundingFromSnapshot(own.Snapshot()).Refund())
+	require.NoError(t, db.First(&child, 2).Error)
+	assert.Equal(t, 100, child.DirectQuota)
 }

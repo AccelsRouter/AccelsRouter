@@ -212,16 +212,17 @@ type TaskBillingContext struct {
 // amounts reserved, so settlement after the request is gone can unwind or
 // extend exactly what the submission charged.
 type TaskOrgFunding struct {
-	ParentResellerId int     `json:"parent_reseller_id,omitempty"`
-	ParentRatio      float64 `json:"parent_ratio,omitempty"`
-	OrgId            int     `json:"org_id"`
-	UserId           int     `json:"user_id"`
-	WorkspaceId      int     `json:"workspace_id,omitempty"`
-	DiscountRatio    float64 `json:"discount_ratio,omitempty"`
-	ResellerOrgId    int     `json:"reseller_org_id,omitempty"`
-	WholesaleRatio   float64 `json:"wholesale_ratio,omitempty"`
-	Consumed         int     `json:"consumed"`
-	ResellerConsumed int     `json:"reseller_consumed,omitempty"`
+	DirectDistributorId int     `json:"direct_distributor_id,omitempty"`
+	ParentResellerId    int     `json:"parent_reseller_id,omitempty"`
+	ParentRatio         float64 `json:"parent_ratio,omitempty"`
+	OrgId               int     `json:"org_id"`
+	UserId              int     `json:"user_id"`
+	WorkspaceId         int     `json:"workspace_id,omitempty"`
+	DiscountRatio       float64 `json:"discount_ratio,omitempty"`
+	ResellerOrgId       int     `json:"reseller_org_id,omitempty"`
+	WholesaleRatio      float64 `json:"wholesale_ratio,omitempty"`
+	Consumed            int     `json:"consumed"`
+	ResellerConsumed    int     `json:"reseller_consumed,omitempty"`
 	// DirectPay: the customer pays the platform itself, so the reseller's
 	// wallet is left alone and the margin is owed to it as commission.
 	DirectPay bool `json:"direct_pay,omitempty"`

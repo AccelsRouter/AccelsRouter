@@ -5,6 +5,8 @@ export function ratioForModel(
 ): number {
   const n = name.trim().toLowerCase()
   if (!n) return 1
+  const exact = map['=' + n]
+  if (exact > 0 && exact <= 2) return exact
   let best = 1
   let length = -1
   for (const [raw, rate] of Object.entries(map)) {

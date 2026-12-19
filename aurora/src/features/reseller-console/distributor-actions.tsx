@@ -1,6 +1,7 @@
 import { useId, useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
+import { formatQuotaWithCurrency } from '@/lib/currency'
 import { handleServerError } from '@/lib/handle-server-error'
 import { ratioForModel } from '@/lib/wholesale-ratio'
 import { Button } from '@/components/ui/button'
@@ -14,6 +15,7 @@ import {
 } from '@/features/organization-console/api'
 import type { OrgSelf } from '@/features/organization-console/types'
 import { rate } from './lib/distributor-forms'
+import { ModelRates, PendingModels } from './model-rates'
 import { GrantCreditDialog } from './network-dialogs'
 
 function useTerms() {
@@ -47,18 +49,19 @@ export function DistributorActions(props: {
   const [open, setOpen] = useState(false)
   const mutation = useTerms()
   const toggle = child.parent_paused ? t('Resume') : t('Pause')
+  const [editing, setEditing] = useState(false)
   const pricing = action === 'price'
+  const catalog = child.catalog ?? props.data.catalog
   const blocked =
     open && pricing
-      ? props.data.catalog.filter(
+      ? catalog.filter(
           (name) =>
             ratioForModel(name, { ...child.rates, '*': Number(value) / 100 }) <
             ratioForModel(name, props.data.rates)
         )
       : []
   const invalid = pricing
-    ? !rate.safeParse(value).success ||
-      blocked.length === props.data.catalog.length
+    ? !rate.safeParse(value).success || blocked.length === catalog.length
     : !value.trim()
   const start = (mode: typeof action) => {
     setAction(mode)
@@ -76,13 +79,49 @@ export function DistributorActions(props: {
       </Button>
       <Button
         variant='outline'
-        disabled={child.parent_paused || child.status !== 'active'}
+        disabled={
+          !!child.pending_models ||
+          child.parent_paused ||
+          child.status !== 'active'
+        }
         onClick={() => start('price')}
       >
         {t('Purchase rate')}{' '}
         {child.pending_percent > 0 &&
           ' · ' + t('Pending') + ' ' + child.pending_percent + '%'}
       </Button>
+      <Button
+        variant='outline'
+        disabled={
+          !!child.pending_percent ||
+          child.parent_paused ||
+          child.status !== 'active'
+        }
+        onClick={() => setEditing(true)}
+      >
+        {t('Per-model wholesale')}
+        {child.pending_models && ' · ' + t('Pending')}
+      </Button>
+      {editing && (
+        <ModelRates
+          key={child.config_version}
+          child={child}
+          data={props.data}
+          close={() => setEditing(false)}
+          saving={mutation.isPending}
+          submit={(models) =>
+            mutation.mutate(
+              {
+                child_id: child.id,
+                action: 'models',
+                config_version: child.config_version,
+                models,
+              },
+              { onSuccess: () => setEditing(false) }
+            )
+          }
+        />
+      )}
       <ConfirmDialog
         open={open}
         onOpenChange={setOpen}
@@ -135,11 +174,67 @@ export function DistributorActions(props: {
   )
 }
 
+export function WalletSource(props: { org: OrgSelf }) {
+  const { t } = useTranslation()
+  const mutation = useTerms()
+  const [open, setOpen] = useState(false)
+  const org = props.org
+  const other = org.direct_wallet ? org.grant_quota : org.paid_credit
+  const target = org.direct_wallet
+    ? t('Credit from primary distributor')
+    : t('Platform balance')
+  const title = target + ' · ' + formatQuotaWithCurrency(other ?? 0)
+  return (
+    <>
+      <span className='text-muted-foreground text-xs'>{title}</span>
+      {!!other &&
+        other > 0 &&
+        org.status === 'active' &&
+        !(org.direct_wallet && org.parent_paused) && (
+          <Button size='sm' variant='outline' onClick={() => setOpen(true)}>
+            {t('Switch balance')}
+          </Button>
+        )}
+      <ConfirmDialog
+        open={open}
+        onOpenChange={setOpen}
+        title={title}
+        desc={t(
+          'New requests use only the selected balance. Existing tasks keep their original payment source.'
+        )}
+        isLoading={mutation.isPending}
+        confirmText={t('Switch balance')}
+        handleConfirm={() =>
+          mutation.mutate(
+            {
+              action: org.direct_wallet ? 'wallet_grant' : 'wallet_direct',
+              config_version: org.config_version,
+            },
+            { onSuccess: () => setOpen(false) }
+          )
+        }
+      />
+    </>
+  )
+}
+
 export function PendingRate(props: { org: OrgSelf }) {
   const { t } = useTranslation()
   const mutation = useTerms()
   const org = props.org
   const [open, setOpen] = useState(false)
+  if (org.pending_models && !org.parent_paused && org.status === 'active')
+    return (
+      <PendingModels
+        key={org.config_version}
+        pending={org.pending_models}
+        rates={org.wholesale_ratios ?? {}}
+        saving={mutation.isPending}
+        decide={(action) =>
+          mutation.mutate({ action, config_version: org.config_version })
+        }
+      />
+    )
   if (!org.pending_percent || org.parent_paused || org.status !== 'active')
     return null
   const decide = (action: 'accept' | 'decline') =>

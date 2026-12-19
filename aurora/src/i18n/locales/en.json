@@ -10007,7 +10007,13 @@
     "The reseller pays standard × this ratio per call for matching models. Exact model name beats prefix.": "The reseller pays standard × this ratio per call for matching models. Exact model name beats prefix.",
     "Removed from your catalog and dropped on save: {{models}}": "Removed from your catalog and dropped on save: {{models}}",
     "Let new or zero-balance accounts with no prior platform payments join as your prepaid customers, by email invitation or with your join link.": "Let new or zero-balance accounts with no prior platform payments join as your prepaid customers, by email invitation or with your join link.",
-    "Only changes in this tab will be saved.": "Only changes in this tab will be saved."
+    "Only changes in this tab will be saved.": "Only changes in this tab will be saved.",
+    "Platform balance": "Platform balance",
+    "Credit from primary distributor": "Credit from primary distributor",
+    "Switch balance": "Switch balance",
+    "New requests use only the selected balance. Existing tasks keep their original payment source.": "New requests use only the selected balance. Existing tasks keep their original payment source.",
+    "Move personal funds 1:1 to your own platform balance. New requests use this balance only. The primary distributor receives nothing.": "Move personal funds 1:1 to your own platform balance. New requests use this balance only. The primary distributor receives nothing.",
+    "Clear a rate to use the default. The placeholder shows the inherited rate.": "Clear a rate to use the default. The placeholder shows the inherited rate."
   },
   "Only an account or organization with zero balance and no prior platform payments can join a prepaid distributor": "Only an account or organization with zero balance and no prior platform payments can join a prepaid distributor",
   "Let new or zero-balance accounts with no prior platform payments join as your prepaid customers, by email invitation or with your join link.": "Let new or zero-balance accounts with no prior platform payments join as your prepaid customers, by email invitation or with your join link.",
