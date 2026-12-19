@@ -27,7 +27,7 @@ test('only the selected business page is active even on shared paths and deep li
     '/users': 'User management',
     '/organizations/?orgId=37&section=direct': 'Enterprise customers',
     '/organizations?section=distributors': 'Distributor management',
-    '/organizations?section=customer&orgId=5': 'Distributor customers',
+    '/organizations?section=customer&orgId=5': 'Distributor management',
     '/organizations?section=approvals': 'Applications & approvals',
     '/reconciliation': 'Channel reconciliation',
     '/reconciliation?section=channels': 'Channel reconciliation',
@@ -43,4 +43,28 @@ test('only the selected business page is active even on shared paths and deep li
       href
     )
   }
+})
+
+test('distributor and customer links share one parent and select distinct children', () => {
+  const parent = adminWorkspace(t, ROLE.ADMIN)[0].items.find(
+    (item) => item.title === 'Distributor management'
+  )
+  assert.ok(parent?.items)
+  assert.deepEqual(
+    parent.items.map((item) => item.title),
+    ['All distributors', 'Distributor customers']
+  )
+  for (const [href, title] of Object.entries({
+    '/organizations?section=distributors': 'All distributors',
+    '/organizations/?orgId=5&section=customer': 'Distributor customers',
+  })) {
+    assert.equal(checkIsActive(href, parent), true)
+    assert.deepEqual(
+      parent.items
+        .filter((item) => checkIsActive(href, item))
+        .map((item) => item.title),
+      [title]
+    )
+  }
+  assert.equal(checkIsActive('/organizations', parent), false)
 })

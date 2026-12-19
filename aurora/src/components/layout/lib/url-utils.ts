@@ -90,6 +90,8 @@ export function checkIsActive(
     if (
       items.some((i) => {
         if (!i?.url) return false
+        if (i.customerSection || i.financeSection || i.orgSearch)
+          return checkIsActive(href, i)
         const subItemUrl = urlToString(i.url)
         if (!subItemUrl) return false
         if (href === subItemUrl) return true

@@ -45,15 +45,21 @@ export function adminWorkspace(t: TFunction, role: number): NavGroup[] {
         },
         {
           title: t('Distributor management'),
-          url: '/organizations',
-          customerSection: 'distributors',
           icon: Handshake,
-        },
-        {
-          title: t('Distributor customers'),
-          url: '/organizations',
-          customerSection: 'customer',
-          icon: UsersRound,
+          items: [
+            {
+              title: t('All distributors'),
+              url: '/organizations',
+              customerSection: 'distributors',
+              icon: Handshake,
+            },
+            {
+              title: t('Distributor customers'),
+              url: '/organizations',
+              customerSection: 'customer',
+              icon: UsersRound,
+            },
+          ],
         },
         {
           title: t('Applications & approvals'),

@@ -29,7 +29,7 @@
 | 入口 | 目标结构 | 兼容要求 |
 |---|---|---|
 | 工作台 | 身份栏、待办、关键数据、最近活动 | 保留现有 Dashboard 路由和用户可见模块配置 |
-| 平台「客户与分销」 | 用户管理 `/users`、企业客户、分销商管理、分销客户、申请与审批 | 后四项对应 `/organizations?section=` 的 `direct`、`distributors`、`customer`、`approvals`。旧 `/organizations` 和 `directory` 保留综合查询 |
+| 平台「客户与分销」 | 用户管理 `/users`、企业客户、分销商管理（全部分销商、分销客户）、申请与审批 | 后四个页面对应 `/organizations?section=` 的 `direct`、`distributors`、`customer`、`approvals`。旧 `/organizations` 和 `directory` 保留综合查询 |
 | 平台「财务中心」 | 充值管理、分销结算、财务报表、渠道对账 | 对应 `/reconciliation?section=` 的 `topups`、`settlements`、`reports`、`channels`。充值管理仅超级管理员可用，保留 `/system-settings/topups`。旧 `/reconciliation` 默认渠道对账 |
 | 分销商工作台 `/organization?view=reseller` | 经营、接入、财务、管理四组 | 保留旧 `/reseller` 跳转和原有 tab 参数 |
 | 客户「我的组织」 `/organization?view=org` | 接入、团队、用量与财务、设置 | 保留工作区、邀请、BYOK、SSO、账目、审计及既有角色控制 |

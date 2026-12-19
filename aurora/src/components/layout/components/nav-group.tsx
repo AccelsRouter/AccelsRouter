@@ -131,6 +131,31 @@ function ActiveIndicator() {
   )
 }
 
+function renderSidebarLink(
+  item: NavLink,
+  props: { preload?: false; onClick?: () => void; className?: string }
+) {
+  if (item.customerSection)
+    return (
+      <Link
+        to='/organizations'
+        search={{ section: item.customerSection }}
+        {...props}
+      />
+    )
+  if (item.financeSection)
+    return (
+      <Link
+        to='/reconciliation'
+        search={{ section: item.financeSection }}
+        {...props}
+      />
+    )
+  if (item.orgSearch)
+    return <Link to='/organization' search={item.orgSearch} {...props} />
+  return <Link to={item.url} {...props} />
+}
+
 /**
  * Sidebar menu link item
  */
@@ -143,36 +168,10 @@ function SidebarMenuLink({ item, href }: { item: NavLink; href: string }) {
       <SidebarMenuButton
         isActive={isActive}
         tooltip={item.title}
-        render={
-          item.customerSection ? (
-            <Link
-              to='/organizations'
-              search={{ section: item.customerSection }}
-              preload={isMobile ? false : undefined}
-              onClick={() => setOpenMobile(false)}
-            />
-          ) : item.financeSection ? (
-            <Link
-              to='/reconciliation'
-              search={{ section: item.financeSection }}
-              preload={isMobile ? false : undefined}
-              onClick={() => setOpenMobile(false)}
-            />
-          ) : item.orgSearch ? (
-            <Link
-              to='/organization'
-              search={item.orgSearch}
-              preload={isMobile ? false : undefined}
-              onClick={() => setOpenMobile(false)}
-            />
-          ) : (
-            <Link
-              to={item.url}
-              preload={isMobile ? false : undefined}
-              onClick={() => setOpenMobile(false)}
-            />
-          )
-        }
+        render={renderSidebarLink(item, {
+          preload: isMobile ? false : undefined,
+          onClick: () => setOpenMobile(false),
+        })}
       >
         {item.icon && <item.icon className='shrink-0' />}
         <span className='min-w-0 flex-1 truncate'>{item.title}</span>
@@ -231,13 +230,10 @@ function SidebarMenuCollapsible({
                 {isSubActive && <ActiveIndicator />}
                 <SidebarMenuSubButton
                   isActive={isSubActive}
-                  render={
-                    <Link
-                      to={subItem.url}
-                      preload={isMobile ? false : undefined}
-                      onClick={() => setOpenMobile(false)}
-                    />
-                  }
+                  render={renderSidebarLink(subItem, {
+                    preload: isMobile ? false : undefined,
+                    onClick: () => setOpenMobile(false),
+                  })}
                 >
                   {subItem.icon && <subItem.icon className='shrink-0' />}
                   <span className='min-w-0 flex-1 truncate'>
@@ -290,12 +286,9 @@ function SidebarMenuCollapsedDropdown({
             {item.items.map((sub) => (
               <DropdownMenuItem
                 key={`${sub.title}-${sub.url}`}
-                render={
-                  <Link
-                    to={sub.url}
-                    className={`${checkIsActive(href, sub) ? 'bg-secondary' : ''}`}
-                  />
-                }
+                render={renderSidebarLink(sub, {
+                  className: checkIsActive(href, sub) ? 'bg-secondary' : '',
+                })}
               >
                 {sub.icon && <sub.icon />}
                 <span className='max-w-52 text-wrap'>{sub.title}</span>

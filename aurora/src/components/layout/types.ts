@@ -52,7 +52,7 @@ export type NavLink = BaseNavItem & {
  * Navigation collapsible type - collapsible navigation with sub-items
  */
 export type NavCollapsible = BaseNavItem & {
-  items: (BaseNavItem & { url: LinkProps['to'] | (string & {}) })[]
+  items: NavLink[]
   url?: never
   type?: never
 }
