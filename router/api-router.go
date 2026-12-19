@@ -403,6 +403,7 @@ func SetApiRouter(router *gin.Engine) {
 		{
 			resellerRoute.GET("/wallet", controller.GetMyResellerWallet)
 			// Fork: tier-one distributor operations
+			resellerRoute.GET("/team", controller.MyDistributorTeam) // Fork: read-only distributor roster
 			resellerRoute.GET("/children", controller.MySubResellers)
 			resellerRoute.POST("/children", middleware.CriticalRateLimit(), middleware.UserCriticalRateLimit("invite"), controller.InviteSubReseller)
 			resellerRoute.POST("/children/cancel", middleware.CriticalRateLimit(), controller.CancelDistributorOffer)

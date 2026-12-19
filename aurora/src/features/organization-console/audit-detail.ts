@@ -240,9 +240,9 @@ export function auditDetailText(entry: OrgAuditLog, t: TFunction): string {
     case 'distributor.decline':
       return [t('Decline'), target, detail].join(' · ')
     case 'distributor.created':
-      return [t('Tier 2 distributor'), target, detail].join(' · ')
+      return [t('Distributor'), target, detail].join(' · ')
     case 'distributor.joined':
-      return [t('Tier 1 distributor'), target, detail].join(' · ')
+      return [t('Service provider'), target, detail].join(' · ')
     case 'org.create':
       return t('Created the organization {{name}}', {
         name: detail.replace(/ \([a-z_]+\)$/, ''),

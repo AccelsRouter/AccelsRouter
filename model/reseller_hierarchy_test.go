@@ -113,6 +113,16 @@ func TestResellerHierarchy(t *testing.T) {
 			require.NoError(t, err)
 			require.NotNil(t, child)
 			assert.Equal(t, 1, child.ParentResellerId)
+			members, err := DistributorTeam(child.Id)
+			require.NoError(t, err)
+			require.Len(t, members, 1)
+			assert.Equal(t, "tier-two", members[0].Username)
+			assert.Equal(t, 11, members[0].UserID)
+			others, err := DistributorTeam(1)
+			require.NoError(t, err)
+			for _, m := range others {
+				assert.NotEqual(t, 11, m.UserID)
+			}
 			filtered, total, err := ListOrganizations(0, 10, "secondary")
 			require.NoError(t, err)
 			require.Len(t, filtered, 1)

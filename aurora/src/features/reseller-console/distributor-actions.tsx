@@ -181,7 +181,7 @@ export function WalletSource(props: { org: OrgSelf }) {
   const org = props.org
   const other = org.direct_wallet ? org.grant_quota : org.paid_credit
   const target = org.direct_wallet
-    ? t('Credit from primary distributor')
+    ? t('Credit allowance')
     : t('Platform balance')
   const title = target + ' · ' + formatQuotaWithCurrency(other ?? 0)
   return (

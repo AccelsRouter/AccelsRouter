@@ -17,7 +17,6 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import type { LinkProps } from '@tanstack/react-router'
-
 import type { NavItem, NavCollapsible } from '../types'
 
 /**
@@ -59,6 +58,15 @@ export function checkIsActive(
   item: NavItem,
   mainNav = false
 ): boolean {
+  if ('orgSearch' in item && item.orgSearch) {
+    if (normalizeHref(href) !== '/organization') return false
+    const params = new URLSearchParams(href.split('?')[1])
+    if (item.orgSearch.view === 'org') return params.get('view') === 'org'
+    return (
+      params.get('view') !== 'org' &&
+      (params.get('tab') || 'customers') === item.orgSearch.tab
+    )
+  }
   const hrefWithoutQuery = href.split('?')[0]
 
   if (item.activeUrls?.some((url) => urlToString(url) === hrefWithoutQuery)) {

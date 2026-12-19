@@ -2,10 +2,10 @@ import { Link } from '@tanstack/react-router'
 import { KeyRound, ShieldCheck } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { formatQuotaWithCurrency } from '@/lib/currency'
-import { distributorTierLabel } from '@/lib/distributor'
 import { Button } from '@/components/ui/button'
 import type { OrgContext } from '@/features/organization-console/api'
 import type { OrgSelf } from '@/features/organization-console/types'
+import { DistributorMonth } from '@/features/reseller-console/month'
 
 export function RoleWorkspace(props: {
   isAdmin: boolean
@@ -46,7 +46,7 @@ export function RoleWorkspace(props: {
             <div>
               <p className='text-muted-foreground text-sm'>
                 {distributor
-                  ? distributorTierLabel(context?.parent_reseller_id, t)
+                  ? t('Distributor workspace')
                   : t('My Organization')}
               </p>
               <h2 className='mt-1 text-xl font-semibold'>
@@ -68,28 +68,7 @@ export function RoleWorkspace(props: {
               </div>
             )}
           </div>
-          {distributor && org?.month && (
-            <dl className='grid grid-cols-2 gap-3 md:grid-cols-4'>
-              {[
-                [t('Wholesale sales'), org.month.sales],
-                [t('Gross margin'), org.month.sales - org.month.cost],
-                [t('Commission'), org.month.commission],
-                [t('Processing fees'), org.month.fees],
-              ].map(([name, amount]) => (
-                <div
-                  key={name}
-                  className='bg-background/70 rounded-lg border p-3'
-                >
-                  <dt className='text-muted-foreground text-xs'>
-                    {name} · {org.month?.period}
-                  </dt>
-                  <dd className='mt-1 font-semibold tabular-nums'>
-                    {formatQuotaWithCurrency(Number(amount))}
-                  </dd>
-                </div>
-              ))}
-            </dl>
-          )}
+          {distributor && org?.month && <DistributorMonth month={org.month} />}
           {distributor && org && (
             <div className='flex flex-wrap items-center gap-3 text-sm'>
               <span>
@@ -99,7 +78,7 @@ export function RoleWorkspace(props: {
                 <Link
                   className='text-primary underline'
                   to='/organization'
-                  search={{ view: 'reseller' }}
+                  search={{ view: 'reseller', tab: 'pricing' }}
                 >
                   {t('Pending price change')}
                 </Link>
@@ -113,7 +92,7 @@ export function RoleWorkspace(props: {
                 <Link
                   className='text-primary underline'
                   to='/organization'
-                  search={{ view: 'reseller' }}
+                  search={{ view: 'reseller', tab: 'wallet' }}
                 >
                   {t('Direct top-up')}
                 </Link>
@@ -155,7 +134,7 @@ export function RoleWorkspace(props: {
                   />
                 }
               >
-                {t('Tier 2 distributors')}
+                {t('Distributor management')}
               </Button>
             )}
             <Button

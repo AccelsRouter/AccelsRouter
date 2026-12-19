@@ -32,11 +32,11 @@ describe('auditDetailText', () => {
   test('shows the counterparty role and rate when a distributor joins', () => {
     assert.equal(
       auditDetailText(row('distributor.created', 'org:2', '80%', 'Shop'), t),
-      'Tier 2 distributor · Shop · 80%'
+      'Distributor · Shop · 80%'
     )
     assert.equal(
       auditDetailText(row('distributor.joined', 'org:1', '80%', 'Primary'), t),
-      'Tier 1 distributor · Primary · 80%'
+      'Service provider · Primary · 80%'
     )
   })
 

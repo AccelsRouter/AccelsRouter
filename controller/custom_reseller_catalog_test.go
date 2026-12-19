@@ -168,6 +168,17 @@ func TestDistributorActivationAndCatalog(t *testing.T) {
 	const path = "/api/organization/distributor-offers"
 	router.POST(path, middleware.UserAuth(), ResolveDistributorOffer)
 	router.PUT("/admin/:id", AdminUpdateOrganization)
+	const team = "/api/reseller/team"
+	router.GET(team, middleware.UserAuth(), MyDistributorTeam)
+	require.NoError(t, db.Create(&model.ResellerAdmin{UserId: user.Id, ResellerOrgId: parent.Id, Status: model.OrgStatusActive}).Error)
+	roster := accessTokenRequest(router, http.MethodGet, team+"?org_id=999", jwt, "", "")
+	require.Contains(t, roster.Body.String(), `"success":true`)
+	assert.Contains(t, roster.Body.String(), user.Username)
+	assert.NotContains(t, roster.Body.String(), `"email"`)
+	deniedTeam := accessTokenRequest(router, http.MethodGet, team, legacy, "", "")
+	assert.NotContains(t, deniedTeam.Body.String(), `"success":true`)
+	require.NoError(t, db.Where("user_id = ?", user.Id).Delete(&model.ResellerAdmin{}).Error)
+	assert.NotContains(t, accessTokenRequest(router, http.MethodGet, team, jwt, "", "").Body.String(), `"success":true`)
 	body := `{"id":` + strconv.Itoa(offer.Id) + `,"accept":true}`
 	denied := accessTokenRequest(router, http.MethodPost, path, legacy, "", body)
 	assert.NotContains(t, denied.Body.String(), `"success":true`)

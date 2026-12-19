@@ -47,7 +47,7 @@ export function DistributorInvitations() {
         >
           <div>
             <p className='font-semibold'>
-              {o.parent_name} · {t('Tier 2 distributor')} · {o.name}
+              {o.parent_name} · {t('Distributor')} · {o.name}
             </p>
             <p className='text-muted-foreground text-sm'>
               {t('Purchase rate')}{' '}

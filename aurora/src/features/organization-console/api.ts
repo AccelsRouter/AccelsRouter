@@ -1268,3 +1268,16 @@ export async function changeDistributor(payload: {
     'Distributor operation unavailable'
   )
 }
+
+type DistributorMember = {
+  user_id: number
+  username: string
+  status: string
+  created_time: number
+}
+export async function getDistributorTeam(): Promise<DistributorMember[]> {
+  return unwrap(
+    await api.get<ApiResp<DistributorMember[]>>('/api/reseller/team'),
+    'Distributor operation unavailable'
+  )
+}

@@ -513,6 +513,7 @@ var accessTokenRouteRules = map[string]accessTokenRouteRule{
 	// Fork: distributor invitations and credit are dashboard-session only.
 	"GET /api/organization/distributor-offers":  accessTokenSessionRule,
 	"POST /api/organization/distributor-offers": accessTokenSessionRule,
+	"GET /api/reseller/team":                    accessTokenSessionRule, // Fork: scoped roster
 	"GET /api/reseller/children":                accessTokenSessionRule,
 	"POST /api/reseller/children":               accessTokenSessionRule,
 	"POST /api/reseller/children/cancel":        accessTokenSessionRule,

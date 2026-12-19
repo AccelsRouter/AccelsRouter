@@ -16,10 +16,9 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
+import { type ReactNode, useState, useEffect } from 'react'
 import { Link, useLocation } from '@tanstack/react-router'
 import { ChevronRight } from 'lucide-react'
-import { type ReactNode, useState, useEffect } from 'react'
-
 import { Badge } from '@/components/ui/badge'
 import {
   Collapsible,
@@ -46,7 +45,6 @@ import {
   SidebarMenuSubItem,
   useSidebar,
 } from '@/components/ui/sidebar'
-
 import { checkIsActive } from '../lib/url-utils'
 import type {
   NavCollapsible,
@@ -124,7 +122,7 @@ function ActiveIndicator() {
   return (
     <span
       aria-hidden
-      className='absolute left-0 top-1/2 h-5 w-1 -translate-y-1/2 rounded-full pointer-events-none'
+      className='pointer-events-none absolute top-1/2 left-0 h-5 w-1 -translate-y-1/2 rounded-full'
       style={{
         background: 'var(--brand-gradient)',
         boxShadow: '0 0 12px var(--primary)',
@@ -146,11 +144,20 @@ function SidebarMenuLink({ item, href }: { item: NavLink; href: string }) {
         isActive={isActive}
         tooltip={item.title}
         render={
-          <Link
-            to={item.url}
-            preload={isMobile ? false : undefined}
-            onClick={() => setOpenMobile(false)}
-          />
+          item.orgSearch ? (
+            <Link
+              to='/organization'
+              search={item.orgSearch}
+              preload={isMobile ? false : undefined}
+              onClick={() => setOpenMobile(false)}
+            />
+          ) : (
+            <Link
+              to={item.url}
+              preload={isMobile ? false : undefined}
+              onClick={() => setOpenMobile(false)}
+            />
+          )
         }
       >
         {item.icon && <item.icon className='shrink-0' />}

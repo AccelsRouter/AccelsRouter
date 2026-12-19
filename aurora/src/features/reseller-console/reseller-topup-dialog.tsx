@@ -88,13 +88,9 @@ export function ResellerTopUpDialog({
             {secondary ? t('Direct top-up') : t('Buy wallet credit')}
           </DialogTitle>
           <DialogDescription>
-            {secondary
-              ? t(
-                  'Move personal funds 1:1 to your own platform balance. New requests use this balance only. The primary distributor receives nothing.'
-                )
-              : t(
-                  'Top up your wallet 1:1 from your personal balance. It is your cost balance: each customer call debits it at your per-model wholesale ratio.'
-                )}
+            {t(
+              'Move personal funds 1:1 to your business wallet. New requests will use only this balance.'
+            )}
           </DialogDescription>
         </DialogHeader>
         <div className='flex flex-col gap-3'>

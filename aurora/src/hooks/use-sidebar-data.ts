@@ -54,7 +54,6 @@ import {
   ADMIN_PERMISSION_RESOURCES,
   hasPermission,
 } from '@/lib/admin-permissions'
-import { distributorTierLabel } from '@/lib/distributor'
 import { ROLE } from '@/lib/roles'
 import { useStatus } from '@/hooks/use-status'
 import {
@@ -64,8 +63,10 @@ import {
 } from '@/components/layout/types'
 import {
   getOrgContext,
+  getResellerSelf,
   type OrgContext,
 } from '@/features/organization-console/api'
+import { distributorNavigation } from '@/features/reseller-console/navigation'
 
 // The org-context (member/customer type) determines which sidebar a user sees.
 // On a hard refresh the query cache is empty, so without a hint the default
@@ -135,7 +136,8 @@ export function useSidebarData(badges: SidebarBadges = {}): SidebarData {
       )
   )
   const { data: orgContext } = useQuery({
-    queryKey: ['org-context'],
+    queryKey: ['org-context', userId],
+    enabled: !!userId,
     queryFn: getOrgContext,
     staleTime: 60_000,
     // Show the last-known type immediately to avoid a wrong-sidebar flash.
@@ -164,6 +166,19 @@ export function useSidebarData(badges: SidebarBadges = {}): SidebarData {
   // barred from BYOK (see model.IsResellerParty), so it must not see the entry.
   const isResellerParty =
     !isPlatformAdmin && (orgContext?.is_reseller_party ?? false)
+
+  const scopedDistributor = isResellerAdmin && !isPlatformAdmin
+  const { data: self } = useQuery({
+    queryKey: ['reseller-self', userId],
+    queryFn: getResellerSelf,
+    enabled: scopedDistributor,
+    staleTime: 60_000,
+  })
+  if (scopedDistributor)
+    return {
+      scoped: true,
+      navGroups: distributorNavigation(t, self, isOrgMember),
+    }
 
   if (isResellerCustomer) {
     return {
@@ -223,9 +238,7 @@ export function useSidebarData(badges: SidebarBadges = {}): SidebarData {
     },
     {
       title:
-        isResellerAdmin && !isOrgMember
-          ? distributorTierLabel(orgContext?.parent_reseller_id, t)
-          : t('Organization'),
+        isResellerAdmin && !isOrgMember ? t('Distributor') : t('Organization'),
       url: '/organization',
       activeUrls: ['/reseller'],
       icon: Building2,

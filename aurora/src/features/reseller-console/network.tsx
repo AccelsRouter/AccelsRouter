@@ -45,7 +45,7 @@ export function DistributorNetwork(props: { id: number }) {
     <div className='space-y-5'>
       <div className='flex flex-wrap items-center justify-between gap-3'>
         <div>
-          <h2 className='font-semibold'>{t('Tier 2 distributors')}</h2>
+          <h2 className='font-semibold'>{t('Distributor management')}</h2>
           <p className='text-muted-foreground text-sm'>
             {t(
               'Credit limits are consumed per request. Your wallet pays at your cost price.'
@@ -98,7 +98,7 @@ export function DistributorNetwork(props: { id: number }) {
         <EmptyState
           icon={Network}
           bordered
-          title={t('No tier 2 distributors yet')}
+          title={t('No distributors yet')}
           description={t(
             'Eligible users can accept in Organization within 7 days.'
           )}

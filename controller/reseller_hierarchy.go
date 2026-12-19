@@ -279,3 +279,20 @@ func ManageDistributor(c *gin.Context) {
 	}
 	common.ApiSuccess(c, true)
 }
+
+func MyDistributorTeam(c *gin.Context) {
+	if _, ok := middleware.GetSessionAuthIdentity(c); !ok {
+		distributorFailure(c, model.ErrDistributor)
+		return
+	}
+	org, ok := callerReseller(c)
+	if !ok {
+		return
+	}
+	members, err := model.DistributorTeam(org.Id)
+	if err != nil {
+		distributorFailure(c, err)
+		return
+	}
+	common.ApiSuccess(c, members)
+}

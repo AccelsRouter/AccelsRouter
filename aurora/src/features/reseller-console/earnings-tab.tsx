@@ -10,6 +10,7 @@ import { useTranslation } from 'react-i18next'
 import { formatQuotaWithCurrency } from '@/lib/currency'
 import { formatNumber } from '@/lib/format'
 import { Badge } from '@/components/ui/badge'
+import { ErrorState } from '@/components/error-state'
 import {
   getResellerEarnings,
   listResellerPayouts,
@@ -44,23 +45,16 @@ function statusBadge(
 
 export function EarningsTab() {
   const { t } = useTranslation()
-  const { data: earnings, isLoading } = useQuery({
+  const {
+    data: earnings,
+    isLoading,
+    isError,
+    refetch,
+  } = useQuery({
     queryKey: ['reseller-earnings'],
     queryFn: getResellerEarnings,
   })
-  const { data: items } = useQuery({
-    queryKey: ['reseller-settlements'],
-    queryFn: listResellerSettlements,
-  })
-  const { data: adjustments } = useQuery({
-    queryKey: ['reseller-settlement-adjustments'],
-    queryFn: listResellerSettlementAdjustments,
-  })
-  const { data: payouts } = useQuery({
-    queryKey: ['reseller-payouts'],
-    queryFn: listResellerPayouts,
-  })
-
+  if (isError) return <ErrorState onRetry={() => void refetch()} />
   if (isLoading || !earnings) {
     return (
       <div className='flex h-32 items-center justify-center'>
@@ -120,7 +114,40 @@ export function EarningsTab() {
           </div>
         ))}
       </div>
+    </div>
+  )
+}
+export function SettlementTab() {
+  const { t } = useTranslation()
+  const closed = useQuery({
+    queryKey: ['reseller-settlements'],
+    queryFn: listResellerSettlements,
+  })
+  const changes = useQuery({
+    queryKey: ['reseller-settlement-adjustments'],
+    queryFn: listResellerSettlementAdjustments,
+  })
+  const payments = useQuery({
+    queryKey: ['reseller-payouts'],
+    queryFn: listResellerPayouts,
+  })
 
+  const requests = [closed, changes, payments]
+  if (requests.some((q) => q.isError))
+    return (
+      <ErrorState
+        onRetry={() => {
+          for (const q of requests) void q.refetch()
+        }}
+      />
+    )
+  const items = closed.data,
+    adjustments = changes.data,
+    payouts = payments.data
+  if (requests.some((q) => q.isLoading))
+    return <Loader2 className='mx-auto animate-spin' />
+  return (
+    <div className='flex flex-col gap-4'>
       {(items ?? []).length === 0 ? (
         <p className='text-muted-foreground py-6 text-center text-sm'>
           {t('No month has been closed yet.')}

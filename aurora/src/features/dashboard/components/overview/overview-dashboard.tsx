@@ -552,7 +552,7 @@ export function OverviewDashboard() {
   const isAdmin = Boolean(user?.role && user.role >= ROLE.ADMIN)
 
   const orgContextQuery = useQuery({
-    queryKey: ['org-context'],
+    queryKey: ['org-context', user?.id],
     queryFn: getOrgContext,
     staleTime: 60_000,
   })
@@ -561,7 +561,7 @@ export function OverviewDashboard() {
   const member = context?.is_org_member
   const personal = !!context && !distributor && !member && !isAdmin
   const business = useQuery({
-    queryKey: [distributor ? 'reseller-self' : 'org-self'],
+    queryKey: [distributor ? 'reseller-self' : 'org-self', user?.id],
     queryFn: distributor ? getResellerSelf : getOrgSelf,
     enabled: !!(distributor || member),
   })
