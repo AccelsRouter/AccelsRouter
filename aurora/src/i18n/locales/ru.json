@@ -3503,6 +3503,8 @@
     "Failed to load logs": "Не удалось загрузить логи",
     "Failed to load model": "Не удалось загрузить модель",
     "Failed to load model pricing": "Не удалось загрузить цены модели",
+    "Deselect models without a usable upstream": "Снять выбор с моделей без доступного канала",
+    "Select at least one model. An empty list allows all models.": "Выберите хотя бы одну модель. Пустой список разрешает все модели.",
     "Failed to load models": "Не удалось загрузить модели",
     "Failed to load Passkey status": "Не удалось загрузить статус Passkey",
     "Failed to load playground groups": "Не удалось загрузить группы площадки",

@@ -3503,6 +3503,8 @@
     "Failed to load logs": "ログの読み込みに失敗しました",
     "Failed to load model": "モデルの読み込みに失敗しました",
     "Failed to load model pricing": "モデル料金の読み込みに失敗しました",
+    "Deselect models without a usable upstream": "利用可能な上流チャネルがないモデルの選択を解除",
+    "Select at least one model. An empty list allows all models.": "モデルを1つ以上選択してください。空のリストではすべてのモデルが許可されます。",
     "Failed to load models": "モデルを読み込めませんでした",
     "Failed to load Passkey status": "Passkeyのステータスの読み込みに失敗しました",
     "Failed to load playground groups": "プレイグラウンドのグループ読み込みに失敗しました",
