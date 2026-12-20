@@ -55,7 +55,8 @@ const (
 	LedgerTypeTopUp = "topup"
 	// LedgerTypeChargeback takes back a top-up the payment channel reversed
 	// (org → platform), as far as the wallet still holds it.
-	LedgerTypeChargeback = "chargeback"
+	LedgerTypeChargeback   = "chargeback"
+	LedgerTypeReversalDebt = "reversal_debt"
 )
 
 // Organization owns its wallet. A tier-two distributor also records its

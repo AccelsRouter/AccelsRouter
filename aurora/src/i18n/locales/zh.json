@@ -10082,7 +10082,16 @@
     "Transfer amount (USD)": "转入金额（美元）",
     "Transfer complete": "转入成功",
     "Transfer to business wallet": "转入经营钱包",
-    "You can manage customers, pricing and business funds. Accepting disables personal API keys and signs you out.": "接受后可管理客户、定价和经营资金。个人 API 密钥将停用，需要重新登录。"
+    "You can manage customers, pricing and business funds. Accepting disables personal API keys and signs you out.": "接受后可管理客户、定价和经营资金。个人 API 密钥将停用，需要重新登录。",
+    "Estimated gross profit": "预计毛利",
+    "Channel cost": "渠道成本",
+    "Unpriced channels": "缺价渠道",
+    "Gross profit uses hourly usage and channel prices. Incomplete data hides profit. Top-up discounts and payment fees are excluded.": "按小时用量与渠道进价估算，数据不全时隐藏毛利。未计充值优惠和收单手续费。",
+    "Outstanding balances": "当前欠款",
+    "Personal debt": "个人欠款",
+    "Organization debt": "组织欠款",
+    "New chargeback debt in period": "期内新增拒付欠款",
+    "After commissions are reversed, unpaid principal becomes a wallet debt and future credits repay it first.": "佣金冲回后，未追回的本金记为钱包欠款，后续入账优先抵扣。"
   },
   "Only an account or organization with zero balance and no prior platform payments can join a prepaid distributor": "仅余额为零且从未向平台充值过的账号或组织可加入预付分销商",
   "Let new or zero-balance accounts with no prior platform payments join as your prepaid customers, by email invitation or with your join link.": "通过邮件邀请或加入链接，让新注册或零余额且未向平台充值过的账号加入成为您的预付客户。",

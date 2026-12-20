@@ -279,6 +279,10 @@ func Relay(c *gin.Context, relayFormat types.RelayFormat) {
 			break
 		}
 
+		// Fork: enforce the selected channel's purchase floor before dispatch.
+		if newAPIError = relay.CheckDistributorRisk(c, relayInfo, false); newAPIError != nil {
+			break
+		}
 		bodyStorage, bodyErr := common.GetBodyStorage(c)
 		if bodyErr != nil {
 			// Ensure consistent 413 for oversized bodies even when error occurs later (e.g., retry path)

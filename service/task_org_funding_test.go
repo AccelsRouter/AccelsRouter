@@ -361,6 +361,17 @@ func TestTwoTierFunding(t *testing.T) {
 		require.NoError(t, db.Model(&model.Organization{}).Order("id").Pluck("wallet_quota", &got).Error)
 		assert.Equal(t, want, got)
 	}
+	tiny := &OrgWalletFunding{orgId: 3, userId: 42, resellerOrgId: 2, parentID: 1, parentRatio: .1, wholesaleRatio: .2, discountRatio: .4}
+	require.NoError(t, tiny.PreConsume(1))
+	require.NoError(t, tiny.PreConsume(1))
+	balances(999, 999, 999)
+	require.NoError(t, OrgWalletFundingFromSnapshot(tiny.Snapshot()).Refund())
+	balances(1000, 1000, 1000)
+	legacy := tiny.Snapshot()
+	legacy.MinimumDebit = false
+	legacy.StdConsumed, legacy.Consumed, legacy.ResellerConsumed = 1, 0, 0
+	require.NoError(t, OrgWalletFundingFromSnapshot(legacy).Refund())
+	balances(1000, 1000, 1000)
 	for _, direct := range []bool{false, true} {
 		f := &OrgWalletFunding{orgId: 3, userId: 42, resellerOrgId: 2, parentID: 1, parentRatio: 0.6, wholesaleRatio: 0.8, discountRatio: 1.15, directPay: direct}
 		require.ErrorIs(t, f.PreConsume(900), errOrgWalletInsufficient)

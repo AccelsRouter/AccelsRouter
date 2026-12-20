@@ -7,7 +7,11 @@ what was paid, what is owed and what is still held.
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { Loader2 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
-import { formatCurrencyFromUSD, formatQuotaWithCurrency } from '@/lib/currency'
+import {
+  usdFromQuota,
+  formatCurrencyFromUSD,
+  formatQuotaWithCurrency,
+} from '@/lib/currency'
 import { formatNumber } from '@/lib/format'
 import { ErrorState } from '@/components/error-state'
 import { getPaymentMethodName } from '@/features/wallet/lib/billing'
@@ -21,6 +25,13 @@ import { FinanceSettlement } from './finance-settlement'
 
 function quota(value: number): string {
   return formatQuotaWithCurrency(value, { digitsLarge: 2, digitsSmall: 4 })
+}
+
+function moneyRange(low: number, high: number) {
+  const options = { digitsSmall: 6, digitsLarge: 2, abbreviate: false }
+  const start = formatCurrencyFromUSD(low, options)
+  const end = formatCurrencyFromUSD(high, options)
+  return start === end ? start : `${start} – ${end}`
 }
 
 function Section(props: {
@@ -151,6 +162,28 @@ export function FinanceTab(props: {
   return (
     <div className='flex flex-col gap-6'>
       <Section
+        title={t('Outstanding balances')}
+        note={t(
+          'After commissions are reversed, unpaid principal becomes a wallet debt and future credits repay it first.'
+        )}
+      >
+        <Table
+          head={
+            <>
+              <Th right>{t('Personal debt')}</Th>
+              <Th right>{t('Organization debt')}</Th>
+              <Th right>{t('New chargeback debt in period')}</Th>
+            </>
+          }
+        >
+          <tr>
+            <Td right>{quota(data.personal_debt)}</Td>
+            <Td right>{quota(data.org_debt)}</Td>
+            <Td right>{quota(data.reversal_debt)}</Td>
+          </tr>
+        </Table>
+      </Section>
+      <Section
         title={t('Money received')}
         note={t(
           'Online payments completed in this period. The paid amount is in each payment method’s own currency, so methods are not added together. Payment fees are not recorded here; take them from each provider’s statement.'
@@ -230,6 +263,60 @@ export function FinanceTab(props: {
         </Table>
       </Section>
 
+      <Section
+        title={t('Estimated gross profit')}
+        note={t(
+          'Gross profit uses hourly usage and channel prices. Incomplete data hides profit. Top-up discounts and payment fees are excluded.'
+        )}
+      >
+        {data.margins?.length ? (
+          <Table
+            head={
+              <>
+                <Th>{t('Model')}</Th>
+                <Th right>{t('Platform keeps')}</Th>
+                <Th right>{t('Channel cost')}</Th>
+                <Th right>{t('Estimated gross profit')}</Th>
+                <Th right>{t('Unpriced channels')}</Th>
+              </>
+            }
+          >
+            {data.margins.map((row) => {
+              const known = !row.incomplete && row.missing.length === 0
+              const net = usdFromQuota(row.net)
+              return (
+                <tr key={row.model}>
+                  <Td>{row.model}</Td>
+                  <Td right>{row.incomplete ? '—' : quota(row.net)}</Td>
+                  <Td right>
+                    {known ? moneyRange(row.low_usd, row.high_usd) : '—'}
+                  </Td>
+                  <Td right>
+                    {known ? (
+                      <span
+                        className={
+                          net < row.high_usd
+                            ? 'text-destructive font-medium'
+                            : undefined
+                        }
+                      >
+                        {moneyRange(net - row.high_usd, net - row.low_usd)}
+                      </span>
+                    ) : (
+                      '—'
+                    )}
+                  </Td>
+                  <Td right>
+                    {row.missing.map((id) => '#' + id).join(', ') || '—'}
+                  </Td>
+                </tr>
+              )
+            })}
+          </Table>
+        ) : (
+          <Empty />
+        )}
+      </Section>
       <Section
         title={t('Revenue from consumption')}
         note={t(

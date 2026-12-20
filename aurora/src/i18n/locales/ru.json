@@ -8529,7 +8529,16 @@
     "Transfer amount (USD)": "Сумма перевода (USD)",
     "Transfer complete": "Перевод выполнен",
     "Transfer to business wallet": "Перевести в бизнес-кошелёк",
-    "You can manage customers, pricing and business funds. Accepting disables personal API keys and signs you out.": "Вы сможете управлять клиентами, ценами и средствами. Личные API-ключи будут отключены, потребуется повторный вход."
+    "You can manage customers, pricing and business funds. Accepting disables personal API keys and signs you out.": "Вы сможете управлять клиентами, ценами и средствами. Личные API-ключи будут отключены, потребуется повторный вход.",
+    "Estimated gross profit": "Оценка валовой прибыли",
+    "Channel cost": "Стоимость канала",
+    "Unpriced channels": "Каналы без цены",
+    "Gross profit uses hourly usage and channel prices. Incomplete data hides profit. Top-up discounts and payment fees are excluded.": "Расчёт по часам и ценам каналов. При неполных данных прибыль скрыта. Скидки на пополнение и платёжные комиссии исключены.",
+    "Outstanding balances": "Текущая задолженность",
+    "Personal debt": "Личный долг",
+    "Organization debt": "Долг организаций",
+    "New chargeback debt in period": "Новые долги по возвратам за период",
+    "After commissions are reversed, unpaid principal becomes a wallet debt and future credits repay it first.": "После отмены комиссий остаток долга списывается из будущих пополнений кошелька в первую очередь."
   },
   "Only an account or organization with zero balance and no prior platform payments can join a prepaid distributor": "К предоплатному дистрибьютору может присоединиться только аккаунт или организация с нулевым балансом и без прошлых платежей платформе",
   "Let new or zero-balance accounts with no prior platform payments join as your prepaid customers, by email invitation or with your join link.": "Приглашайте новые аккаунты или аккаунты с нулевым балансом без прошлых платежей стать вашими предоплатными клиентами по e-mail или ссылке для вступления.",

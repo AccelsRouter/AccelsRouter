@@ -8529,7 +8529,16 @@
     "Transfer amount (USD)": "振替額（米ドル）",
     "Transfer complete": "振替完了",
     "Transfer to business wallet": "事業用ウォレットへ振替",
-    "You can manage customers, pricing and business funds. Accepting disables personal API keys and signs you out.": "顧客、価格、事業資金を管理できます。承認すると個人用 API キーは無効になり、再ログインが必要です。"
+    "You can manage customers, pricing and business funds. Accepting disables personal API keys and signs you out.": "顧客、価格、事業資金を管理できます。承認すると個人用 API キーは無効になり、再ログインが必要です。",
+    "Estimated gross profit": "推定粗利益",
+    "Channel cost": "チャネル原価",
+    "Unpriced channels": "原価未設定のチャネル",
+    "Gross profit uses hourly usage and channel prices. Incomplete data hides profit. Top-up discounts and payment fees are excluded.": "時間別利用量とチャネル原価から推定します。データ不足時は非表示です。チャージ割引と決済手数料は除きます。",
+    "Outstanding balances": "現在の未収金",
+    "Personal debt": "個人の未収金",
+    "Organization debt": "組織の未収金",
+    "New chargeback debt in period": "期間内のチャージバック新規債務",
+    "After commissions are reversed, unpaid principal becomes a wallet debt and future credits repay it first.": "手数料の取消後、未回収の元本はウォレットの債務となり、次回以降の入金から優先して返済されます。"
   },
   "Only an account or organization with zero balance and no prior platform payments can join a prepaid distributor": "残高がゼロでプラットフォームへの支払い履歴がないアカウントまたは組織のみが前払い販売代理店に参加できます",
   "Let new or zero-balance accounts with no prior platform payments join as your prepaid customers, by email invitation or with your join link.": "メール招待または参加リンクを使って、新規または残高ゼロ・支払い履歴なしのアカウントを前払い顧客として受け入れます。",

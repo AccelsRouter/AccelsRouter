@@ -50,14 +50,15 @@ var (
 
 // OrgWalletFunding charges the managing organization's wallet.
 type OrgWalletFunding struct {
-	failedOrgID int
-	directID    int
-	parentID    int
-	parentRatio float64
-	orgId       int
-	userId      int
-	workspaceId int // 0 = token not bound to a workspace
-	consumed    int // reserved org quota (for refund), in charged (discounted) units
+	legacyRounding bool // Preserve pre-minimum asynchronous reservations.
+	failedOrgID    int
+	directID       int
+	parentID       int
+	parentRatio    float64
+	orgId          int
+	userId         int
+	workspaceId    int // 0 = token not bound to a workspace
+	consumed       int // reserved org quota (for refund), in charged (discounted) units
 	// stdConsumed is the standard (list-price) quota reserved and settled so
 	// far. The wallets are charged up to charge(stdConsumed) in total, so a
 	// request's price is rounded once, on its whole amount — the figure the
@@ -98,6 +99,7 @@ func (o *OrgWalletFunding) Source() string { return BillingSourceOrgWallet }
 // is gone (async video/image tasks); OrgWalletFundingFromSnapshot restores it.
 func (o *OrgWalletFunding) Snapshot() *model.TaskOrgFunding {
 	return &model.TaskOrgFunding{
+		MinimumDebit:        !o.legacyRounding,
 		DirectDistributorId: o.directID, ParentResellerId: o.parentID, ParentRatio: o.parentRatio,
 		OrgId:            o.orgId,
 		UserId:           o.userId,
@@ -115,7 +117,7 @@ func (o *OrgWalletFunding) Snapshot() *model.TaskOrgFunding {
 
 func OrgWalletFundingFromSnapshot(snapshot *model.TaskOrgFunding) *OrgWalletFunding {
 	funding := &OrgWalletFunding{
-		directID: snapshot.DirectDistributorId, parentID: snapshot.ParentResellerId, parentRatio: snapshot.ParentRatio,
+		legacyRounding: !snapshot.MinimumDebit, directID: snapshot.DirectDistributorId, parentID: snapshot.ParentResellerId, parentRatio: snapshot.ParentRatio,
 		orgId:            snapshot.OrgId,
 		userId:           snapshot.UserId,
 		workspaceId:      snapshot.WorkspaceId,
@@ -155,10 +157,21 @@ func orgBillingRatio(ratio float64) float64 {
 // orgChargeAtRatio rounds the cumulative standard amount once. Decimal
 // multiplication preserves half units such as 50 × 1.15 = 57.5.
 func orgChargeAtRatio(amount int, ratio float64) (int, *common.QuotaClamp) {
+	return roundedOrgCharge(amount, ratio, false)
+}
+
+func roundedOrgCharge(amount int, ratio float64, legacy bool) (int, *common.QuotaClamp) {
 	ratio = orgBillingRatio(ratio)
 	if ratio <= 1 {
 		// Preserve the rounding of existing discounted reservations.
-		return common.QuotaRoundChecked(float64(amount) * ratio)
+		charge, clamp := common.QuotaRoundChecked(float64(amount) * ratio)
+		if !legacy && amount != 0 && charge == 0 {
+			if amount < 0 {
+				return -1, clamp
+			}
+			return 1, clamp
+		}
+		return charge, clamp
 	}
 	return common.QuotaFromDecimalChecked(decimal.NewFromInt(int64(amount)).Mul(decimal.NewFromFloat(ratio)))
 }
@@ -180,21 +193,29 @@ func priceOrgUsage(standard int, retailRatio, wholesaleRatio float64, hasWholesa
 }
 
 func (o *OrgWalletFunding) amountsAt(standard int) orgAmounts {
-	return priceOrgUsage(standard, o.discountRatio, o.wholesaleRatio, o.resellerOrgId > 0)
+	if !o.legacyRounding {
+		return priceOrgUsage(standard, o.discountRatio, o.wholesaleRatio, o.resellerOrgId > 0)
+	}
+	var a orgAmounts
+	a.retail, a.retailClamp = roundedOrgCharge(standard, o.discountRatio, true)
+	if o.resellerOrgId > 0 {
+		a.wholesale, a.wholesaleClamp = roundedOrgCharge(standard, o.wholesaleRatio, true)
+	}
+	return a
 }
 
 func (o *OrgWalletFunding) wholesaleCharge(amount int) int {
-	cost, _ := orgChargeAtRatio(amount, o.wholesaleRatio)
+	cost, _ := roundedOrgCharge(amount, o.wholesaleRatio, o.legacyRounding)
 	return cost
 }
 
-func parentUsage(id int, ratio float64, before, after int, wholesale int64, direct bool) model.ParentUsage {
+func parentUsage(id int, ratio float64, before, after int, wholesale int64, direct, legacy bool) model.ParentUsage {
 	parent := model.ParentUsage{ID: id}
 	if id <= 0 {
 		return parent
 	}
-	start, _ := orgChargeAtRatio(before, ratio)
-	end, _ := orgChargeAtRatio(after, ratio)
+	start, _ := roundedOrgCharge(before, ratio, legacy)
+	end, _ := roundedOrgCharge(after, ratio, legacy)
 	parent.Cost = int64(end - start)
 	if direct {
 		parent.Commission = wholesale - parent.Cost
@@ -204,8 +225,8 @@ func parentUsage(id int, ratio float64, before, after int, wholesale int64, dire
 
 // Apply differences of rounded cumulative prices, including on async refunds.
 func (o *OrgWalletFunding) moveChain(total int, amounts orgAmounts, reserve bool) error {
-	before, _ := orgChargeAtRatio(o.stdConsumed, o.parentRatio)
-	after, clamp := orgChargeAtRatio(total, o.parentRatio)
+	before, _ := roundedOrgCharge(o.stdConsumed, o.parentRatio, o.legacyRounding)
+	after, clamp := roundedOrgCharge(total, o.parentRatio, o.legacyRounding)
 	if reserve && clamp != nil {
 		return errResellerBalanceInsufficient
 	}

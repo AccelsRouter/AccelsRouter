@@ -235,7 +235,7 @@ func taskAdjustFunding(task *model.Task, delta int) error {
 			return nil
 		}
 		// Fork: keep the original parent price even after a rate change.
-		parent := parentUsage(funding.parentID, funding.parentRatio, stdBefore, stdBefore+delta, cost, snapshot.DirectPay)
+		parent := parentUsage(funding.parentID, funding.parentRatio, stdBefore, stdBefore+delta, cost, snapshot.DirectPay, funding.legacyRounding)
 		if err := model.AdjustOrgUsageDaily(bucketAt, snapshot.OrgId, snapshot.WorkspaceId, resellerOrgId, snapshot.UserId,
 			taskModelName(task), int64(delta), charged, cost, commission, parent); err != nil {
 			common.SysError("adjust org usage daily failed: " + err.Error())

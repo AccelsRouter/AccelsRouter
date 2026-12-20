@@ -10064,7 +10064,16 @@
     "Transfer amount (USD)": "Transfer amount (USD)",
     "Transfer complete": "Transfer complete",
     "Transfer to business wallet": "Transfer to business wallet",
-    "You can manage customers, pricing and business funds. Accepting disables personal API keys and signs you out.": "You can manage customers, pricing and business funds. Accepting disables personal API keys and signs you out."
+    "You can manage customers, pricing and business funds. Accepting disables personal API keys and signs you out.": "You can manage customers, pricing and business funds. Accepting disables personal API keys and signs you out.",
+    "Estimated gross profit": "Estimated gross profit",
+    "Channel cost": "Channel cost",
+    "Unpriced channels": "Unpriced channels",
+    "Gross profit uses hourly usage and channel prices. Incomplete data hides profit. Top-up discounts and payment fees are excluded.": "Gross profit uses hourly usage and channel prices. Incomplete data hides profit. Top-up discounts and payment fees are excluded.",
+    "Outstanding balances": "Outstanding balances",
+    "Personal debt": "Personal debt",
+    "Organization debt": "Organization debt",
+    "New chargeback debt in period": "New chargeback debt in period",
+    "After commissions are reversed, unpaid principal becomes a wallet debt and future credits repay it first.": "After commissions are reversed, unpaid principal becomes a wallet debt and future credits repay it first."
   },
   "Only an account or organization with zero balance and no prior platform payments can join a prepaid distributor": "Only an account or organization with zero balance and no prior platform payments can join a prepaid distributor",
   "Let new or zero-balance accounts with no prior platform payments join as your prepaid customers, by email invitation or with your join link.": "Let new or zero-balance accounts with no prior platform payments join as your prepaid customers, by email invitation or with your join link.",

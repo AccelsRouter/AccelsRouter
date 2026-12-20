@@ -5,6 +5,8 @@ import (
 	"time"
 
 	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/pkg/billingexpr"
+	"github.com/QuantumNous/new-api/setting/billing_setting"
 
 	"github.com/shopspring/decimal"
 	"gorm.io/gorm/clause"
@@ -159,6 +161,11 @@ type FinanceBalanceRow struct {
 
 // FinanceReport is the finance view of a window.
 type FinanceReport struct {
+	Margins      []FinanceMargin `json:"margins"`
+	PersonalDebt int64           `json:"personal_debt"`
+	OrgDebt      int64           `json:"org_debt"`
+	ReversalDebt int64           `json:"reversal_debt"`
+
 	From     int64               `json:"from"`
 	To       int64               `json:"to"`
 	Receipts []FinanceReceiptRow `json:"receipts"`
@@ -471,5 +478,142 @@ func GetFinanceReport(from, to, now int64) (*FinanceReport, error) {
 	if report.Balances, err = financeBalances(from, to); err != nil {
 		return nil, err
 	}
+	if report.Margins, err = financeMargins(from, to); err != nil {
+		return nil, err
+	}
+	if err = DB.Model(&CreditLedger{}).Select("COALESCE(SUM(quota),0)").Where("type = ? AND created_time BETWEEN ? AND ?", LedgerTypeReversalDebt, from, to).Scan(&report.ReversalDebt).Error; err != nil {
+		return nil, err
+	}
+	if err = DB.Model(&User{}).Select("COALESCE(SUM(-quota),0)").Where("quota < 0").Scan(&report.PersonalDebt).Error; err != nil {
+		return nil, err
+	}
+	// Exclude the child's credit limit and funded customers. Their parent's
+	// actual debit already carries the platform exposure.
+	if err = DB.Model(&Organization{}).Select("COALESCE(SUM(CASE WHEN parent_reseller_id>0 AND direct_quota<0 THEN -direct_quota WHEN parent_reseller_id=0 AND wallet_quota<0 THEN -wallet_quota ELSE 0 END),0)").Where("type = ? OR funding_mode = ? OR id NOT IN (?)", OrgTypeReseller, OrgFundingDirect, DB.Model(&ResellerCustomerLink{}).Select("customer_org_id")).Scan(&report.OrgDebt).Error; err != nil {
+		return nil, err
+	}
 	return report, nil
+}
+
+// FinanceMargin prices each model's hourly traffic before deducting the
+// wholesale discount once. Organization usage has no channel dimension.
+type FinanceMargin struct {
+	Model      string  `json:"model"`
+	Net        int64   `json:"net"`
+	LowUSD     float64 `json:"low_usd"`
+	HighUSD    float64 `json:"high_usd"`
+	Missing    []int   `json:"missing"`
+	Incomplete bool    `json:"incomplete"`
+}
+
+func financeMargins(from, to int64) ([]FinanceMargin, error) {
+	var hours []struct {
+		ChannelID        int
+		CreatedAt        int64
+		ModelName        string
+		UsageUnit        string
+		Requests         int64
+		Quota            int64
+		Tokens           int64
+		PromptTokens     int64
+		CompletionTokens int64
+		CacheReadTokens  int64
+		UsageAmount      int64
+		CacheWrites      int64
+	}
+	if err := DB.Table("quota_data").Select("channel_id, created_at, model_name, usage_unit, COALESCE(SUM(cache_creation_tokens),0) AS cache_writes, "+reconAggregates).
+		Where("created_at >= ? AND created_at <= ?", from, to).Group("channel_id, created_at, model_name, usage_unit").Order("channel_id, created_at").Scan(&hours).Error; err != nil {
+		return nil, err
+	}
+	var usage []struct {
+		ModelName               string
+		Standard, Net, Requests int64
+	}
+	if err := DB.Model(&OrgUsageDaily{}).Select("model_name, SUM(standard_quota) AS standard, SUM(requests) AS requests, SUM(CASE WHEN reseller_org_id = 0 THEN charged_quota WHEN parent_reseller_id > 0 THEN parent_cost_quota WHEN reseller_org_id = org_id THEN charged_quota ELSE cost_quota END) AS net").Where("day_bucket >= ? AND day_bucket <= ?", from, to).Group("model_name").Scan(&usage).Error; err != nil {
+		return nil, err
+	}
+	rows := map[string]*FinanceMargin{}
+	requests := map[string]int64{}
+	var history map[string][]CustomChannelPrice
+	var mapping map[string]string
+	for i, h := range hours {
+		if i == 0 || hours[i-1].ChannelID != h.ChannelID {
+			var ch Channel
+			if err := DB.Select("id", "model_mapping").Where("id = ?", h.ChannelID).Limit(1).Find(&ch).Error; err != nil {
+				return nil, err
+			}
+			var err error
+			history, err = customChannelPriceHistory(h.ChannelID)
+			if err != nil {
+				return nil, err
+			}
+			mapping = map[string]string{}
+			if ch.Id == 0 || ch.GetModelMapping() != "" && common.UnmarshalJsonStr(ch.GetModelMapping(), &mapping) != nil {
+				history = nil
+			}
+		}
+		r := rows[h.ModelName]
+		if r == nil {
+			r = &FinanceMargin{Model: h.ModelName, Missing: []int{}}
+			rows[h.ModelName] = r
+		}
+		r.Net += h.Quota
+		requests[h.ModelName] += h.Requests
+		name := h.ModelName
+		for range len(mapping) + 1 {
+			next := mapping[name]
+			if next == "" || next == name {
+				break
+			}
+			name = next
+		}
+		list := history[name]
+		price, later, found := customChannelPriceAt(list, h.CreatedAt)
+		end, _, _ := customChannelPriceAt(list, h.CreatedAt+3599)
+		var pricing map[string]any
+		if found && !later && end.ID == price.ID && common.UnmarshalJsonStr(price.Pricing, &pricing) == nil {
+			low, high, ok := customChannelCost(pricing, customChannelUsage{Requests: h.Requests, PromptTokens: h.PromptTokens, CompletionTokens: h.CompletionTokens, CacheReadTokens: h.CacheReadTokens, UsageAmount: h.UsageAmount, UsageUnit: h.UsageUnit}, name)
+			call, perCall := pricing["model_price"].(float64)
+			perCall = perCall && call >= 0
+			if expr, _ := pricing[billing_setting.BillingExprField].(string); expr != "" && pricing[billing_setting.BillingModeField] == billing_setting.BillingModeTieredExpr {
+				// Aggregated hours cannot reconstruct request-specific prices or
+				// cache write lifetimes. Do not present partial costs as gross profit.
+				vars := billingexpr.UsedVars(expr)
+				if vars["param"] || vars["header"] || vars["image_count"] || vars["ai"] || vars["ao"] || h.CacheWrites > 0 && (vars["cc"] || vars["cc1h"] || vars["cc12h"]) {
+					ok = false
+				}
+				perCall = billingexpr.UsesFixedPricing(expr)
+				if perCall {
+					low *= float64(h.Requests)
+					high *= float64(h.Requests)
+				}
+			}
+			tokens := h.PromptTokens + h.CompletionTokens
+			if ok && h.Requests > 0 && (perCall || h.UsageAmount > 0 || tokens > 0 && tokens >= h.Tokens) {
+				r.LowUSD += low
+				r.HighUSD += high
+				continue
+			}
+		}
+		if len(r.Missing) == 0 || r.Missing[len(r.Missing)-1] != h.ChannelID {
+			r.Missing = append(r.Missing, h.ChannelID)
+		}
+	}
+	for _, u := range usage {
+		r := rows[u.ModelName]
+		if r == nil {
+			r = &FinanceMargin{Model: u.ModelName, Missing: []int{}}
+			rows[u.ModelName] = r
+		}
+		if u.Standard > r.Net || u.Requests > requests[u.ModelName] {
+			r.Incomplete = true
+		}
+		r.Net += u.Net - u.Standard
+	}
+	out := make([]FinanceMargin, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, *r)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Model < out[j].Model })
+	return out, nil
 }

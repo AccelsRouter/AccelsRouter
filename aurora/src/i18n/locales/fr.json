@@ -8529,7 +8529,16 @@
     "Transfer amount (USD)": "Montant du transfert (USD)",
     "Transfer complete": "Transfert effectué",
     "Transfer to business wallet": "Transférer au portefeuille professionnel",
-    "You can manage customers, pricing and business funds. Accepting disables personal API keys and signs you out.": "Vous pourrez gérer les clients, les tarifs et les fonds. Accepter désactive vos clés API personnelles et vous déconnecte."
+    "You can manage customers, pricing and business funds. Accepting disables personal API keys and signs you out.": "Vous pourrez gérer les clients, les tarifs et les fonds. Accepter désactive vos clés API personnelles et vous déconnecte.",
+    "Estimated gross profit": "Marge brute estimée",
+    "Channel cost": "Coût du canal",
+    "Unpriced channels": "Canaux sans tarif",
+    "Gross profit uses hourly usage and channel prices. Incomplete data hides profit. Top-up discounts and payment fees are excluded.": "Estimation selon les volumes horaires et tarifs des canaux. Marge masquée si les données sont incomplètes. Hors remises de recharge et frais de paiement.",
+    "Outstanding balances": "Soldes dus",
+    "Personal debt": "Dette personnelle",
+    "Organization debt": "Dette des organisations",
+    "New chargeback debt in period": "Nouvelles dettes sur rétrofacturations",
+    "After commissions are reversed, unpaid principal becomes a wallet debt and future credits repay it first.": "Après reprise des commissions, le solde impayé devient une dette du portefeuille remboursée en priorité par les crédits futurs."
   },
   "Only an account or organization with zero balance and no prior platform payments can join a prepaid distributor": "Seul un compte ou une organisation avec un solde nul et sans paiement préalable sur la plateforme peut rejoindre un distributeur prépayé",
   "Let new or zero-balance accounts with no prior platform payments join as your prepaid customers, by email invitation or with your join link.": "Permettez aux nouveaux comptes ou aux comptes à solde nul sans paiement préalable de vous rejoindre en tant que clients prépayés, par invitation par e-mail ou via votre lien.",

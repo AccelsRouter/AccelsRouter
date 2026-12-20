@@ -983,10 +983,17 @@ export function ChargebackForm() {
         open={confirmReversal}
         onOpenChange={setConfirmReversal}
         title={t('Register this payment as reversed?')}
-        desc={t(
-          'Use this when a payment channel has taken back a completed payment into an organization wallet, for example a card chargeback. The order {{order}} is marked failed and the amount is deducted from the wallet as far as it still holds it; commission earned on the part already spent is taken back from the distributor. This cannot be undone.',
-          { order: reversedOrder.trim() }
-        )}
+        desc={
+          <>
+            {t(
+              'Use this when a payment channel has taken back a completed payment into an organization wallet, for example a card chargeback. The order {{order}} is marked failed and the amount is deducted from the wallet as far as it still holds it; commission earned on the part already spent is taken back from the distributor. This cannot be undone.',
+              { order: reversedOrder.trim() }
+            )}{' '}
+            {t(
+              'After commissions are reversed, unpaid principal becomes a wallet debt and future credits repay it first.'
+            )}
+          </>
+        }
         destructive
         isLoading={reversal.isPending}
         confirmText={t('Register chargeback')}

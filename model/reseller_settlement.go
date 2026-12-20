@@ -540,10 +540,15 @@ func ClawbackResellerDebt(resellerOrgId, operatorId int, now int64) (*ResellerPa
 		if debt > int64(common.MaxWalletQuota) {
 			return ErrWalletCannotCoverDebt
 		}
+		column := "wallet_quota"
+		// A child's allowance belongs to its parent, even in credit mode.
+		if reseller.ParentResellerId > 0 {
+			column = "direct_quota"
+		}
 		taken := tx.Model(&Organization{}).
-			Where("id = ? AND wallet_quota >= ?", resellerOrgId, debt).
+			Where("id = ? AND "+column+" >= ?", resellerOrgId, debt).
 			Updates(map[string]any{
-				"wallet_quota": gorm.Expr("wallet_quota - ?", debt),
+				column:         gorm.Expr(column+" - ?", debt),
 				"updated_time": now,
 			})
 		if taken.Error != nil {
@@ -594,8 +599,8 @@ func AddManualSettlementAdjustment(resellerOrgId, customerOrgId int, quota int64
 // RecordChargebackAdjustment takes back the commission resellers earned on
 // money a reversed payment had brought in and the customer had already spent
 // (shortfall, in quota). Only the commission is taken back, at the rate the
-// customer has earned each reseller so far; the wholesale part of the loss is
-// the platform's. The same payment is never counted twice.
+// customer has earned each reseller so far; the paying organization owes
+// the remaining principal. The same payment is never counted twice.
 //
 // The resellers are the ones the customer's usage earned commission for, not
 // the one it is linked to today: a customer that has since left, or been
@@ -604,17 +609,28 @@ func AddManualSettlementAdjustment(resellerOrgId, customerOrgId int, quota int64
 // and each gives back its own share. What the customer spent under no
 // reseller earned no commission and lowers every rate accordingly.
 func RecordChargebackAdjustment(customerOrgId int, tradeNo string, shortfall int) error {
-	if shortfall <= 0 || tradeNo == "" {
-		return nil
-	}
-	var counted int64
-	if err := DB.Model(&ResellerSettlementAdjustment{}).
-		Where("type = ? AND (ref = ? OR ref LIKE ?)", SettlementAdjustChargeback, tradeNo, tradeNo+"#r%").
-		Count(&counted).Error; err != nil {
+	return DB.Transaction(func(tx *gorm.DB) error {
+		_, err := chargebackPrincipal(tx, customerOrgId, tradeNo, shortfall)
 		return err
+	})
+}
+
+// chargebackPrincipal returns the unpaid principal net of commission reversals.
+func chargebackPrincipal(tx *gorm.DB, customerOrgId int, tradeNo string, shortfall int) (int, error) {
+	if shortfall <= 0 || tradeNo == "" {
+		return shortfall, nil
 	}
-	if counted > 0 {
-		return nil
+	// Existing adjustments may predate atomic order reversals. Deduct them
+	// from principal once. Trade numbers can contain SQL wildcard characters.
+	escaped := strings.NewReplacer("!", "!!", "%", "!%", "_", "!_").Replace(tradeNo)
+	var prior int64
+	if err := tx.Model(&ResellerSettlementAdjustment{}).Select("COALESCE(SUM(quota),0)").
+		Where("customer_org_id = ? AND type = ? AND (ref = ? OR ref LIKE ? ESCAPE '!')", customerOrgId, SettlementAdjustChargeback, tradeNo, escaped+"#r%").
+		Scan(&prior).Error; err != nil {
+		return 0, err
+	}
+	if prior < 0 {
+		return max(0, shortfall+int(prior)), nil
 	}
 	type earner struct {
 		PartyID       int
@@ -622,15 +638,15 @@ func RecordChargebackAdjustment(customerOrgId int, tradeNo string, shortfall int
 		Commission    int64
 	}
 	var earners, parents []earner
-	if err := DB.Model(&OrgUsageDaily{}).
+	if err := tx.Model(&OrgUsageDaily{}).
 		Select("reseller_org_id, COALESCE(SUM(commission_quota), 0) AS commission").
 		Where("org_id = ? AND reseller_org_id > 0", customerOrgId).
 		Group("reseller_org_id").Order("commission DESC, reseller_org_id ASC").
 		Scan(&earners).Error; err != nil {
-		return err
+		return 0, err
 	}
-	if err := DB.Model(&OrgUsageDaily{}).Select("parent_reseller_id AS reseller_org_id, reseller_org_id AS party_id, COALESCE(SUM(parent_commission_quota),0) AS commission").Where("org_id = ? AND parent_reseller_id > 0", customerOrgId).Group("parent_reseller_id, reseller_org_id").Scan(&parents).Error; err != nil {
-		return err
+	if err := tx.Model(&OrgUsageDaily{}).Select("parent_reseller_id AS reseller_org_id, reseller_org_id AS party_id, COALESCE(SUM(parent_commission_quota),0) AS commission").Where("org_id = ? AND parent_reseller_id > 0", customerOrgId).Group("parent_reseller_id, reseller_org_id").Scan(&parents).Error; err != nil {
+		return 0, err
 	}
 	// Attribute chargebacks using the earnings that funded them, never today's binding.
 	shares := map[int][]earner{}
@@ -657,17 +673,17 @@ func RecordChargebackAdjustment(customerOrgId int, tradeNo string, shortfall int
 		return cmp.Compare(b.Commission, a.Commission)
 	})
 	if len(earners) == 0 || earners[0].Commission <= 0 {
-		return nil
+		return shortfall, nil
 	}
 	var spent struct{ Charged int64 }
-	if err := DB.Model(&OrgUsageDaily{}).
+	if err := tx.Model(&OrgUsageDaily{}).
 		Select("COALESCE(SUM(charged_quota), 0) AS charged").
 		Where("org_id = ?", customerOrgId).
 		Scan(&spent).Error; err != nil {
-		return err
+		return 0, err
 	}
 	if spent.Charged <= 0 {
-		return nil
+		return shortfall, nil
 	}
 	now := common.GetTimestamp()
 	remaining := int64(shortfall)
@@ -680,16 +696,16 @@ func RecordChargebackAdjustment(customerOrgId int, tradeNo string, shortfall int
 		share := decimal.NewFromInt(int64(shortfall)).Mul(decimal.NewFromInt(earned.Commission)).Div(decimal.NewFromInt(spent.Charged))
 		rounded, err := common.WalletQuotaFromDecimalStrict(share)
 		if err != nil {
-			return err
+			return 0, err
 		}
 		// Several reversed payments together never take back more than the
 		// customer has earned the reseller.
 		var taken struct{ Total int64 }
-		if err := DB.Model(&ResellerSettlementAdjustment{}).
+		if err := tx.Model(&ResellerSettlementAdjustment{}).
 			Select("COALESCE(SUM(quota), 0) AS total").
 			Where("type = ? AND reseller_org_id = ? AND customer_org_id = ?", SettlementAdjustChargeback, earned.ResellerOrgId, customerOrgId).
 			Scan(&taken).Error; err != nil {
-			return err
+			return 0, err
 		}
 		takenBack := min(int64(rounded), remaining, earned.Commission+taken.Total)
 		if takenBack <= 0 {
@@ -718,18 +734,18 @@ func RecordChargebackAdjustment(customerOrgId int, tradeNo string, shortfall int
 		}
 		snapshot, err := common.Marshal(split)
 		if err != nil {
-			return err
+			return 0, err
 		}
-		if err := DB.Clauses(clause.OnConflict{DoNothing: true}).Create(&ResellerSettlementAdjustment{
+		if err := tx.Create(&ResellerSettlementAdjustment{
 			PartySnapshot: string(snapshot), ResellerOrgId: earned.ResellerOrgId, CustomerOrgId: customerOrgId,
 			Type: SettlementAdjustChargeback, Ref: ref,
 			Period: SettlementPeriodOf(now), Quota: -takenBack, CreatedTime: now,
 		}).Error; err != nil {
-			return err
+			return 0, err
 		}
 		remaining -= takenBack
 	}
-	return nil
+	return int(remaining), nil
 }
 
 // Platform finance retains the underlying customer rows.

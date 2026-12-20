@@ -12,8 +12,10 @@ import (
 	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/i18n"
 	"github.com/QuantumNous/new-api/model"
+	"github.com/QuantumNous/new-api/pkg/billingexpr"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
 	"github.com/QuantumNous/new-api/relay/helper"
+	"github.com/QuantumNous/new-api/relaykit/dto"
 	"github.com/QuantumNous/new-api/relaykit/types"
 	"github.com/QuantumNous/new-api/service"
 	"github.com/gin-gonic/gin"
@@ -80,6 +82,30 @@ func TestWaiveEmptyStreamFailure(t *testing.T) {
 			assert.Equal(t, 500-reserve, token.RemainQuota)
 		}
 		check(150, 120, 100)
+		require.NoError(t, database.AutoMigrate(&model.CustomChannelPrice{}))
+		common.SetContextKey(c, constant.ContextKeyChannelId, 9)
+		c.Set("model_mapping", `{"demo":"alias","alias":"vendor"}`)
+		_, err := model.RecordCustomChannelPrices(9, map[string]map[string]any{"vendor": {"model_ratio": 1.3}}, true, common.GetTimestamp())
+		require.NoError(t, err)
+		info.PriceData.GroupRatioInfo.GroupRatio = 1
+		info.PriceData.ModelRatio = 1
+		info.PriceData.CompletionRatio = 2
+		info.Request = &dto.GeneralOpenAIRequest{MaxTokens: common.GetPointer(uint(100))}
+		rejected := CheckDistributorRisk(c, info, false)
+		require.NotNil(t, rejected)
+		assert.Equal(t, types.ErrorCodeModelPriceError, rejected.GetErrorCode())
+		check(150, 120, 100)
+		// Retry on a channel without a quote. The cost check allows it, but
+		// the output reservation still has to fit all wallets and budgets.
+		common.SetContextKey(c, constant.ContextKeyChannelId, 10)
+		info.Request = &dto.GeneralOpenAIRequest{MaxTokens: common.GetPointer(uint(200))}
+		require.NotNil(t, CheckDistributorRisk(c, info, false))
+		check(150, 120, 100)
+		info.Request = &dto.GeneralOpenAIRequest{MaxTokens: common.GetPointer(uint(100))}
+		require.Nil(t, CheckDistributorRisk(c, info, false))
+		check(300, 240, 200)
+		require.Nil(t, CheckDistributorRisk(c, info, false))
+		check(300, 240, 200)
 		helper.StreamScannerHandler(c, &http.Response{Body: io.NopCloser(strings.NewReader(""))}, info, func(string, *helper.StreamResult) {})
 		apiErr = WaiveEmptyStreamFailure(c, info)
 		require.NotNil(t, apiErr)
@@ -134,4 +160,48 @@ func TestWaiveEmptyStreamFailure(t *testing.T) {
 		require.NotNil(t, apiErr)
 		assert.True(t, types.IsSkipRetryError(apiErr))
 	})
+}
+
+func TestDistributorFloorAndReservation(t *testing.T) {
+	info := &relaycommon.RelayInfo{OrgWholesaleRatio: .75, ParentResellerId: 1, ParentRatio: .6, ResellerOrgId: 2}
+	info.PriceData.GroupRatioInfo.GroupRatio = 1
+	info.PriceData.ModelRatio = 1
+	info.PriceData.CompletionRatio = 3
+	info.PriceData.CacheRatio = .1
+	info.SetEstimatePromptTokens(10)
+	info.Request = &dto.GeneralOpenAIRequest{MaxCompletionTokens: common.GetPointer(uint(100)), N: common.GetPointer(2)}
+	target, err := distributionReserve(info)
+	require.NoError(t, err)
+	assert.Equal(t, 610, target)
+	for _, tc := range []struct {
+		name         string
+		price        map[string]any
+		below, known bool
+	}{
+		{"no price", nil, false, false},
+		{"break even", map[string]any{"model_ratio": .6, "completion_ratio": 3.0, "cache_ratio": .1}, false, true},
+		{"parent funds", map[string]any{"model_ratio": .7}, true, true},
+		{"output loss", map[string]any{"model_ratio": .5, "completion_ratio": 4.0}, true, true},
+		{"cache loss", map[string]any{"model_ratio": .5, "cache_ratio": .2}, true, true},
+		{"tier", map[string]any{"billing_mode": "tiered_expr", "billing_expr": `tier("base",p*2+c*3)`}, true, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			below, known := belowPurchasePrice(info, tc.price)
+			assert.Equal(t, tc.known, known)
+			assert.Equal(t, tc.below, below)
+		})
+	}
+	info.ParentResellerId = 0
+	below, known := belowPurchasePrice(info, map[string]any{"model_ratio": .7})
+	assert.True(t, known)
+	assert.False(t, below)
+	info.PriceData.GroupRatioInfo.GroupRatio = .8
+	below, known = belowPurchasePrice(info, map[string]any{"model_ratio": .7})
+	assert.True(t, known)
+	assert.True(t, below)
+	info.PriceData.GroupRatioInfo.GroupRatio = 1
+	info.TieredBillingSnapshot = &billingexpr.BillingSnapshot{TaskUsageBilling: true, EstimatedQuotaBeforeGroup: common.QuotaPerUnit, QuotaPerUnit: common.QuotaPerUnit, UsageFacts: map[string]any{"seconds": 10.0}}
+	below, known = belowPurchasePrice(info, map[string]any{"billing_mode": "tiered_expr", "billing_expr": `tier("base",u("seconds")*0.1)`})
+	assert.True(t, known)
+	assert.True(t, below)
 }

@@ -212,6 +212,7 @@ type TaskBillingContext struct {
 // amounts reserved, so settlement after the request is gone can unwind or
 // extend exactly what the submission charged.
 type TaskOrgFunding struct {
+	MinimumDebit        bool    `json:"minimum_debit,omitempty"`
 	DirectDistributorId int     `json:"direct_distributor_id,omitempty"`
 	ParentResellerId    int     `json:"parent_reseller_id,omitempty"`
 	ParentRatio         float64 `json:"parent_ratio,omitempty"`

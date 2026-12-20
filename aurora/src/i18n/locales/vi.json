@@ -8529,7 +8529,16 @@
     "Transfer amount (USD)": "Số tiền chuyển (USD)",
     "Transfer complete": "Đã chuyển tiền",
     "Transfer to business wallet": "Chuyển vào ví kinh doanh",
-    "You can manage customers, pricing and business funds. Accepting disables personal API keys and signs you out.": "Bạn có thể quản lý khách hàng, giá và quỹ kinh doanh. Khi chấp nhận, khóa API cá nhân sẽ bị vô hiệu hóa và bạn cần đăng nhập lại."
+    "You can manage customers, pricing and business funds. Accepting disables personal API keys and signs you out.": "Bạn có thể quản lý khách hàng, giá và quỹ kinh doanh. Khi chấp nhận, khóa API cá nhân sẽ bị vô hiệu hóa và bạn cần đăng nhập lại.",
+    "Estimated gross profit": "Lợi nhuận gộp ước tính",
+    "Channel cost": "Chi phí kênh",
+    "Unpriced channels": "Kênh thiếu giá",
+    "Gross profit uses hourly usage and channel prices. Incomplete data hides profit. Top-up discounts and payment fees are excluded.": "Tính theo mức dùng từng giờ và giá kênh. Ẩn lợi nhuận khi thiếu dữ liệu. Không gồm ưu đãi nạp và phí thanh toán.",
+    "Outstanding balances": "Dư nợ hiện tại",
+    "Personal debt": "Nợ cá nhân",
+    "Organization debt": "Nợ tổ chức",
+    "New chargeback debt in period": "Nợ do hoàn trả mới trong kỳ",
+    "After commissions are reversed, unpaid principal becomes a wallet debt and future credits repay it first.": "Sau khi thu hồi hoa hồng, phần gốc còn thiếu trở thành nợ ví và được ưu tiên trừ vào lần nạp sau."
   },
   "Only an account or organization with zero balance and no prior platform payments can join a prepaid distributor": "Chỉ tài khoản hoặc tổ chức có số dư bằng 0 và chưa từng thanh toán cho nền tảng mới có thể tham gia nhà phân phối trả trước",
   "Let new or zero-balance accounts with no prior platform payments join as your prepaid customers, by email invitation or with your join link.": "Cho phép tài khoản mới hoặc số dư bằng 0 chưa từng thanh toán tham gia làm khách hàng trả trước qua lời mời email hoặc liên kết tham gia.",

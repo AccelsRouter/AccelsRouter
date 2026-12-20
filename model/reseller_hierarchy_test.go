@@ -65,7 +65,7 @@ func TestResellerHierarchy(t *testing.T) {
 			// TIER_* must point to dedicated, disposable databases only.
 			schemas := []any{&Organization{}, &OrgUsageDaily{}, &User{}, &Token{}, &WorkspaceToken{}, &ResellerAdmin{}, &CreditLedger{}, &OrgAuditLog{}}
 
-			schemas = append(schemas, &OrgAccount{}, &ResellerCustomerLink{}, &DistributorTeamInvite{}, &SubResellerOffer{}, &UserSession{}, &ResellerSettlementItem{}, &ResellerSettlementAdjustment{}, &TopUp{}, &OrgTopUp{})
+			schemas = append(schemas, &OrgAccount{}, &ResellerCustomerLink{}, &DistributorTeamInvite{}, &SubResellerOffer{}, &UserSession{}, &ResellerSettlementItem{}, &ResellerSettlementAdjustment{}, &TopUp{}, &OrgTopUp{}, &CustomChannelPrice{}, &QuotaData{}, &Channel{}, &ResellerPayout{})
 			for range 2 {
 				require.NoError(t, db.AutoMigrate(schemas...))
 				require.NoError(t, migrateDistributorUsageIndex(db))
@@ -512,7 +512,69 @@ func TestResellerHierarchy(t *testing.T) {
 			joined, err = GetResellerAdminOrg(41)
 			require.NoError(t, err)
 			assert.Nil(t, joined)
+			// A credit limit cannot pay off a reseller settlement.
+			debtor := Organization{Name: "debtor", Type: OrgTypeReseller, ParentResellerId: 1, WalletQuota: 100, DirectQuota: 3}
+			require.NoError(t, db.Create(&debtor).Error)
+			require.NoError(t, AddManualSettlementAdjustment(debtor.Id, 0, -4, "correction", 1, now))
+			_, err = ClawbackResellerDebt(debtor.Id, 1, now)
+			require.ErrorIs(t, err, ErrWalletCannotCoverDebt)
+			require.NoError(t, db.Model(&debtor).Update("direct_quota", 10).Error)
+			_, err = ClawbackResellerDebt(debtor.Id, 1, now)
+			require.NoError(t, err)
+			require.NoError(t, db.First(&debtor, debtor.Id).Error)
+			assert.Equal(t, 100, debtor.WalletQuota)
+			assert.Equal(t, 6, debtor.DirectQuota)
 
+			buyer := Organization{Name: "reversal", Type: OrgTypeEnterprise, FundingMode: OrgFundingDirect, WalletQuota: 20}
+			require.NoError(t, db.Create(&buyer).Error)
+			hour := usageBucketOf(now) + 86400
+			require.NoError(t, db.Create(&OrgUsageDaily{OrgId: buyer.Id, DayBucket: hour, ModelName: "alias", Requests: 1, ResellerOrgId: child.Id, ParentResellerId: 1, StandardQuota: 100, ChargedQuota: 80, CostQuota: 65, ParentCostQuota: 55, CommissionQuota: 15, ParentCommissionQuota: 10}).Error)
+			order := TopUp{TradeNo: "risk-debit", Status: common.TopUpStatusSuccess, PaymentMethod: "card"}
+			require.NoError(t, db.Create(&order).Error)
+			require.NoError(t, insertLedger(db, 0, buyer.Id, 100, 11, LedgerTypeTopUp, order.TradeNo, ""))
+			// A failed ledger write after commission reversal must roll everything back.
+			failure := db.Callback().Create()
+			require.NoError(t, failure.Before("gorm:create").Register("test:debt", func(tx *gorm.DB) {
+				if row, ok := tx.Statement.Dest.(*CreditLedger); ok && row.Type == LedgerTypeReversalDebt {
+					tx.AddError(gorm.ErrInvalidData)
+				}
+			}))
+			_, _, err = ReverseOrgTopUpOrder(order.TradeNo)
+			require.ErrorIs(t, err, gorm.ErrInvalidData)
+			require.NoError(t, failure.Remove("test:debt"))
+			require.NoError(t, db.First(&buyer, buyer.Id).Error)
+			assert.Equal(t, 20, buyer.WalletQuota)
+			var reversed int64
+			require.NoError(t, db.Model(&ResellerSettlementAdjustment{}).Where("customer_org_id = ?", buyer.Id).Count(&reversed).Error)
+			assert.Zero(t, reversed)
+			_, spent, err := ReverseOrgTopUpOrder(order.TradeNo)
+			require.NoError(t, err)
+			assert.Equal(t, 80, spent)
+			_, _, err = ReverseOrgTopUpOrder(order.TradeNo)
+			require.ErrorIs(t, err, ErrTopUpStatusInvalid)
+			require.NoError(t, db.First(&buyer, buyer.Id).Error)
+			assert.Equal(t, -55, buyer.WalletQuota)
+			require.NoError(t, IncreaseOrgQuota(buyer.Id, 60))
+			require.NoError(t, db.First(&buyer, buyer.Id).Error)
+			assert.Equal(t, 5, buyer.WalletQuota)
+			route := Channel{Name: "pricing", ModelMapping: common.GetPointer(`{"alias":"upstream"}`)}
+			require.NoError(t, db.Create(&route).Error)
+			require.NoError(t, db.Create(&QuotaData{ChannelID: route.Id, ModelName: "alias", CreatedAt: hour, Count: 1, Quota: 100}).Error)
+			_, err = RecordCustomChannelPrices(route.Id, map[string]map[string]any{"upstream": {"model_price": 0.0001}}, true, hour)
+			require.NoError(t, err)
+			missing, err := ChannelPurchasePrice(route.Id, "upstream", hour-1)
+			require.NoError(t, err)
+			assert.Nil(t, missing)
+			margins, err := financeMargins(hour, hour+3599)
+			require.NoError(t, err)
+			require.Len(t, margins, 1)
+			assert.Equal(t, FinanceMargin{Model: "alias", Net: 55, LowUSD: 0.0001, HighUSD: 0.0001, Missing: []int{}}, margins[0])
+			_, err = RecordCustomChannelPrices(route.Id, nil, true, hour+12)
+			require.NoError(t, err)
+			margins, err = financeMargins(hour, hour+3599)
+			require.NoError(t, err)
+			require.Len(t, margins, 1)
+			assert.Equal(t, []int{route.Id}, margins[0].Missing)
 		})
 	}
 }
