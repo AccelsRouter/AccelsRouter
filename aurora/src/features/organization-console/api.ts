@@ -1281,3 +1281,41 @@ export async function getDistributorTeam(): Promise<DistributorMember[]> {
     'Distributor operation unavailable'
   )
 }
+
+export async function getDistributorPeriod(from: string, to: string) {
+  return unwrap(
+    await api.get<ApiResp<NonNullable<OrgSelf['month']>>>(
+      '/api/reseller/earnings',
+      { params: { from, to } }
+    ),
+    'Failed to load earnings'
+  )
+}
+
+export type TeamInvitation = {
+  id: number
+  org_id: number
+  user_id: number
+  org_name: string
+  expires_at: number
+}
+export async function teamInvitations(sent: boolean) {
+  return unwrap(
+    await api.get<ApiResp<TeamInvitation[]>>(
+      '/api/organization/distributor-team',
+      { params: { sent } }
+    ),
+    'Distributor operation unavailable'
+  )
+}
+export async function manageTeam(
+  action: import('@/features/auth/secure-verification/types').DistributorTeamAction,
+  proof: string
+) {
+  assertOk(
+    await api.post('/api/organization/distributor-team', action, {
+      headers: { 'X-Security-Proof': proof },
+    }),
+    'Distributor operation unavailable'
+  )
+}

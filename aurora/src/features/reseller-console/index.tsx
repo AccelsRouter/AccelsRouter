@@ -41,7 +41,9 @@ import {
   type AllocationMode,
 } from '@/features/organization-console/allocation-dialog'
 import {
+  getOrgContext,
   getResellerSelf,
+  getResellerWallet,
   listResellerAudit,
   listResellerLedger,
   resellerKeysApi,
@@ -54,8 +56,8 @@ import { LedgerTab } from '@/features/organization-console/ledger-tab'
 import { ResellerBindingsSection } from '@/features/reseller-binding/reseller-bindings-tab'
 import { CustomerPayments } from './customer-payments'
 import { PendingRate, WalletSource } from './distributor-actions'
+import { EarningsRange } from './earnings-range'
 import { EarningsTab, SettlementTab } from './earnings-tab'
-import { DistributorMonth } from './month'
 import { distributorNavigation } from './navigation'
 import { DistributorNetwork } from './network'
 import { PurchasePricing } from './purchase-pricing'
@@ -102,6 +104,20 @@ export function ResellerConsole({ initialTab }: { initialTab?: string }) {
   const tab = current?.key
   const wallet = tab === 'wallet'
   const customers = tab === 'customers'
+  const context = useQuery({
+    queryKey: ['org-context', user?.id],
+    queryFn: getOrgContext,
+    enabled: wallet,
+  })
+  const personalTopUp =
+    context.data &&
+    !context.data.is_reseller_customer &&
+    context.data.org_funding_mode !== 'direct'
+  const balances = useQuery({
+    queryKey: ['reseller-wallet', user?.id],
+    queryFn: getResellerWallet,
+    enabled: wallet && !paused,
+  })
   return (
     <SectionPageLayout>
       <SectionPageLayout.Title>
@@ -139,7 +155,7 @@ export function ResellerConsole({ initialTab }: { initialTab?: string }) {
           )}
           {wallet && self.status === 'active' && (
             <Button size='sm' onClick={() => setTopUpOpen(true)}>
-              {self.parent_reseller_id ? t('Direct top-up') : t('Buy credit')}
+              {t('Transfer to business wallet')}
             </Button>
           )}
         </SectionPageLayout.Actions>
@@ -178,7 +194,7 @@ export function ResellerConsole({ initialTab }: { initialTab?: string }) {
                     />
                   }
                 >
-                  {t('Wallet Balance')} ·{' '}
+                  {t('Business wallet')} ·{' '}
                   {formatQuotaWithCurrency(self.wallet_quota)}
                 </Button>
               )}
@@ -191,18 +207,33 @@ export function ResellerConsole({ initialTab }: { initialTab?: string }) {
                       ? self.direct_wallet
                         ? t('Platform balance')
                         : t('Credit allowance')
-                      : t('Wallet Balance')}
+                      : t('Business wallet')}
                   </h2>
                   <div className='text-3xl font-semibold tabular-nums'>
                     {formatQuotaWithCurrency(self.wallet_quota)}
                   </div>
-                  <Button
-                    render={<Link to='/wallet' />}
-                    variant='outline'
-                    size='sm'
-                  >
-                    {t('Personal balance')}
-                  </Button>
+                  <p className='text-muted-foreground max-w-lg text-sm'>
+                    {t(
+                      'Shared by this distributor. Transfers use your personal balance at 1:1. Model discounts apply when you make calls.'
+                    )}
+                  </p>
+                  <div className='flex flex-wrap items-center gap-3 border-t pt-3'>
+                    <span className='text-sm'>
+                      {t('Personal balance')} ·{' '}
+                      {balances.data
+                        ? formatQuotaWithCurrency(balances.data.personal_quota)
+                        : '—'}
+                    </span>
+                    <Button
+                      render={<Link to='/wallet' />}
+                      variant='outline'
+                      size='sm'
+                    >
+                      {personalTopUp
+                        ? t('Top up personal balance')
+                        : t('Wallet')}
+                    </Button>
+                  </div>
                 </div>
                 <div className='flex flex-col items-start gap-2 sm:items-end'>
                   {!!self.parent_reseller_id && <WalletSource org={self} />}
@@ -232,10 +263,12 @@ export function ResellerConsole({ initialTab }: { initialTab?: string }) {
             )}
 
             {tab === 'pricing' && <PurchasePricing self={self} />}
-            {tab === 'team' && <DistributorTeam id={self.id} />}
+            {tab === 'team' && (
+              <DistributorTeam id={self.id} owner={self.is_owner} />
+            )}
             {tab === 'earnings' && (
               <>
-                {self.month && <DistributorMonth month={self.month} />}{' '}
+                <EarningsRange id={self.id} />
                 {earnings && <EarningsTab />}
               </>
             )}
@@ -303,7 +336,7 @@ export function ResellerConsole({ initialTab }: { initialTab?: string }) {
           onClose={() => setAllocationMode(null)}
         />
         <ResellerTopUpDialog
-          secondary={!!self?.parent_reseller_id}
+          userId={user?.id}
           open={topUpOpen}
           onClose={() => setTopUpOpen(false)}
         />

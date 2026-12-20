@@ -373,6 +373,8 @@ func SetApiRouter(router *gin.Engine) {
 			orgRoute.POST("/apply", middleware.CriticalRateLimit(), controller.ApplyForOrganization)
 			orgRoute.GET("/apply/self", controller.GetMyOrgApplication)
 			// Fork: account-scoped distributor invitations
+			orgRoute.GET("/distributor-team", controller.ListDistributorTeamInvites) // Fork: owner-managed distributor team
+			orgRoute.POST("/distributor-team", middleware.CriticalRateLimit(), middleware.UserCriticalRateLimit("invite"), controller.ManageDistributorTeam)
 			orgRoute.GET("/distributor-offers", controller.MyDistributorOffers)
 			orgRoute.POST("/distributor-offers", middleware.CriticalRateLimit(), controller.ResolveDistributorOffer)
 			orgRoute.GET("/invitations", controller.ListMyOrgInvitations)

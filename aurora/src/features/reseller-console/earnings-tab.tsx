@@ -88,6 +88,9 @@ export function EarningsTab() {
 
   return (
     <div className='flex flex-col gap-4'>
+      <h3 className='border-t pt-4 font-semibold'>
+        {t('Current settlement status · independent of the date range')}
+      </h3>
       <p className='rounded-lg border p-3 text-sm'>
         {t(
           'Only the direct distributor pays the processing fee. No fee is shared upstream.'

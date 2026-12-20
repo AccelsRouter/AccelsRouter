@@ -176,7 +176,13 @@ export function useSidebarData(badges: SidebarBadges = {}): SidebarData {
   if (scopedDistributor)
     return {
       scoped: true,
-      navGroups: distributorNavigation(t, self, isOrgMember),
+      navGroups: distributorNavigation(
+        t,
+        self,
+        isOrgMember,
+        orgContext?.is_reseller_customer ||
+          orgContext?.org_funding_mode === 'direct'
+      ),
     }
 
   if (isResellerCustomer) {

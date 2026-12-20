@@ -22,6 +22,17 @@ function links(org: OrgSelf, member = false) {
     .filter((item): item is NavLink => 'orgSearch' in item)
 }
 test('distributors share neutral titles and only authorized pages are offered', () => {
+  const groups = distributorNavigation(t, self, false)
+  assert.ok(
+    groups
+      .find((g) => g.id === 'account')
+      ?.items.some((item) => item.url === '/wallet')
+  )
+  assert.ok(
+    !groups
+      .find((g) => g.id === 'finance')
+      ?.items.some((item) => item.url === '/wallet')
+  )
   const primary = links(self)
   const secondary = links({ ...self, parent_reseller_id: 7 })
   assert.ok(primary.some((i) => i.orgSearch?.tab === 'network'))

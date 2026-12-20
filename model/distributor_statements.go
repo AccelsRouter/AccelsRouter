@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"github.com/QuantumNous/new-api/common"
 	"slices"
+	"time"
 )
 
 // Party zero is an unattributed legacy balance. Never infer a historical
@@ -180,6 +181,23 @@ func DistributorMonthSummary(owner int, now int64) (*DistributorMonth, error) {
 	if err != nil {
 		return nil, err
 	}
+	return distributorSummary(owner, start, end, period)
+}
+
+// DistributorRangeSummary includes both selected calendar dates in settlement time.
+func DistributorRangeSummary(owner int, from, to string, now int64) (*DistributorMonth, error) {
+	start, err := time.ParseInLocation(time.DateOnly, from, settlementZone)
+	if err != nil || owner <= 0 || start.Year() < 1900 {
+		return nil, ErrDistributor
+	}
+	last, err := time.ParseInLocation(time.DateOnly, to, settlementZone)
+	if err != nil || last.Before(start) || last.Unix() > now {
+		return nil, ErrDistributor
+	}
+	return distributorSummary(owner, start.Unix(), last.AddDate(0, 0, 1).Unix(), from+" – "+to)
+}
+
+func distributorSummary(owner int, start, end int64, period string) (*DistributorMonth, error) {
 	var total DistributorMonth
 	for _, upstream := range []bool{false, true} {
 		col, amounts := "reseller_org_id", "SUM(charged_quota) AS sales, SUM(cost_quota) AS cost, SUM(commission_quota) AS commission"
@@ -195,7 +213,7 @@ func DistributorMonthSummary(owner int, now int64) (*DistributorMonth, error) {
 		total.Commission += row.Commission
 	}
 	var fees struct{ Amount int64 }
-	if err := DB.Model(&ResellerSettlementAdjustment{}).Select("COALESCE(SUM(quota),0) AS amount").Where("reseller_org_id = ? AND period = ? AND type = ?", owner, period, SettlementAdjustAcquiringFee).Scan(&fees).Error; err != nil {
+	if err := DB.Model(&ResellerSettlementAdjustment{}).Select("COALESCE(SUM(quota),0) AS amount").Where("reseller_org_id = ? AND created_time >= ? AND created_time < ? AND type = ?", owner, start, end, SettlementAdjustAcquiringFee).Scan(&fees).Error; err != nil {
 		return nil, err
 	}
 	total.Fees = -fees.Amount

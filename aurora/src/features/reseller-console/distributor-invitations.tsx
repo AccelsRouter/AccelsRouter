@@ -8,10 +8,12 @@ import { handleServerError } from '@/lib/handle-server-error'
 import { Button } from '@/components/ui/button'
 import { ConfirmDialog } from '@/components/confirm-dialog'
 import {
+  teamInvitations,
   distributorOffers,
   resolveDistributorOffer,
   type DistributorOffer,
 } from '@/features/organization-console/api'
+import { useTeamAction } from './team-actions'
 
 export function DistributorInvitations() {
   const { t, i18n } = useTranslation()
@@ -40,6 +42,7 @@ export function DistributorInvitations() {
   })
   return (
     <>
+      <TeamInvitations />
       {offers.data?.map((o) => (
         <section
           key={o.id}
@@ -90,6 +93,70 @@ export function DistributorInvitations() {
           selected && decision.mutate({ id: selected.id, accept: true })
         }
       />
+    </>
+  )
+}
+
+function TeamInvitations() {
+  const { t } = useTranslation()
+  const user = useAuthStore((s) => s.auth.user?.id)
+  const { pending, choose, dialogs } = useTeamAction()
+  const invites = useQuery({
+    queryKey: ['team-invites', 'received', user],
+    enabled: !!user,
+    queryFn: () => teamInvitations(false),
+  })
+  return (
+    <>
+      {invites.data?.map((row) => {
+        const request = { org_id: row.org_id, target: row.id }
+        const name = row.org_name + ' #' + row.org_id
+        const description = t(
+          'You can manage customers, pricing and business funds. Accepting disables personal API keys and signs you out.'
+        )
+        return (
+          <section
+            key={row.id}
+            className='bg-primary/5 space-y-2 rounded-xl border p-4'
+          >
+            <h3 className='font-semibold'>
+              {t('Distributor administrator invitation')} · {name}
+            </h3>
+            <p className='text-muted-foreground text-sm'>{description}</p>
+            <div className='flex flex-wrap items-center gap-2'>
+              <span className='me-auto text-sm'>
+                {t('Expires at')} {formatTimestamp(row.expires_at)}
+              </span>
+              <Button
+                variant='outline'
+                disabled={pending}
+                onClick={() =>
+                  choose({
+                    request: { ...request, action: 'decline' },
+                    title: t('Decline'),
+                    description: name,
+                  })
+                }
+              >
+                {t('Decline')}
+              </Button>
+              <Button
+                disabled={pending}
+                onClick={() =>
+                  choose({
+                    request: { ...request, action: 'accept' },
+                    title: t('Accept invitation') + ' · ' + name,
+                    description,
+                  })
+                }
+              >
+                {t('Accept invitation')}
+              </Button>
+            </div>
+          </section>
+        )
+      })}
+      {dialogs}
     </>
   )
 }

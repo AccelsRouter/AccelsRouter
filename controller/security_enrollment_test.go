@@ -1881,3 +1881,32 @@ func TestSecurityEnrollmentRejectsChangedFirstFactorPolicy(t *testing.T) {
 		}
 	}
 }
+
+func TestDistributorTeamScope(t *testing.T) {
+	user, identity := setupSecurityEnrollmentTest(t)
+	require.NoError(t, model.DB.AutoMigrate(&model.Organization{}, &model.ResellerAdmin{}, &model.DistributorTeamInvite{}, &model.OrgAuditLog{}))
+	org := model.Organization{Id: 8, Type: model.OrgTypeReseller, Status: model.OrgStatusActive, OwnerUserId: user.Id, Name: "Distributor"}
+	require.NoError(t, model.DB.Create(&org).Error)
+	require.NoError(t, model.DB.Create(&model.ResellerAdmin{UserId: user.Id, ResellerOrgId: org.Id, Status: model.OrgStatusActive}).Error)
+	const body = `{"action":"invite","org_id":8,"target":500}`
+	proof := issueSecurityEnrollmentProof(t, identity, service.VerificationOperation{Scope: service.VerificationScopeDistributorTeam, Context: []byte(body)}, service.VerificationMethodPassword)
+	for _, tc := range []struct{ body, proof, code string }{
+		{body, "", "SECURITY_PROOF_REQUIRED"},
+		{`{"action":"invite","org_id":8,"target":501}`, proof, "SECURITY_PROOF_CONTEXT_MISMATCH"},
+		{`{"action":"remove","org_id":8,"target":500}`, proof, "SECURITY_PROOF_CONTEXT_MISMATCH"},
+		{body, proof, ""}, {body, proof, "SECURITY_PROOF_CONSUMED"},
+	} {
+		r := securityEnrollmentRequest(http.MethodPost, "/api/organization/distributor-team", tc.body, tc.proof, identity, ManageDistributorTeam)
+		var result securityEnrollmentResponse
+		require.NoError(t, common.Unmarshal(r.Body.Bytes(), &result))
+		assert.Equal(t, tc.code, result.Code)
+		assert.Equal(t, tc.code == "", result.Success, result.Message)
+	}
+	sent, err := model.DistributorTeamInvites(user.Id, org.Id)
+	require.NoError(t, err)
+	require.Len(t, sent, 1)
+	assert.Equal(t, 500, sent[0].UserId)
+	received, err := model.DistributorTeamInvites(500, 0)
+	require.NoError(t, err)
+	assert.Empty(t, received)
+}

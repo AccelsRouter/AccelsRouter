@@ -22,6 +22,15 @@ func GetMyResellerEarnings(c *gin.Context) {
 	if !ok {
 		return
 	}
+	if c.Query("from") != "" || c.Query("to") != "" {
+		summary, err := model.DistributorRangeSummary(reseller.Id, c.Query("from"), c.Query("to"), common.GetTimestamp())
+		if err != nil {
+			distributorFailure(c, err)
+			return
+		}
+		common.ApiSuccess(c, summary)
+		return
+	}
 	summary, err := model.GetResellerSettlementSummary(reseller.Id, common.GetTimestamp())
 	if err != nil {
 		common.ApiError(c, err)

@@ -229,6 +229,16 @@ export function auditDetailText(entry: OrgAuditLog, t: TFunction): string {
       : text
 
   switch (entry.action) {
+    case 'team.invite':
+      return [t('Invite administrator'), target].join(' · ')
+    case 'team.remove':
+      return [t('Remove administrator'), target].join(' · ')
+    case 'team.cancel':
+      return [t('Revoke invitation'), target].join(' · ')
+    case 'team.accept':
+      return [t('Accept invitation'), target].join(' · ')
+    case 'team.decline':
+      return [t('Decline'), target].join(' · ')
     case 'distributor.pause':
       return [t('Pause'), target, detail].join(' · ')
     case 'distributor.resume':

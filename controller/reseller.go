@@ -1000,7 +1000,7 @@ func GetMyResellerOrg(c *gin.Context) {
 		// Whether the platform lets this distributor open customers that top
 		// up their own wallet.
 		"direct_pay_enabled":              reseller.DirectPayEnabled,
-		"is_owner":                        true,
+		"is_owner":                        reseller.OwnerUserId == c.GetInt("id"),
 		"low_balance_threshold":           model.GetOrgLowBalanceThreshold(reseller.Id),
 		"effective_low_balance_threshold": model.EffectiveOrgLowBalanceThreshold(reseller.Id),
 	})

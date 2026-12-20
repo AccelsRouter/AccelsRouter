@@ -388,7 +388,8 @@ func migrateDB() error {
 		&ModelFingerprint{},
 		&UpstreamIdentityResult{},
 		&ResellerCustomerLink{},
-		&SubResellerOffer{}, // Fork: two-tier distributor network
+		&DistributorTeamInvite{}, // Fork: consent for distributor administrators
+		&SubResellerOffer{},      // Fork: two-tier distributor network
 		&ResellerBindRequest{},
 		&ResellerJoinCode{},
 		&OrgTopUp{},

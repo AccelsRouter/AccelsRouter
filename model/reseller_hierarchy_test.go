@@ -65,7 +65,7 @@ func TestResellerHierarchy(t *testing.T) {
 			// TIER_* must point to dedicated, disposable databases only.
 			schemas := []any{&Organization{}, &OrgUsageDaily{}, &User{}, &Token{}, &WorkspaceToken{}, &ResellerAdmin{}, &CreditLedger{}, &OrgAuditLog{}}
 
-			schemas = append(schemas, &OrgAccount{}, &ResellerCustomerLink{}, &SubResellerOffer{}, &UserSession{}, &ResellerSettlementItem{}, &ResellerSettlementAdjustment{}, &TopUp{}, &OrgTopUp{})
+			schemas = append(schemas, &OrgAccount{}, &ResellerCustomerLink{}, &DistributorTeamInvite{}, &SubResellerOffer{}, &UserSession{}, &ResellerSettlementItem{}, &ResellerSettlementAdjustment{}, &TopUp{}, &OrgTopUp{})
 			for range 2 {
 				require.NoError(t, db.AutoMigrate(schemas...))
 				require.NoError(t, migrateDistributorUsageIndex(db))
@@ -198,6 +198,19 @@ func TestResellerHierarchy(t *testing.T) {
 			const next = ts + 40*86400
 			require.NoError(t, RecordOrgUsageDaily(next, customer.Id, 1, 1, 12, "chat", 100, 90, 60, 30, 1, 1))
 			require.NoError(t, RecordOrgUsageDaily(next+1, customer.Id, 1, child.Id, 12, "chat", 100, 90, 80, 10, 1, 1, ParentUsage{ID: 1, Cost: 60, Commission: 20}))
+			day := time.Unix(next, 0).In(settlementZone)
+			date := day.Format(time.DateOnly)
+			previous := day.AddDate(0, 0, -1).Format(time.DateOnly)
+			summary, err := DistributorRangeSummary(1, date, date, next+86400)
+			require.NoError(t, err)
+			assert.Equal(t, &DistributorMonth{Period: date + " – " + date, Sales: 170, Cost: 120, Commission: 50}, summary)
+			blank, err := DistributorRangeSummary(1, previous, previous, next)
+			require.NoError(t, err)
+			assert.Zero(t, blank.Sales)
+			_, err = DistributorRangeSummary(1, date, previous, next)
+			require.Error(t, err)
+			_, err = DistributorRangeSummary(1, date, date, next-86400)
+			require.Error(t, err)
 			month := SettlementPeriodOf(next)
 			for i := range 2 {
 				_, adjusted, err := CloseSettlementPeriod(month, next+40*86400+int64(i))
@@ -433,6 +446,73 @@ func TestResellerHierarchy(t *testing.T) {
 				assert.Equal(t, child.Id, adjustment.CustomerOrgId)
 				assert.Empty(t, adjustment.Ref)
 			}
+			// The child owner can grant management only after recipient confirmation.
+			for _, u := range []User{{Id: 41, AffCode: "d41", Username: "delegate", Status: common.UserStatusEnabled}, {Id: 42, AffCode: "d42", Username: "someone", Status: common.UserStatusEnabled}} {
+				require.NoError(t, db.Create(&u).Error)
+			}
+			owner := AuthSessionIdentity{UserID: 11, SessionID: "owner-active", UserAuthVersion: user.AuthVersion, SessionVersion: 1}
+			member := AuthSessionIdentity{UserID: 41, SessionID: "member-active", UserAuthVersion: 1, SessionVersion: 1}
+			stranger := AuthSessionIdentity{UserID: 42, SessionID: "other-active", UserAuthVersion: 1, SessionVersion: 1}
+			for _, s := range []AuthSessionIdentity{owner, member, stranger} {
+				require.NoError(t, db.Create(&UserSession{SID: s.SessionID, UserID: s.UserID, Version: 1, UserAuthVersion: s.UserAuthVersion, Status: UserSessionStatusActive, ExpiresAt: common.GetTimestamp() + 3600}).Error)
+			}
+			invite := DistributorTeamAction{child.Id, "invite", 41}
+			require.Error(t, ManageDistributorTeam(stranger, invite))
+			require.Error(t, ManageDistributorTeam(owner, DistributorTeamAction{1, "invite", 41}))
+			require.Error(t, ManageDistributorTeam(owner, DistributorTeamAction{child.Id, "remove", 11}))
+			for _, decision := range []string{"cancel", "decline", "expired", "accept"} {
+				require.NoError(t, ManageDistributorTeam(owner, invite))
+				pending, err := DistributorTeamInvites(41, 0)
+				require.NoError(t, err)
+				require.Len(t, pending, 1)
+				assert.Equal(t, child.Name, pending[0].OrgName)
+				role, err := GetResellerAdminOrg(41)
+				require.NoError(t, err)
+				assert.Nil(t, role)
+				id := pending[0].Id
+				accept := DistributorTeamAction{child.Id, "accept", id}
+				require.Error(t, ManageDistributorTeam(stranger, accept))
+				switch decision {
+				case "cancel":
+					require.NoError(t, ManageDistributorTeam(owner, DistributorTeamAction{child.Id, "cancel", id}))
+				case "decline":
+					require.NoError(t, ManageDistributorTeam(member, DistributorTeamAction{child.Id, "decline", id}))
+				case "expired":
+					require.NoError(t, db.Model(&DistributorTeamInvite{}).Where("id = ?", id).Update("expires_at", common.GetTimestamp()).Error)
+				case "accept":
+					require.NoError(t, db.Model(&ResellerAdmin{}).Where("user_id = ?", 11).Update("status", OrgStatusSuspended).Error)
+					require.Error(t, ManageDistributorTeam(member, accept))
+					require.NoError(t, db.Model(&ResellerAdmin{}).Where("user_id = ?", 11).Update("status", OrgStatusActive).Error)
+					require.NoError(t, db.Create(&Token{UserId: 41, Key: "team-test-personal", Status: common.TokenStatusEnabled}).Error)
+					require.NoError(t, ManageDistributorTeam(member, accept))
+					var key Token
+					require.NoError(t, db.Where("user_id = ?", 41).First(&key).Error)
+					assert.Equal(t, common.TokenStatusDisabled, key.Status)
+					require.Error(t, ValidateAuthSessionWithTx(db, member))
+				}
+				require.Error(t, ManageDistributorTeam(member, accept))
+			}
+			joined, err := GetResellerAdminOrg(41)
+			require.NoError(t, err)
+			require.NotNil(t, joined)
+			assert.Equal(t, child.Id, joined.Id)
+			member.UserAuthVersion = 2
+			member.SessionID = "member-new"
+			require.NoError(t, db.Create(&UserSession{SID: member.SessionID, UserID: 41, Version: 1, UserAuthVersion: 2, Status: UserSessionStatusActive, ExpiresAt: common.GetTimestamp() + 3600}).Error)
+			require.NoError(t, ValidateAuthSessionWithTx(db, member))
+			require.Error(t, ManageDistributorTeam(member, DistributorTeamAction{child.Id, "invite", 42}))
+			require.Error(t, ManageDistributorTeam(member, DistributorTeamAction{child.Id, "remove", 11}))
+			teamKey := Token{UserId: 41, Key: "team-test-workspace", Status: common.TokenStatusEnabled}
+			require.NoError(t, db.Create(&teamKey).Error)
+			require.NoError(t, db.Create(&WorkspaceToken{TokenId: teamKey.Id, OrgId: child.Id}).Error)
+			require.NoError(t, ManageDistributorTeam(owner, DistributorTeamAction{child.Id, "remove", 41}))
+			require.NoError(t, db.First(&teamKey, teamKey.Id).Error)
+			assert.Equal(t, common.TokenStatusDisabled, teamKey.Status)
+			require.Error(t, ValidateAuthSessionWithTx(db, member))
+			joined, err = GetResellerAdminOrg(41)
+			require.NoError(t, err)
+			assert.Nil(t, joined)
+
 		})
 	}
 }

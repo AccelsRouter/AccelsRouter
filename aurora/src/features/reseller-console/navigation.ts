@@ -30,7 +30,8 @@ import type { OrgSelf } from '@/features/organization-console/types'
 export function distributorNavigation(
   t: TFunction,
   self: OrgSelf | null | undefined,
-  member: boolean
+  member: boolean,
+  organizationWallet = false
 ): NavGroup[] {
   const active =
     self?.status === 'active' && (!self.parent_paused || self.direct_wallet)
@@ -81,19 +82,22 @@ export function distributorNavigation(
   const finance: NavLink[] = []
   if (self) {
     finance.push(
-      page('wallet', t('Wallet & top-up'), Wallet),
+      page('wallet', t('Business wallet'), Wallet),
       page('earnings', t('Earnings overview'), Activity),
       page('ledger', t('Transaction history'), ReceiptText)
     )
     if (canSettle)
       finance.push(page('settlements', t('Settlement management'), ListChecks))
   }
-  finance.push({
-    title: t('Personal balance'),
-    url: '/wallet',
-    icon: CreditCard,
-  })
-  const account: NavLink[] = []
+  const account: NavLink[] = [
+    {
+      title: organizationWallet
+        ? t('Organization wallet')
+        : t('Personal balance'),
+      url: '/wallet',
+      icon: CreditCard,
+    },
+  ]
   if (active) account.push(page('team', t('Team members'), UsersRound))
   if (self) account.push(page('audit', t('Audit Logs'), ClipboardList))
   if (member)
