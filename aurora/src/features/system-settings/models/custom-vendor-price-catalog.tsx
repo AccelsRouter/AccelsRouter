@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import i18next from 'i18next'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import { api } from '@/lib/api'
@@ -84,7 +85,7 @@ export function CustomVendorPriceCatalog() {
     queryFn: () =>
       request<Catalog>(
         () => api.get('/api/ratio_sync/vendor_price_catalog'),
-        t('Failed to load vendor prices')
+        i18next.t('Failed to load vendor prices')
       ),
     refetchOnWindowFocus: false,
   })
@@ -93,7 +94,7 @@ export function CustomVendorPriceCatalog() {
     queryFn: () =>
       request<PriceChange[]>(
         () => api.get('/api/ratio_sync/vendor_price_changes?status=pending'),
-        t('Failed to load vendor prices')
+        i18next.t('Failed to load vendor prices')
       ),
     refetchOnWindowFocus: false,
   })
@@ -102,7 +103,7 @@ export function CustomVendorPriceCatalog() {
     queryFn: () =>
       request<PriceChange[]>(
         () => api.get('/api/ratio_sync/vendor_price_changes?status=applied'),
-        t('Failed to load vendor prices')
+        i18next.t('Failed to load vendor prices')
       ),
     refetchOnWindowFocus: false,
   })

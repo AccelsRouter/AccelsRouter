@@ -27,13 +27,11 @@ import { useNavigate } from '@tanstack/react-router'
 import { Building2, Loader2 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
-
-import { SectionPageLayout } from '@/components/layout'
+import { useAuthStore } from '@/stores/auth-store'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import { useAuthStore } from '@/stores/auth-store'
-
+import { SectionPageLayout } from '@/components/layout'
 import { acceptInvitation, previewInvitation } from './api'
 import { Field } from './shared'
 
@@ -42,6 +40,8 @@ export function JoinOrganization({ code }: { code?: string }) {
   const navigate = useNavigate()
   const queryClient = useQueryClient()
   const [manualCode, setManualCode] = useState('')
+  const currentUserId = useAuthStore((s) => s.auth.user?.id)
+  const currentUsername = useAuthStore((s) => s.auth.user?.username)
   const currentEmail = useAuthStore((s) => s.auth.user?.email)
 
   const activeCode = (code ?? '').trim()
@@ -57,16 +57,30 @@ export function JoinOrganization({ code }: { code?: string }) {
     retry: false,
   })
 
-  // The invite is scoped to a specific address; block the accept up front when
-  // the signed-in account's email does not match, so the user gets an
-  // actionable reason instead of a bare server rejection. Two distinct cases:
-  // the account has no email at all (must bind it), or it has a different one.
-  // A username that merely looks like an email is NOT the account's email.
+  // The invite is scoped to either a specific user ID (invited by username or
+  // user ID) or a specific email address. Block the accept up front when the
+  // signed-in account does not match so the user gets an actionable reason.
+  const invitedUserId = preview?.invited_user_id ?? 0
+  const invitedUserLabel = preview?.invited_username
+    ? `${preview.invited_username} (#${invitedUserId})`
+    : invitedUserId > 0
+      ? `#${invitedUserId}`
+      : ''
+  const userLoading = invitedUserId > 0 && currentUserId == null
+  const userMismatch =
+    invitedUserId > 0 &&
+    currentUserId != null &&
+    currentUserId !== invitedUserId
   const invitedEmail = preview?.invited_email?.trim().toLowerCase() ?? ''
   const myEmail = currentEmail?.trim().toLowerCase() ?? ''
-  const emailMissing = !!invitedEmail && myEmail === ''
-  const emailMismatch = !!invitedEmail && myEmail !== '' && myEmail !== invitedEmail
-  const emailBlocked = emailMissing || emailMismatch
+  const emailMissing = invitedUserId <= 0 && !!invitedEmail && myEmail === ''
+  const emailMismatch =
+    invitedUserId <= 0 &&
+    !!invitedEmail &&
+    myEmail !== '' &&
+    myEmail !== invitedEmail
+  const inviteBlocked =
+    userLoading || userMismatch || emailMissing || emailMismatch
 
   const acceptMutation = useMutation({
     mutationFn: () => acceptInvitation(activeCode),
@@ -82,20 +96,21 @@ export function JoinOrganization({ code }: { code?: string }) {
   // automatically so the invited customer is joined on entry, without a manual
   // click. When the email is missing/mismatched we don't auto-join — the
   // guidance below is shown and the button stays as a manual fallback.
+  const { mutate: acceptInvite, isPending, isSuccess } = acceptMutation
   const autoAttempted = useRef(false)
   useEffect(() => {
     if (
       !autoAttempted.current &&
       activeCode.length > 0 &&
       !!preview &&
-      !emailBlocked &&
-      !acceptMutation.isPending &&
-      !acceptMutation.isSuccess
+      !inviteBlocked &&
+      !isPending &&
+      !isSuccess
     ) {
       autoAttempted.current = true
-      acceptMutation.mutate()
+      acceptInvite()
     }
-  }, [activeCode, preview, emailBlocked, acceptMutation])
+  }, [activeCode, preview, inviteBlocked, acceptInvite, isPending, isSuccess])
 
   return (
     <SectionPageLayout>
@@ -172,13 +187,35 @@ export function JoinOrganization({ code }: { code?: string }) {
                 </span>
                 .
               </p>
-              {preview.invited_email && (
+              {invitedUserId > 0 ? (
                 <p className='text-muted-foreground text-sm'>
-                  {t('Invited email')}:{' '}
+                  {t('Invited user')}:{' '}
                   <span className='text-foreground font-medium'>
-                    {preview.invited_email}
+                    {invitedUserLabel}
                   </span>
                 </p>
+              ) : (
+                preview.invited_email && (
+                  <p className='text-muted-foreground text-sm'>
+                    {t('Invited email')}:{' '}
+                    <span className='text-foreground font-medium'>
+                      {preview.invited_email}
+                    </span>
+                  </p>
+                )
+              )}
+              {userMismatch && (
+                <div className='border-destructive/40 bg-destructive/10 text-destructive rounded-md border px-3 py-2 text-xs'>
+                  {t(
+                    'You are signed in as {{current}}, but this invitation is for {{invited}}. Sign in with the invited account to accept.',
+                    {
+                      current: currentUsername
+                        ? `${currentUsername} (#${currentUserId})`
+                        : `#${currentUserId}`,
+                      invited: invitedUserLabel,
+                    }
+                  )}
+                </div>
               )}
               {emailMissing && (
                 <div className='border-destructive/40 bg-destructive/10 text-destructive rounded-md border px-3 py-2 text-xs'>
@@ -198,7 +235,7 @@ export function JoinOrganization({ code }: { code?: string }) {
               )}
               <Button
                 onClick={() => acceptMutation.mutate()}
-                disabled={acceptMutation.isPending || emailBlocked}
+                disabled={acceptMutation.isPending || inviteBlocked}
                 className='gap-1.5 self-start'
               >
                 {acceptMutation.isPending && (

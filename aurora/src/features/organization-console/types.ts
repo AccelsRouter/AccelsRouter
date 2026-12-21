@@ -25,6 +25,23 @@ export type OrgStatus = 'active' | 'suspended'
 export type AccountStatus = 'active' | 'suspended'
 
 export type OrgSelf = {
+  can_view_earnings?: boolean
+  month?: {
+    period: string
+    sales: number
+    cost: number
+    commission: number
+    fees: number
+  }
+  catalog?: string[]
+  parent_paused?: boolean
+  pending_percent?: number
+  pending_models?: Record<string, number>
+  paid_credit?: number
+  direct_wallet?: boolean
+  grant_quota?: number
+  config_version?: number
+  parent_reseller_id?: number
   id: number
   name: string
   type: OrgType
@@ -150,6 +167,8 @@ export type OrgInvitation = {
   role: string // member | admin
   monthly_budget: number
   invited_email: string
+  invited_user_id?: number
+  invited_username?: string
   status: InvitationStatus
   expires_at: number
   accepted_user_id: number
@@ -166,8 +185,10 @@ export type InvitationPreview = {
   relation: string
   role: string
   expires_at: number
-  // The address the invitation is scoped to; only this account may accept.
+  // The address or user the invitation is scoped to; only this account may accept.
   invited_email: string
+  invited_user_id?: number
+  invited_username?: string
 }
 
 // One row of a usage breakdown (by workspace, model, or member). Mirrors the

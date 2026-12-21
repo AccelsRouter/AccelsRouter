@@ -10,7 +10,9 @@ import (
 
 func setupBdTables(t *testing.T) {
 	t.Helper()
-	require.NoError(t, DB.AutoMigrate(&BdCompany{}, &BdLead{}, &BdLeadModel{}, &BdAllocation{}))
+	require.NoError(t, DB.AutoMigrate(&BdCompany{}, &BdLead{}, &BdLeadModel{}, &BdAllocation{}, &Supplier{}, &SupplierModel{}))
+	require.NoError(t, DB.Exec("DELETE FROM supplier_models").Error)
+	require.NoError(t, DB.Exec("DELETE FROM suppliers").Error)
 	DB.Exec("DELETE FROM bd_companies")
 	DB.Exec("DELETE FROM bd_leads")
 	DB.Exec("DELETE FROM bd_lead_models")

@@ -21,7 +21,6 @@ Ledger tab of the organization console — a paged, read-only view of the
 organization's wallet ledger entries.
 */
 import { useState } from 'react'
-import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { Loader2 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { formatQuotaWithCurrency } from '@/lib/currency'
@@ -30,6 +29,7 @@ import { Button } from '@/components/ui/button'
 import { listOrgLedger } from './api'
 import { Td, Th, fmtTime } from './shared'
 import type { OrgLedgerEntry, PagedResponse } from './types'
+import { useOrgPage } from './use-org-page'
 
 const PAGE_SIZE = 20
 
@@ -123,11 +123,12 @@ export function LedgerTab({
   }
   const [page, setPage] = useState(1)
 
-  const { data, isLoading, isFetching } = useQuery({
-    queryKey: [queryKey, page],
-    queryFn: () => fetchLedger({ page, pageSize: PAGE_SIZE }),
-    placeholderData: keepPreviousData,
-  })
+  const { data, isLoading, isFetching } = useOrgPage(
+    [queryKey, selfOrgId],
+    fetchLedger,
+    page,
+    PAGE_SIZE
+  )
 
   const items = data?.items ?? []
   const total = data?.total ?? 0

@@ -40,10 +40,11 @@ func Distribute() func(c *gin.Context) {
 				service.RecordRequestPolicyTermination(c, types.NewErrorWithStatusCode(errors.New("request rejected"), types.ErrorCodeInvalidRequest, c.Writer.Status(), types.ErrOptionWithSkipRetry()))
 			}
 		}()
+		requestPath := common.NormalizeRelayPath(c.Request.URL.Path)
 		constraints := service.GetChannelConstraints(c)
 		constraints.AddFilter(taskdto.ChannelFilter{
 			Kind:        taskdto.FilterRequestPath,
-			RequestPath: c.Request.URL.Path,
+			RequestPath: requestPath,
 		})
 		service.AppendTaskPluginIdentityFilter(c, c.GetString("expected_task_plugin_key"))
 		modelRequest, shouldSelectChannel, err := getModelRequest(c)
@@ -76,20 +77,30 @@ func Distribute() func(c *gin.Context) {
 
 			// Org-level model allow-list: a reseller-provisioned customer may
 			// only use the models it was assigned. nil = unrestricted (the
-			// common case, and non-managed users). Cached in OrgPayerInfo, so
-			// this is a map lookup on the hot path. Fail-open on lookup error —
-			// this is a business restriction, not a security boundary (the
-			// group's abilities already bound what is routable).
+			// common case, and non-managed users). Fork: reuse one payer snapshot and stop
+			// selection if the organization policy cannot be read.
 			// Skip when the model name is empty: async task fetch/status routes
 			// (e.g. GET /v1/videos/:id) carry no model and were already checked on
 			// submit — enforcing here would falsely 403 a customer's own polling.
-			if payer, perr := model.GetOrgPayerInfo(c.GetInt("id")); modelRequest.Model != "" && perr == nil && payer != nil && (payer.AllowedModels != nil || payer.ResellerAllowedModels != nil) {
+			var payer *model.OrgPayerInfo
+			if modelRequest.Model != "" && c.GetInt("id") > 0 {
+				var lookupErr error
+				payer, lookupErr = model.GetOrgPayerInfo(c.GetInt("id"))
+				if lookupErr != nil {
+					abortWithOpenAiMessage(c, http.StatusServiceUnavailable, http.StatusText(http.StatusServiceUnavailable), types.ErrorCodeQueryDataError)
+					return
+				}
+				if payer != nil && setting.IsAutoModel(modelRequest.Model) {
+					defer service.GuardOrgAutoModels(c, payer)()
+				}
+			}
+			if payer != nil && (payer.AllowedModels != nil || payer.ResellerAllowedModels != nil || payer.ParentAllowedModels != nil) {
 				matchName := ratio_setting.FormatMatchingModelName(modelRequest.Model)
 				// A reseller customer must satisfy BOTH its own allow-list AND its
 				// reseller's offerable models (the reseller's set caps everything it
 				// may offer, even when the customer's own list is empty).
 				if !model.ModelAllowedBy(payer.AllowedModels, modelRequest.Model, matchName) ||
-					!model.ModelAllowedBy(payer.ResellerAllowedModels, modelRequest.Model, matchName) {
+					!model.ModelAllowedBy(payer.ResellerAllowedModels, modelRequest.Model, matchName) || !model.ModelAllowedBy(payer.ParentAllowedModels, modelRequest.Model, matchName) {
 					msg := i18n.T(c, i18n.MsgDistributorTokenModelForbidden, map[string]any{"Model": modelRequest.Model})
 					// Record the rejection so a reseller/customer can see the
 					// blocked model in the org call records (this org gate aborts
@@ -106,7 +117,7 @@ func Distribute() func(c *gin.Context) {
 			}
 
 			// Fork: per-model org/reseller spend, concurrency, RPM, and TPM limits.
-			if payer, perr := model.GetOrgPayerInfo(c.GetInt("id")); modelRequest.Model != "" && perr == nil && payer != nil && (len(payer.ModelLimits) > 0 || len(payer.ResellerModelLimits) > 0) {
+			if payer != nil && (len(payer.ModelLimits) > 0 || len(payer.ResellerModelLimits) > 0 || len(payer.ParentModelLimits) > 0) {
 				releaseLimits, limitErr := service.AcquireOrgModelLimits(c.Request.Context(), payer, modelRequest.Model)
 				if limitErr != nil {
 					model.RecordErrorLog(c, c.GetInt("id"), 0, modelRequest.Model,
@@ -138,7 +149,7 @@ func Distribute() func(c *gin.Context) {
 					userId := c.GetInt("id")
 					// Fork: an auto model resolves to one of the models this user has
 					// a bound, enabled channel for.
-					if resolved, isAuto := service.ResolveAutoModelForUser(c, userId, modelRequest.Model, c.Request.URL.Path); isAuto {
+					if resolved, isAuto := service.ResolveAutoModelForUser(c, userId, modelRequest.Model, requestPath); isAuto {
 						if resolved == "" {
 							abortWithOpenAiMessage(c, http.StatusServiceUnavailable,
 								fmt.Sprintf("用户 %d 没有绑定支持模型 %s 的可用渠道", userId, modelRequest.Model),
@@ -155,12 +166,12 @@ func Distribute() func(c *gin.Context) {
 					var overBudget bool
 					var pcErr error
 					pricingChannel, pricingModel := service.WithAutoFailover(c, common.GetContextKeyString(c, constant.ContextKeyUsingGroup),
-						c.Request.URL.Path, modelRequest.Model,
+						requestPath, modelRequest.Model,
 						func(candidate string) (*model.Channel, bool, bool) {
-							ch := service.PricingAffinityChannel(c, userId, candidate, c.Request.URL.Path)
+							ch := service.PricingAffinityChannel(c, userId, candidate, requestPath)
 							overBudget, pcErr = false, nil
 							if ch == nil {
-								ch, overBudget, pcErr = model.GetChannelPricingChannelSeeded(userId, candidate, 0, c.Request.URL.Path, c.GetString(common.RequestIdKey))
+								ch, overBudget, pcErr = model.GetChannelPricingChannelSeeded(userId, candidate, 0, requestPath, c.GetString(common.RequestIdKey))
 							}
 							return ch, ch != nil, ch == nil && pcErr == nil
 						})
@@ -209,7 +220,7 @@ func Distribute() func(c *gin.Context) {
 					// name and the playground group override, but before affinity,
 					// channel selection, and everything billing-related, so no
 					// downstream consumer ever sees the virtual name.
-					if resolved, isAuto := service.ResolveAutoModel(c, usingGroup, modelRequest.Model, c.Request.URL.Path); isAuto {
+					if resolved, isAuto := service.ResolveAutoModel(c, usingGroup, modelRequest.Model, requestPath); isAuto {
 						if resolved == "" {
 							abortWithOpenAiMessage(c, http.StatusServiceUnavailable, i18n.T(c, i18n.MsgDistributorNoAvailableChannel, map[string]any{"Group": usingGroup, "Model": modelRequest.Model}), types.ErrorCodeModelNotFound)
 							return
@@ -231,7 +242,7 @@ func Distribute() func(c *gin.Context) {
 					// being adopted at request time. Cheap: reuses the TTL-cached payer
 					// record, no extra lookup on the hot path.
 					byokAllowed := true
-					if payer, perr := model.GetOrgPayerInfo(c.GetInt("id")); perr == nil && payer != nil &&
+					if payer != nil &&
 						(payer.OrgType == model.OrgTypeReseller || payer.ResellerOrgId > 0) {
 						byokAllowed = false
 					}
@@ -244,7 +255,7 @@ func Distribute() func(c *gin.Context) {
 							// full price for their own key. Missing entry ⇒ don't adopt.
 							if bErr == nil && byokCh != nil && byokCh.Status == common.ChannelStatusEnabled &&
 								ratio_setting.ContainsGroupRatio(byokGroup) &&
-								channelSupportsRequestPath(byokCh, c.Request.URL.Path, modelRequest.Model) {
+								channelSupportsRequestPath(byokCh, requestPath, modelRequest.Model) {
 								// Capture the platform group BEFORE overwriting it, so
 								// an opted-in user can fall back to it on failover.
 								originalGroup := usingGroup
@@ -264,7 +275,7 @@ func Distribute() func(c *gin.Context) {
 								// platform rate (never the BYOK ratio). Default off ⇒
 								// fail closed. Never fall back to another private group.
 								if us, ok := common.GetContextKeyType[dto.UserSetting](c, constant.ContextKeyUserSetting); ok &&
-									us.ByokFallbackToPlatform && originalGroup != "" && !model.IsOwnByokGroup(c.GetInt("id"), originalGroup) {
+									allowPlatformFallback(us.ByokFallbackToPlatform, originalGroup) {
 									common.SetContextKey(c, constant.ContextKeyByokFallbackGroup, originalGroup)
 								}
 							}
@@ -299,13 +310,13 @@ func Distribute() func(c *gin.Context) {
 				// candidate instead of failing the request. For any other request
 				// WithAutoFailover just runs the selection once.
 				var finalModel string
-				channel, finalModel = service.WithAutoFailover(c, usingGroup, c.Request.URL.Path, modelRequest.Model,
+				channel, finalModel = service.WithAutoFailover(c, usingGroup, requestPath, modelRequest.Model,
 					func(candidate string) (*model.Channel, bool, bool) {
 						ch, _, err := service.SelectChannelForRequest(c, candidate, &service.RetryParam{
 							Ctx:         c,
 							ModelName:   candidate,
 							TokenGroup:  usingGroup,
-							RequestPath: c.Request.URL.Path,
+							RequestPath: requestPath,
 							Retry:       common.GetPointer(0),
 						})
 						selectErr = err
@@ -370,11 +381,13 @@ func applyResellerRoutingGroup(c *gin.Context, modelName string) string {
 	if err != nil || payer == nil || payer.ResellerOrgId <= 0 {
 		return usingGroup
 	}
-	cfg := model.GetResellerRoutingCached(payer.ResellerOrgId)
+	// Fork: inherit the parent route until the platform assigns a child route.
+	routeID := model.DistributorRouteID(payer.ResellerOrgId, payer.ParentResellerId)
+	cfg := model.GetResellerRoutingCached(routeID)
 	if cfg == nil || len(cfg.ChannelIdList) == 0 {
 		return usingGroup
 	}
-	resellerGroup := model.ResellerRoutingGroup(payer.ResellerOrgId)
+	resellerGroup := model.ResellerRoutingGroup(routeID)
 	common.SetContextKey(c, constant.ContextKeyResellerOriginGroup, usingGroup)
 	common.SetContextKey(c, constant.ContextKeyUsingGroup, resellerGroup)
 	common.SetContextKey(c, constant.ContextKeyTokenGroup, resellerGroup)
@@ -1079,4 +1092,10 @@ func extractModelNameFromGeminiPath(path string) string {
 
 	// 返回模型名部分
 	return path[startIndex : startIndex+colonIndex]
+}
+
+// Fork: an opt-in covers platform pricing only, never another private pool.
+func allowPlatformFallback(optedIn bool, group string) bool {
+	_, reseller := model.ParseResellerRoutingGroup(group)
+	return optedIn && group != "" && !model.IsByokGroup(group) && !reseller
 }

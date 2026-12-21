@@ -338,7 +338,7 @@ func AllocateFromMyOrg(c *gin.Context) {
 	}
 	// A grant is a spending cap, not a transfer, but it must never exceed what
 	// the distributor itself currently holds.
-	if req.Quota > org.WalletQuota {
+	if req.Quota > org.SpendingBalance() {
 		common.ApiErrorMsg(c, "分配金额不能超过你当前的分销商余额")
 		return
 	}

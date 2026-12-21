@@ -25,8 +25,9 @@ import {
   applyToReseller,
   closeMyBinding,
   previewBinding,
+  type BindOutlook,
+  type MyBinding,
 } from './api'
-import type { BindOutlook, MyBinding } from './api'
 
 export function BindResellerPage(props: { code?: string; join?: string }) {
   const { t } = useTranslation()

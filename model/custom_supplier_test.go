@@ -145,6 +145,7 @@ func TestSupplierDatabaseMatrix(t *testing.T) {
 			runSupplierContractScenario(t)
 			runSupplierCompareScenario(t)
 			runSupplierChannelScenario(t)
+			runSupplierChannelSyncScenario(t)
 			runSupplierToBdLeadScenario(t)
 			runSupplierExportScenario(t)
 		})
@@ -320,12 +321,12 @@ func runSupplierChannelScenario(t *testing.T) {
 	require.NoError(t, err)
 	assert.Error(t, SetSupplierChannels(other.Id, []int{ch1.Id}, 7), "a channel belongs to one supplier")
 
-	added, err := PullSupplierChannelModels(s.Id, ch1.Id, 7)
+	result, err := PullSupplierChannelModels(s.Id, ch1.Id, 7)
 	require.NoError(t, err)
-	assert.Equal(t, 1, added, "glm-5.3 was typed in already and is linked; kimi-k3 is added once")
-	added, err = PullSupplierChannelModels(s.Id, ch1.Id, 7)
+	assert.Equal(t, SupplierChannelModelSync{Added: 1, Linked: 1, Total: 2}, result, "glm-5.3 is linked; kimi-k3 is added once")
+	result, err = PullSupplierChannelModels(s.Id, ch1.Id, 7)
 	require.NoError(t, err)
-	assert.Equal(t, 0, added, "pulling again adds nothing")
+	assert.Equal(t, SupplierChannelModelSync{Total: 2}, result, "syncing again is idempotent")
 	_, err = PullSupplierChannelModels(s.Id, ch2.Id, 7)
 	assert.Error(t, err, "only bound channels can be pulled")
 
@@ -371,6 +372,68 @@ func runSupplierChannelScenario(t *testing.T) {
 	require.NoError(t, err)
 	assert.Empty(t, detail.Channels)
 	assert.Equal(t, 0, detail.Models[0].ChannelId, "unbinding keeps the row but drops its channel")
+}
+
+// runSupplierChannelSyncScenario protects removal, preservation and empty-list
+// semantics across the supported database matrix. It never contacts an upstream.
+func runSupplierChannelSyncScenario(t *testing.T) {
+	t.Helper()
+	s, err := CreateSupplier(&Supplier{ShortName: "Sync Scope"}, nil, 7)
+	require.NoError(t, err)
+	first := Channel{Name: "sync-first", Models: " keep, fresh, fresh, "}
+	second := Channel{Name: "sync-second", Models: "elsewhere"}
+	require.NoError(t, DB.Create(&first).Error)
+	require.NoError(t, DB.Create(&second).Error)
+	require.NoError(t, SetSupplierChannels(s.Id, []int{first.Id, second.Id}, 7))
+	discount, quantity, concurrency := 72.5, 900.0, 4
+	rows := []SupplierModel{
+		{SupplierId: s.Id, ModelName: "keep", ChannelId: first.Id, Variant: "custom", DiscountPct: &discount, AvailableQuantity: &quantity, Concurrency: &concurrency, Tested: true, Enabled: false, Remark: "retained terms", Sort: 10},
+		{SupplierId: s.Id, ModelName: "obsolete", ChannelId: first.Id, Enabled: true, Sort: 11},
+		{SupplierId: s.Id, ModelName: "elsewhere", ChannelId: second.Id, Enabled: true, Sort: 12},
+		{SupplierId: s.Id, ModelName: "manual", Enabled: true, Sort: 13},
+	}
+	require.NoError(t, DB.Create(&rows).Error)
+	contract, err := CreateSupplierContract(s.Id, &SupplierContract{BusinessLine: "GW", ContractType: SupplierContractSingle, ModelIds: []int{rows[0].Id, rows[1].Id}}, 7)
+	require.NoError(t, err)
+
+	result, err := PullSupplierChannelModels(s.Id, first.Id, 7)
+	require.NoError(t, err)
+	assert.Equal(t, SupplierChannelModelSync{Added: 1, Removed: 1, Total: 2}, result)
+	var kept SupplierModel
+	require.NoError(t, DB.First(&kept, rows[0].Id).Error)
+	assert.Equal(t, rows[0], kept, "the surviving row keeps its id and all manually edited terms")
+	assert.ErrorIs(t, DB.First(&SupplierModel{}, rows[1].Id).Error, gorm.ErrRecordNotFound)
+	var covered []int
+	require.NoError(t, DB.Model(&SupplierContractModel{}).Where("contract_id = ?", contract.Id).Pluck("supplier_model_id", &covered).Error)
+	assert.Equal(t, []int{rows[0].Id}, covered, "obsolete contract links are removed")
+	var fresh SupplierModel
+	require.NoError(t, DB.Where("supplier_id = ? AND model_name = ?", s.Id, "fresh").First(&fresh).Error)
+	assert.Equal(t, 14, fresh.Sort, "new rows follow the highest existing sort value")
+	result, err = PullSupplierChannelModels(s.Id, first.Id, 7)
+	require.NoError(t, err)
+	assert.Equal(t, SupplierChannelModelSync{Total: 2}, result)
+	var freshAgain SupplierModel
+	require.NoError(t, DB.First(&freshAgain, fresh.Id).Error)
+	assert.Equal(t, fresh, freshAgain, "repeated sync does not replace existing rows")
+
+	require.NoError(t, DB.Model(&Channel{}).Where("id = ?", first.Id).Update("models", " , ").Error)
+	result, err = PullSupplierChannelModels(s.Id, first.Id, 7)
+	require.NoError(t, err)
+	assert.Equal(t, SupplierChannelModelSync{Removed: 2}, result)
+	remaining, err := GetSupplierModels(s.Id)
+	require.NoError(t, err)
+	assert.Equal(t, []SupplierModel{rows[2], rows[3]}, remaining, "other channels and unrelated manual rows survive")
+	result, err = PullSupplierChannelModels(s.Id, first.Id, 7)
+	require.NoError(t, err)
+	assert.Equal(t, SupplierChannelModelSync{}, result, "empty-list sync is idempotent")
+
+	unbound := Channel{Name: "sync-unbound", Models: "manual"}
+	require.NoError(t, DB.Create(&unbound).Error)
+	_, err = PullSupplierChannelModels(s.Id, unbound.Id, 7)
+	require.Error(t, err)
+	after, err := GetSupplierModels(s.Id)
+	require.NoError(t, err)
+	assert.Equal(t, remaining, after, "a refused sync does not change any model")
 }
 
 // runSupplierToBdLeadScenario checks that a new supplier opens a purchase

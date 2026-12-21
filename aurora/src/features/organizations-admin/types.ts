@@ -39,6 +39,18 @@ export type UserOrgRelation = {
 }
 
 export type Organization = {
+  distribution?: {
+    ancestors?: { id: number; name: string }[]
+    customers: number
+    children: number
+  }
+  direct_quota?: number
+  model_scope?: string
+  config_version?: number
+  manage_children?: boolean
+  parent_paused?: boolean
+  pending_percent?: number
+  parent_reseller_id?: number
   id: number
   name: string
   type: OrgType
@@ -131,6 +143,11 @@ export type ResellerModelCatalogItem = {
 }
 
 export type ResellerModelCatalog = {
+  parent_name?: string
+  inherited_models?: string[]
+  route_models?: string[]
+  effective_models?: string[]
+  below_cost: number
   reseller_org_id: number
   bound_channels: number[]
   fallback: boolean
@@ -167,6 +184,11 @@ export type CreateOrgPayload = {
 }
 
 export type UpdateOrgPayload = {
+  model_scope?: string
+  config_version?: number
+  manage_children?: boolean
+  parent_paused?: boolean
+  pending_percent?: number
   name?: string
   price_group?: string
   status?: OrgStatus

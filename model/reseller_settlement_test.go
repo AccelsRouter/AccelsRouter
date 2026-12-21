@@ -15,7 +15,7 @@ import (
 func TestResellerCommissionSettlement(t *testing.T) {
 	migrateOrgTables(t)
 	truncateTables(t)
-	require.NoError(t, DB.AutoMigrate(&OrgUsageDaily{}, &ResellerSettlementItem{}, &ResellerSettlementAdjustment{}, &ResellerPayout{}, &FinanceBalanceSnapshot{}, &Redemption{}, &RefundRequest{}))
+	require.NoError(t, DB.AutoMigrate(&Channel{}, &CustomChannelPrice{}, &OrgUsageDaily{}, &ResellerSettlementItem{}, &ResellerSettlementAdjustment{}, &ResellerPayout{}, &FinanceBalanceSnapshot{}, &Redemption{}, &RefundRequest{}))
 	for _, table := range []string{"org_usage_daily", "reseller_settlement_items", "reseller_settlement_adjustments", "reseller_payouts", "finance_balance_snapshots", "redemptions", "refund_requests"} {
 		require.NoError(t, DB.Exec("DELETE FROM "+table).Error)
 	}

@@ -20,5 +20,22 @@ func AdminGetResellerModelUpstreams(c *gin.Context) {
 		common.ApiError(c, err)
 		return
 	}
+	if org.ParentResellerId > 0 {
+		parent, err := model.GetOrganizationById(org.ParentResellerId)
+		if err != nil || parent == nil || parent.Type != model.OrgTypeReseller || parent.ParentResellerId != 0 {
+			distributorFailure(c, model.ErrDistributor)
+			return
+		}
+		draft := *org
+		draft.AllowedModels = ""
+		draft.ModelScope = "inherit"
+		local := distributorRouteCatalog(&draft, "default")
+		inherited := distributorRouteCatalog(parent, "default")
+		catalog.InheritedModels = affordableDistributorModels(parent, &draft, inherited)
+		catalog.RouteModels = affordableDistributorModels(parent, &draft, local)
+		catalog.EffectiveModels = model.OfferableCatalog(catalog.RouteModels, org.AllowedModelSet())
+		catalog.ParentName = parent.Name
+		catalog.BelowCost = len(inherited) - len(catalog.InheritedModels)
+	}
 	common.ApiSuccess(c, catalog)
 }

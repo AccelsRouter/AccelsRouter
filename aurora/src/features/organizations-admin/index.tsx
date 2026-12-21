@@ -22,18 +22,21 @@ with create, edit, invoiced credit (top-up), and a per-org ledger dialog.
 
 Backend: /api/admin/organizations (see controller/organization_admin.go).
 */
-import { useEffect, useRef, useState } from 'react'
+import { useRef, useState } from 'react'
 import {
   keepPreviousData,
   useMutation,
   useQuery,
   useQueryClient,
 } from '@tanstack/react-query'
+import { Link } from '@tanstack/react-router'
 import { Inbox, Loader2, Plus, RefreshCw, Trash2 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import { formatQuotaWithCurrency, quotaFromUSD } from '@/lib/currency'
 import dayjs from '@/lib/dayjs'
+import { distributorTierLabel } from '@/lib/distributor'
+import { handleServerError } from '@/lib/handle-server-error'
 import { modelMatchesToken } from '@/lib/model-match'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -51,7 +54,9 @@ import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
 import { Switch } from '@/components/ui/switch'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Textarea } from '@/components/ui/textarea'
+import { ErrorState } from '@/components/error-state'
 import { SectionPageLayout } from '@/components/layout'
+import type { CustomerSection } from '@/components/layout/config/admin-workspace'
 import { ModelMultiPicker } from '@/components/model-multi-picker'
 import { ModelRatioRows } from '@/components/model-ratio-rows'
 import { getChannelTypeConfig } from '@/features/channels/lib/channel-type-config'
@@ -81,6 +86,8 @@ import {
 } from './api'
 import { ApplicationsPanel } from './applications'
 import { CreateOrgDialog } from './create-org-dialog'
+import { DistributionRow } from './distribution-row'
+import { InheritancePreview } from './inheritance-preview'
 import {
   ResellerModelPicker,
   type ResellerModelPickerDraft,
@@ -95,17 +102,35 @@ import type {
 } from './types'
 
 const PAGE_SIZE = 20
+type OrgCategory =
+  | 'distributors'
+  | 'direct'
+  | 'all'
+  | 'enterprise'
+  | 'customer'
+  | 'primary'
+  | 'secondary'
 
-export function OrganizationsAdmin() {
+export function OrganizationsAdmin({
+  section,
+  orgId,
+}: {
+  section: CustomerSection
+  orgId?: number
+}) {
   const { t } = useTranslation()
   const queryClient = useQueryClient()
-  const [view, setView] = useState<'orgs' | 'applications' | 'bindings'>('orgs')
-  // Default to platform-managed orgs (enterprise direct + resellers), hiding
-  // reseller customers — those are a reseller's private clients; the admin can
-  // still switch to "All organizations" or "Reseller customers" to see them.
-  const [category, setCategory] = useState<'all' | 'enterprise' | 'customer'>(
-    'enterprise'
+  const directory = section === 'directory'
+  const approvals = section === 'approvals'
+  const distributors = section === 'distributors'
+  const [search, setSearch] = useState(orgId ? '#' + orgId : '')
+  const [parent, setParent] = useState('')
+  const [state, setState] = useState('')
+  const [category, setCategory] = useState<OrgCategory>(
+    section === 'directory' || section === 'approvals' ? 'all' : section
   )
+  const parentLabel =
+    category === 'customer' ? t('Direct distributor ID') : t('Parent ID')
   const [page, setPage] = useState(1)
   const [createOpen, setCreateOpen] = useState(false)
   const [editOrg, setEditOrg] = useState<Organization | null>(null)
@@ -117,10 +142,14 @@ export function OrganizationsAdmin() {
   const [usageOrg, setUsageOrg] = useState<Organization | null>(null)
   const [detailOrg, setDetailOrg] = useState<Organization | null>(null)
 
-  const { data, isLoading, isFetching, refetch } = useQuery({
-    queryKey: ['admin-organizations', page, category],
+  const { data, isLoading, isFetching, refetch, isError } = useQuery({
+    enabled: !approvals,
+    queryKey: ['admin-organizations', page, category, search, parent, state],
     queryFn: () =>
       listOrganizations({
+        search,
+        parent,
+        state,
         page,
         pageSize: PAGE_SIZE,
         category: category === 'all' ? undefined : category,
@@ -138,31 +167,125 @@ export function OrganizationsAdmin() {
 
   return (
     <SectionPageLayout>
-      <SectionPageLayout.Title>{t('Organizations')}</SectionPageLayout.Title>
-      {view === 'orgs' && (
+      <SectionPageLayout.Title>
+        {
+          {
+            direct: t('Enterprise customers'),
+            distributors: t('Distributor management'),
+            customer: t('Distributor customers'),
+            approvals: t('Applications & approvals'),
+            directory: t('Customers & distribution'),
+          }[section]
+        }
+      </SectionPageLayout.Title>
+      {!approvals && (
         <SectionPageLayout.Actions>
-          <NativeSelect
-            value={category}
-            onChange={(e) => {
-              setCategory(e.target.value as 'all' | 'enterprise' | 'customer')
-              setPage(1)
-            }}
-          >
-            <NativeSelectOption value='all'>
+          <div className='flex flex-wrap items-center gap-2'>
+            <Input
+              className='w-40'
+              aria-label={t('Search by name or ID')}
+              placeholder={t('Search by name or ID')}
+              value={search}
+              onChange={(e) => {
+                setSearch(e.target.value)
+                setPage(1)
+              }}
+            />
+            {(distributors || directory || section === 'customer') &&
+              category !== 'primary' && (
+                <Input
+                  className='w-32'
+                  inputMode='numeric'
+                  aria-label={parentLabel}
+                  placeholder={parentLabel}
+                  value={parent}
+                  onChange={(e) => {
+                    setParent(e.target.value.replace(/\D/g, ''))
+                    setPage(1)
+                  }}
+                />
+              )}
+            <NativeSelect
+              aria-label={t('Status')}
+              value={state}
+              onChange={(e) => {
+                setState(e.target.value)
+                setPage(1)
+              }}
+            >
+              <NativeSelectOption value=''>
+                {t('All statuses')}
+              </NativeSelectOption>
+              <NativeSelectOption value='paused'>
+                {t('Suspended')}
+              </NativeSelectOption>
+              {(directory || distributors) && (
+                <>
+                  <NativeSelectOption value='legacy'>
+                    {t('Review inheritance')}
+                  </NativeSelectOption>
+                  <NativeSelectOption value='pending'>
+                    {t('Pending price change')}
+                  </NativeSelectOption>
+                  <NativeSelectOption value='none'>
+                    {t('All models disabled')}
+                  </NativeSelectOption>
+                </>
+              )}{' '}
+            </NativeSelect>
+          </div>
+          {(directory || distributors) && (
+            <NativeSelect
+              aria-label={t('Type')}
+              value={category}
+              onChange={(e) => {
+                setParent('')
+                setCategory(e.target.value as OrgCategory)
+                setPage(1)
+              }}
+            >
+              {directory && (
+                <>
+                  <NativeSelectOption value='all'>
+                    {t('All organizations')}
+                  </NativeSelectOption>
+                  <NativeSelectOption value='enterprise'>
+                    {t('Enterprise & resellers')}
+                  </NativeSelectOption>
+                </>
+              )}
+              <NativeSelectOption value='distributors'>
+                {t('All distributors')}
+              </NativeSelectOption>
+              <NativeSelectOption value='primary'>
+                {t('Tier 1 distributors')}
+              </NativeSelectOption>
+              <NativeSelectOption value='secondary'>
+                {t('Tier 2 distributors')}
+              </NativeSelectOption>
+              {directory && (
+                <NativeSelectOption value='customer'>
+                  {t('Reseller customers')}
+                </NativeSelectOption>
+              )}
+            </NativeSelect>
+          )}
+          {section === 'direct' && (
+            <Button
+              variant='outline'
+              size='sm'
+              render={
+                <Link to='/organizations' search={{ section: 'directory' }} />
+              }
+            >
               {t('All organizations')}
-            </NativeSelectOption>
-            <NativeSelectOption value='enterprise'>
-              {t('Enterprise & resellers')}
-            </NativeSelectOption>
-            <NativeSelectOption value='customer'>
-              {t('Reseller customers')}
-            </NativeSelectOption>
-          </NativeSelect>
+            </Button>
+          )}
           <Button
             variant='outline'
             size='sm'
             className='gap-1.5'
-            onClick={() => refetch()}
+            onClick={() => void invalidate()}
             disabled={isFetching}
           >
             {isFetching ? (
@@ -172,35 +295,39 @@ export function OrganizationsAdmin() {
             )}
             {t('Refresh')}
           </Button>
-          <Button
-            size='sm'
-            className='gap-1.5'
-            onClick={() => setCreateOpen(true)}
-          >
-            <Plus className='h-3.5 w-3.5' />
-            {t('New Organization')}
-          </Button>
+          {section !== 'customer' && category !== 'secondary' && (
+            <Button
+              size='sm'
+              className='gap-1.5'
+              onClick={() => setCreateOpen(true)}
+            >
+              <Plus className='h-3.5 w-3.5' />
+              {t('New Organization')}
+            </Button>
+          )}
         </SectionPageLayout.Actions>
       )}
       <SectionPageLayout.Content>
-        <Tabs
-          value={view}
-          onValueChange={(v) =>
-            setView(v as 'orgs' | 'applications' | 'bindings')
-          }
-          className='mb-4'
-        >
-          <TabsList>
-            <TabsTrigger value='orgs'>{t('Organizations')}</TabsTrigger>
-            <TabsTrigger value='applications'>{t('Applications')}</TabsTrigger>
-            <TabsTrigger value='bindings'>
-              {t('Distributor bindings')}
-            </TabsTrigger>
-          </TabsList>
-        </Tabs>
-        {view === 'applications' && <ApplicationsPanel />}
-        {view === 'bindings' && <AdminBindRequests />}
-        {view === 'orgs' && (
+        {approvals ? (
+          <Tabs defaultValue='applications'>
+            <TabsList>
+              <TabsTrigger value='applications'>
+                {t('Applications')}
+              </TabsTrigger>
+              <TabsTrigger value='bindings'>
+                {t('Distributor bindings')}
+              </TabsTrigger>
+            </TabsList>
+            <TabsContent value='applications'>
+              <ApplicationsPanel />
+            </TabsContent>
+            <TabsContent value='bindings'>
+              <AdminBindRequests />
+            </TabsContent>
+          </Tabs>
+        ) : isError ? (
+          <ErrorState onRetry={() => void refetch()} />
+        ) : (
           <div className='flex flex-col gap-4'>
             {isLoading ? (
               <div className='flex h-40 items-center justify-center'>
@@ -230,24 +357,43 @@ export function OrganizationsAdmin() {
                   </thead>
                   <tbody className='divide-border/60 divide-y'>
                     {items.map((o) => (
-                      <tr key={o.id} className='hover:bg-muted/30'>
+                      <DistributionRow key={o.id} org={o}>
                         <Td>
-                          <span className='font-medium'>{o.name}</span>
-                          <span className='text-muted-foreground ml-1 text-xs'>
-                            #{o.id}
-                          </span>
-                        </Td>
-                        <Td>
-                          <OrgTypeBadge
-                            type={o.type}
-                            isCustomer={o.is_customer}
-                          />
+                          {o.type === 'reseller' ? (
+                            <div className='flex flex-col items-start gap-1'>
+                              <Badge
+                                variant={
+                                  o.parent_reseller_id ? 'secondary' : 'default'
+                                }
+                              >
+                                {distributorTierLabel(o.parent_reseller_id, t)}
+                              </Badge>
+                            </div>
+                          ) : (
+                            <OrgTypeBadge
+                              type={o.type}
+                              isCustomer={o.is_customer}
+                            />
+                          )}
                         </Td>
                         <Td>
                           <OrgStatusBadge status={o.status} />
                         </Td>
                         <Td className='text-right font-semibold tabular-nums'>
-                          {formatQuotaWithCurrency(o.wallet_quota)}
+                          {o.parent_reseller_id ? (
+                            <div className='space-y-1 text-xs'>
+                              <div>
+                                {t('Platform balance')} ·{' '}
+                                {formatQuotaWithCurrency(o.direct_quota ?? 0)}
+                              </div>
+                              <div>
+                                {t('Credit from primary distributor')} ·{' '}
+                                {formatQuotaWithCurrency(o.wallet_quota)}
+                              </div>
+                            </div>
+                          ) : (
+                            formatQuotaWithCurrency(o.wallet_quota)
+                          )}
                         </Td>
                         <Td className='text-muted-foreground'>
                           {o.price_group || '-'}
@@ -311,7 +457,7 @@ export function OrganizationsAdmin() {
                             </Button>
                           </div>
                         </Td>
-                      </tr>
+                      </DistributionRow>
                     ))}
                   </tbody>
                 </table>
@@ -345,11 +491,19 @@ export function OrganizationsAdmin() {
         )}
 
         <CreateOrgDialog
+          initialType={
+            distributors
+              ? 'reseller'
+              : section === 'direct'
+                ? 'enterprise'
+                : undefined
+          }
           open={createOpen}
           onOpenChange={setCreateOpen}
           onSaved={invalidate}
         />
         <EditOrgDialog
+          key={editOrg?.id}
           org={editOrg}
           onClose={() => setEditOrg(null)}
           onSaved={invalidate}
@@ -379,7 +533,7 @@ export function OrganizationsAdmin() {
 }
 
 // Tabs of the reseller edit dialog; enterprise orgs keep the single form.
-type EditTab = 'basics' | 'reseller'
+type EditTab = 'basics' | 'reseller' | 'scope' | 'permissions'
 
 // The org's allowed_models is stored as a JSON array string; parse it for the
 // admin editor (empty/invalid → []).
@@ -403,18 +557,41 @@ function ResellerModelsSummaryCell(props: {
   const org = props.org
   const allowed = parseModelsField(org.allowed_models)
   const ratios = org.wholesale_ratios ?? {}
-  const ratioValues = Object.values(ratios)
+  const ratioValues = Object.entries(ratios)
+    .filter(([m]) => m !== '*')
+    .map(([, rate]) => rate)
   const boundChannels = org.bound_channel_names ?? []
   const totalModels = Math.max(allowed.length, ratioValues.length)
 
+  if (org.parent_reseller_id) {
+    let mode = t('Custom')
+    if (org.model_scope === 'none') mode = t('All models disabled')
+    else if (!allowed.length) mode = t('Inherited')
+    else if (!org.model_scope) mode = t('Review inheritance')
+    return (
+      <button
+        type='button'
+        className='text-left text-xs'
+        onClick={props.onOpenDetail}
+      >
+        <span className='font-medium'>{mode}</span>
+        <div className='text-muted-foreground'>
+          {boundChannels.length
+            ? boundChannels.join(', ')
+            : t('Inherited routing')}
+        </div>
+        {org.parent_paused && (
+          <Badge variant='secondary'>{t('Paused by parent')}</Badge>
+        )}
+      </button>
+    )
+  }
   let rangeText = ''
   if (ratioValues.length > 0) {
     const min = Math.min(...ratioValues)
     const max = Math.max(...ratioValues)
     rangeText =
-      min === max
-        ? min.toFixed(2)
-        : `${min.toFixed(2)}–${max.toFixed(2)}`
+      min === max ? min.toFixed(2) : `${min.toFixed(2)}–${max.toFixed(2)}`
   }
 
   if (allowed.length === 0 && boundChannels.length > 0) {
@@ -510,6 +687,9 @@ function EditOrgDialog(props: {
     version: number
   }>({ map: {}, version: 0 })
   const [allowedModels, setAllowedModels] = useState('')
+  const [manage, setManage] = useState(false)
+  const [scope, setScope] = useState('inherit')
+  const [resetRoute, setResetRoute] = useState(false)
   const [directPay, setDirectPay] = useState(false)
   const [loadedId, setLoadedId] = useState<number | null>(null)
   const isReseller = org?.type === 'reseller'
@@ -526,7 +706,10 @@ function EditOrgDialog(props: {
   )
   // The routing panel's save, registered by the panel; the dialog's Save
   // persists org fields and routing together.
-  const routingSaveRef = useRef<(() => Promise<void>) | null>(null)
+  const routingSaveRef = useRef<{
+    orgId: number
+    save: () => Promise<void>
+  } | null>(null)
 
   // Sync local form state when a different org is opened.
   if (org && org.id !== loadedId) {
@@ -539,6 +722,12 @@ function EditOrgDialog(props: {
     setRatioSeed({ map: org.wholesale_ratios ?? {}, version: 0 })
     setWholesaleValid(true)
     setAllowedModels(parseModelsField(org.allowed_models).join('\n'))
+    setManage(!!org.manage_children)
+    setResetRoute(false)
+    setScope(
+      org.model_scope ||
+        (parseModelsField(org.allowed_models).length ? 'custom' : 'inherit')
+    )
     setDirectPay(org.direct_pay_enabled ?? false)
     setTab('basics')
     setResellerMode('model')
@@ -546,7 +735,6 @@ function EditOrgDialog(props: {
     setCovered([])
     setBoundCount(0)
     setBoundProviders(new Map())
-    routingSaveRef.current = null
   }
 
   const offerableList = allowedModels
@@ -587,17 +775,72 @@ function EditOrgDialog(props: {
       (e) => !covered.some((m) => modelMatchesToken(e, m))
     )
   })()
-  const useModelPicker = isReseller && resellerMode === 'model' && !!pickerDraft
+  const editingRoute = isReseller && tab === 'reseller'
+  const useModelPicker =
+    editingRoute && resellerMode === 'model' && !!pickerDraft
+  const pickerPending = editingRoute && resellerMode === 'model' && !pickerDraft
+  const wouldClearAllowlist =
+    useModelPicker &&
+    offerableList.length > 0 &&
+    pickerDraft.allowedModels.length === 0
   const coverageBlocked = useModelPicker
-    ? pickerDraft.uncoveredCount > 0 ||
+    ? pickerDraft.uncoveredModels.length > 0 ||
       (pickerDraft.allowedModels.length > 0 &&
         pickerDraft.channelIds.length === 0)
-    : isReseller && uncovered.length > 0
+    : editingRoute && uncovered.length > 0
 
   const mutation = useMutation({
     mutationFn: () => {
+      if (tab === 'basics') {
+        return updateOrganization(org!.id, {
+          config_version: org!.config_version,
+          name: name.trim() !== org!.name ? name.trim() : undefined,
+          remark:
+            remark.trim() !== (org!.remark ?? '') ? remark.trim() : undefined,
+          status: !isReseller && status !== org!.status ? status : undefined,
+          price_group:
+            !isReseller && priceGroup.trim() !== org!.price_group
+              ? priceGroup.trim()
+              : undefined,
+        })
+      }
+      if (tab === 'permissions') {
+        return updateOrganization(org!.id, {
+          config_version: org!.config_version,
+          status: status !== org!.status ? status : undefined,
+          direct_pay_enabled:
+            directPay !== !!org!.direct_pay_enabled ? directPay : undefined,
+          manage_children:
+            !org!.parent_reseller_id && manage !== !!org!.manage_children
+              ? manage
+              : undefined,
+        })
+      }
+      if (tab === 'scope')
+        return updateOrganization(org!.id, {
+          config_version: org!.config_version,
+          model_scope: scope,
+          allowed_models: scope === 'custom' ? offerableList : [],
+        })
       const nextRatios = useModelPicker
-        ? pickerDraft.wholesaleRatios
+        ? {
+            ...(org?.parent_reseller_id && wholesaleRatios['*']
+              ? { '*': wholesaleRatios['*'] }
+              : {}),
+            ...Object.fromEntries(
+              Object.entries(pickerDraft.wholesaleRatios).map(
+                ([name, value]) => {
+                  const exact = '=' + name.toLowerCase()
+                  return [wholesaleRatios[exact] != null ? exact : name, value]
+                }
+              )
+            ),
+            ...Object.fromEntries(
+              Object.entries(wholesaleRatios).filter(
+                ([key]) => wholesaleRatios['=' + key] != null
+              )
+            ),
+          }
         : wholesaleRatios
       const nextModels = useModelPicker
         ? pickerDraft.allowedModels
@@ -606,24 +849,37 @@ function EditOrgDialog(props: {
             .map((m) => m.trim())
             .filter(Boolean)
       return updateOrganization(org!.id, {
-        name: name.trim(),
-        price_group: isReseller ? 'default' : priceGroup.trim(),
-        status,
-        remark: remark.trim(),
-        ...(isReseller
-          ? {
-              wholesale_ratios: nextRatios,
-              allowed_models: nextModels,
-              ...(useModelPicker
-                ? { model_limits: pickerDraft.modelLimits }
-                : {}),
-              direct_pay_enabled: directPay,
-            }
+        config_version: org!.config_version,
+        wholesale_ratios: nextRatios,
+        allowed_models: nextModels,
+        ...(org!.parent_reseller_id
+          ? { model_scope: nextModels.length ? 'custom' : scope }
           : {}),
+        ...(useModelPicker ? { model_limits: pickerDraft.modelLimits } : {}),
       })
     },
     onSuccess: async () => {
-      // Reseller: persist the routing edited in the same dialog.
+      if (tab === 'scope' && resetRoute) {
+        try {
+          await setResellerRouting(org!.id, {
+            channel_ids: [],
+            rules: [],
+            fallback: false,
+            affinity_off: false,
+          })
+          await queryClient.invalidateQueries({
+            queryKey: ['admin-reseller-model-upstreams', org!.id],
+          })
+          await queryClient.invalidateQueries({
+            queryKey: ['reseller-routing', org!.id],
+          })
+        } catch (e) {
+          props.onSaved()
+          props.onClose()
+          handleServerError(e)
+          return
+        }
+      }
       if (useModelPicker) {
         try {
           await setResellerRouting(org!.id, {
@@ -636,15 +892,19 @@ function EditOrgDialog(props: {
             queryKey: ['admin-reseller-model-upstreams', org!.id],
           })
           await queryClient.invalidateQueries({
-            queryKey: ['admin-reseller-routing', org!.id],
+            queryKey: ['reseller-routing', org!.id],
           })
         } catch (e) {
           toast.error(e instanceof Error ? e.message : String(e))
           return
         }
-      } else if (isReseller && routingSaveRef.current) {
+      } else if (
+        editingRoute &&
+        routingSaveRef.current &&
+        routingSaveRef.current.orgId === org?.id
+      ) {
         try {
-          await routingSaveRef.current()
+          await routingSaveRef.current.save()
         } catch (e) {
           toast.error(e instanceof Error ? e.message : String(e))
           return
@@ -657,26 +917,8 @@ function EditOrgDialog(props: {
     onError: (e) => toast.error(e instanceof Error ? e.message : String(e)),
   })
 
-  const basicFields = (
+  const permissionFields = (
     <>
-      <Field label={t('Name')}>
-        <Input value={name} onChange={(e) => setName(e.target.value)} />
-      </Field>
-      <Field label={t('Price Group')}>
-        <Input
-          value={isReseller ? 'default' : priceGroup}
-          onChange={(e) => setPriceGroup(e.target.value)}
-          disabled={isReseller}
-          readOnly={isReseller}
-        />
-        {isReseller && (
-          <span className='text-muted-foreground text-xs'>
-            {t(
-              'Fixed to "default"; distributor pricing is driven by the wholesale ratio.'
-            )}
-          </span>
-        )}
-      </Field>
       <Field label={t('Status')}>
         <NativeSelect
           className='w-full'
@@ -690,9 +932,7 @@ function EditOrgDialog(props: {
         </NativeSelect>
         {isReseller && (
           <span className='text-muted-foreground text-xs'>
-            {t(
-              'Suspending a distributor also blocks every customer under it; reactivating restores them.'
-            )}
+            {t('Direct-pay customers keep access to their own balance.')}
           </span>
         )}
       </Field>
@@ -714,6 +954,38 @@ function EditOrgDialog(props: {
           />
         </label>
       )}
+      {isReseller && !org?.parent_reseller_id && (
+        <label className='flex items-center justify-between gap-2 rounded-md border p-3 text-sm'>
+          {t('Allow recovery, suspension and rate changes')}
+          <Switch checked={manage} onCheckedChange={setManage} />
+        </label>
+      )}
+      {org?.parent_paused && (
+        <Badge variant='secondary'>{t('Paused by parent')}</Badge>
+      )}
+    </>
+  )
+  const basicFields = (
+    <>
+      <Field label={t('Name')}>
+        <Input value={name} onChange={(e) => setName(e.target.value)} />
+      </Field>
+      <Field label={t('Price Group')}>
+        <Input
+          value={isReseller ? 'default' : priceGroup}
+          onChange={(e) => setPriceGroup(e.target.value)}
+          disabled={isReseller}
+          readOnly={isReseller}
+        />
+        {isReseller && (
+          <span className='text-muted-foreground text-xs'>
+            {t(
+              'Fixed to "default"; distributor pricing is driven by the wholesale ratio.'
+            )}
+          </span>
+        )}
+      </Field>
+      {!isReseller && permissionFields}
       <Field label={t('Remark')}>
         <Textarea
           value={remark}
@@ -770,7 +1042,9 @@ function EditOrgDialog(props: {
         >
           <DialogContent className='flex max-h-[85vh] w-[95vw] max-w-3xl flex-col overflow-hidden'>
             <DialogHeader>
-              <DialogTitle>{t('2. Offerable models (blank = all)')}</DialogTitle>
+              <DialogTitle>
+                {t('2. Offerable models (blank = all)')}
+              </DialogTitle>
             </DialogHeader>
             <div className='min-h-0 flex-1 overflow-y-auto py-1'>
               <ModelMultiPicker
@@ -866,26 +1140,35 @@ function EditOrgDialog(props: {
           // width of everything and the whole dialog scrolls sideways.
           <Tabs
             value={tab}
-            onValueChange={(v) => setTab(v as EditTab)}
+            onValueChange={(v) => {
+              if (!mutation.isPending) setTab(v as EditTab)
+            }}
             className='flex min-h-0 min-w-0 flex-1 flex-col'
           >
             <div className='flex flex-wrap items-center justify-between gap-2'>
-              <TabsList>
+              <TabsList className='max-w-full overflow-x-auto'>
                 <TabsTrigger value='basics'>{t('Basics')}</TabsTrigger>
+                <TabsTrigger value='permissions'>
+                  {t('Permissions')}
+                </TabsTrigger>
+                {!!org?.parent_reseller_id && (
+                  <TabsTrigger value='scope'>{t('Inheritance')}</TabsTrigger>
+                )}
                 <TabsTrigger value='reseller' className='gap-1.5'>
                   {t('Upstream, models & pricing')}
-                  {(useModelPicker
-                    ? pickerDraft.uncoveredCount > 0
-                    : uncovered.length > 0) && (
-                    <Badge
-                      variant='destructive'
-                      className='h-4 min-w-4 px-1 text-[10px] tabular-nums'
-                    >
-                      {useModelPicker
-                        ? pickerDraft.uncoveredCount
-                        : uncovered.length}
-                    </Badge>
-                  )}
+                  {editingRoute &&
+                    (useModelPicker
+                      ? pickerDraft.uncoveredModels.length > 0
+                      : uncovered.length > 0) && (
+                      <Badge
+                        variant='destructive'
+                        className='h-4 min-w-4 px-1 text-[10px] tabular-nums'
+                      >
+                        {useModelPicker
+                          ? pickerDraft.uncoveredModels.length
+                          : uncovered.length}
+                      </Badge>
+                    )}
                 </TabsTrigger>
               </TabsList>
               {tab === 'reseller' && (
@@ -903,7 +1186,10 @@ function EditOrgDialog(props: {
                   </button>
                   <button
                     type='button'
-                    onClick={() => setResellerMode('channel')}
+                    onClick={() => {
+                      setPickerDraft(null)
+                      setResellerMode('channel')
+                    }}
                     className={`rounded px-2.5 py-1 transition-colors ${
                       resellerMode === 'channel'
                         ? 'bg-background text-foreground font-medium shadow-xs'
@@ -916,12 +1202,84 @@ function EditOrgDialog(props: {
               )}
             </div>
             <TabsContent
+              value='permissions'
+              className='min-h-0 flex-1 space-y-4 overflow-y-auto pt-3'
+            >
+              {permissionFields}
+            </TabsContent>
+            <TabsContent
               value='basics'
               keepMounted
               className='min-h-0 flex-1 overflow-y-auto pt-3'
             >
               <div className='flex flex-col gap-3'>{basicFields}</div>
             </TabsContent>
+            {!!org?.parent_reseller_id && (
+              <TabsContent
+                value='scope'
+                className='space-y-4 overflow-auto p-2'
+              >
+                <div className='rounded-xl border p-4'>
+                  <p className='font-semibold'>
+                    {t('Tier 1 distributor')} #{org.parent_reseller_id}
+                  </p>
+                  <p className='text-muted-foreground mt-1 text-sm'>
+                    {org.bound_channel_names?.join(', ') ||
+                      t('Inherited routing')}
+                  </p>
+                  {!!org.bound_channel_names?.length && (
+                    <label className='mt-3 flex items-center justify-between gap-2 text-sm'>
+                      {t('Remove local routes and inherit from parent')}
+                      <Switch
+                        checked={resetRoute}
+                        onCheckedChange={setResetRoute}
+                      />
+                    </label>
+                  )}
+                </div>
+                <label className='grid gap-2 text-sm'>
+                  {t('Available models')}
+                  <NativeSelect
+                    value={scope}
+                    onChange={(e) => setScope(e.target.value)}
+                  >
+                    <NativeSelectOption value='inherit'>
+                      {t('Inherited')}
+                    </NativeSelectOption>
+                    <NativeSelectOption value='custom'>
+                      {t('Custom')}
+                    </NativeSelectOption>
+                    <NativeSelectOption value='none'>
+                      {t('All models disabled')}
+                    </NativeSelectOption>
+                  </NativeSelect>
+                </label>
+                <InheritancePreview
+                  id={org.id}
+                  scope={scope}
+                  reset={resetRoute}
+                />
+                {scope === 'custom' && (
+                  <Textarea
+                    aria-label={t('Available models')}
+                    rows={7}
+                    value={allowedModels}
+                    onChange={(e) => setAllowedModels(e.target.value)}
+                  />
+                )}
+                <p className='text-muted-foreground text-sm'>
+                  {t(
+                    'Only models allowed by the parent and covered by the active route can be sold.'
+                  )}
+                </p>
+                {scope !== 'custom' && offerableList.length > 0 && (
+                  <p className='text-sm'>
+                    {t('Remove local restrictions')} ·{' '}
+                    {offerableList.join(', ')}
+                  </p>
+                )}
+              </TabsContent>
+            )}
             <TabsContent
               value='reseller'
               keepMounted
@@ -955,7 +1313,7 @@ function EditOrgDialog(props: {
                         }}
                         embedded
                         onSaveHandle={(fn) => {
-                          routingSaveRef.current = fn
+                          routingSaveRef.current = { orgId: org.id, save: fn }
                         }}
                         middle={
                           <section className='flex flex-col gap-3'>
@@ -974,6 +1332,11 @@ function EditOrgDialog(props: {
         )}
         {showOrgFooter && (
           <DialogFooter className='gap-2'>
+            {isReseller && (
+              <span className='text-muted-foreground mr-auto self-center text-xs'>
+                {t('Only changes in this tab will be saved.')}
+              </span>
+            )}
             <Button
               variant='outline'
               onClick={props.onClose}
@@ -981,15 +1344,19 @@ function EditOrgDialog(props: {
             >
               {t('Cancel')}
             </Button>
-            {coverageBlocked && (
+            {wouldClearAllowlist && (
+              <span className='text-destructive mr-auto self-center text-xs'>
+                {t(
+                  'Select at least one model. An empty list allows all models.'
+                )}
+              </span>
+            )}
+            {!pickerPending && coverageBlocked && (
               <span className='text-destructive mr-auto self-center text-xs'>
                 {useModelPicker
-                  ? t(
-                      '{{count}} selected models have no upstream channel.',
-                      {
-                        count: pickerDraft.uncoveredCount,
-                      }
-                    )
+                  ? t('{{count}} selected models have no upstream channel.', {
+                      count: pickerDraft.uncoveredModels.length,
+                    })
                   : boundCount === 0
                     ? t('Bind an upstream channel before saving.')
                     : t(
@@ -1003,9 +1370,14 @@ function EditOrgDialog(props: {
             <Button
               onClick={() => mutation.mutate()}
               disabled={
-                name.trim().length === 0 ||
-                (isReseller &&
+                (tab === 'basics' && !name.trim()) ||
+                (tab === 'scope' &&
+                  scope === 'custom' &&
+                  !offerableList.length) ||
+                (editingRoute &&
                   (useModelPicker ? !pickerDraft.valid : !wholesaleValid)) ||
+                pickerPending ||
+                wouldClearAllowlist ||
                 coverageBlocked ||
                 mutation.isPending
               }
@@ -1316,7 +1688,7 @@ function AuditDialog(props: { org: Organization | null; onClose: () => void }) {
           </DialogTitle>
         </DialogHeader>
         <AuditPanel
-          queryKey={['admin-org-audit', org?.id, page]}
+          queryKey={['admin-org-audit', org?.id]}
           queryFn={({ pageSize }) =>
             adminListOrgAudit({ id: org!.id, page, pageSize })
           }
@@ -1505,13 +1877,9 @@ function SsoDomainsDialog(props: {
 
   // Keep the selection valid: once the enabled-provider list loads, snap to the
   // first available one if the current pick is not among them.
-  useEffect(() => {
-    if (providers && providers.length > 0) {
-      if (!providers.some((p) => p.slug === provider)) {
-        setProvider(providers[0].slug)
-      }
-    }
-  }, [providers, provider])
+  if (providers?.length && !providers.some((p) => p.slug === provider)) {
+    setProvider(providers[0].slug)
+  }
 
   const invalidate = () =>
     queryClient.invalidateQueries({

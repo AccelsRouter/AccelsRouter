@@ -37,6 +37,9 @@ const (
 	MsgDistributorNoAvailableChannelTaskPlugin = "distributor.no_available_channel_task_plugin"
 	MsgDistributorInvalidParseModel            = "distributor.invalid_request_parse_model"
 
+	// Fork: distributor pricing and availability.
+	MsgDistributorUnavailable            = "quota.distributor_unavailable"
+	MsgDistributorPrice                  = "quota.distributor_price"
 	MsgQuotaUserInsufficient             = "quota.user_insufficient"
 	MsgQuotaPreConsumeInsufficient       = "quota.pre_consume_insufficient"
 	MsgQuotaSubscriptionInsufficient     = "quota.subscription_insufficient"
@@ -54,6 +57,7 @@ const (
 	MsgRelayRequestRejected              = "relay.request_rejected"
 	MsgRelayRequestPluginFailed          = "relay.request_plugin_failed"
 	MsgRelayResponseRejected             = "relay.response_rejected"
+	MsgRelayUpstreamNoOutput             = "relay.upstream_no_output"
 )
 
 // Emails and the name of the token created at registration, in the

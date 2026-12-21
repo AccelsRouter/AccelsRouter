@@ -145,12 +145,15 @@ func syncAllSupplierChannelModels() (int, error) {
 	}
 	totalAdded := 0
 	for _, b := range bindings {
-		added, err := model.PullSupplierChannelModels(b.SupplierId, b.ChannelId, 0)
+		result, err := model.PullSupplierChannelModels(b.SupplierId, b.ChannelId, 0)
 		if err != nil {
 			common.SysLog(common.LogText("supplier channel model sync (%d/%d) failed: %s", b.SupplierId, b.ChannelId, err.Error()))
 			continue
 		}
-		totalAdded += added
+		totalAdded += result.Added
+		if result.Removed > 0 {
+			common.SysLog(common.LogText("supplier channel model sync (%d/%d): %d added, %d linked, %d removed", b.SupplierId, b.ChannelId, result.Added, result.Linked, result.Removed))
+		}
 	}
 	return totalAdded, nil
 }

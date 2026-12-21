@@ -264,7 +264,9 @@ export async function setSupplierChannels(
 export async function pullSupplierChannelModels(
   supplierId: number,
   channelId: number
-): Promise<ApiResponse<{ added: number }>> {
+): Promise<
+  ApiResponse<{ added: number; linked: number; removed: number; total: number }>
+> {
   const res = await api.post(
     `/api/admin/suppliers/${supplierId}/channels/${channelId}/pull-models`
   )

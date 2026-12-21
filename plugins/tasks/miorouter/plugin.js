@@ -194,12 +194,58 @@ const VIDEO_MODEL_SPECS = {
   },
   "Berry0.7_i2v_pro": {
     kind: "i2v_video",
+    firstField: "first_frame",
     resolutions: ["720p", "1080p"],
     defaultResolution: "720p",
     minDuration: 2,
     maxDuration: 15,
     defaultDuration: 5,
     referenceVideoMaxReserve: 15,
+  },
+  "Berry0.7_i2v": {
+    kind: "i2v_video",
+    firstField: "first_frame",
+    resolutions: ["720p", "1080p"],
+    defaultResolution: "720p",
+    minDuration: 2,
+    maxDuration: 15,
+    defaultDuration: 5,
+    referenceVideoMaxReserve: 15,
+  },
+  "Berry0.7": {
+    kind: "berry",
+    resolutions: ["720p", "1080p"],
+    defaultResolution: "720p",
+    minDuration: 2,
+    maxDuration: 15,
+    defaultDuration: 5,
+    referenceVideoMaxReserve: 15,
+  },
+  "Berry0.6_i2v_flash": {
+    kind: "i2v_video",
+    resolutions: ["720p", "1080p"],
+    defaultResolution: "720p",
+    minDuration: 2,
+    maxDuration: 15,
+    defaultDuration: 5,
+    audioBilled: true,
+  },
+  "Berry0.7_videoedit": {
+    kind: "berry",
+    resolutions: ["720p", "1080p"],
+    defaultResolution: "720p",
+    minDuration: 2,
+    maxDuration: 15,
+    defaultDuration: 5,
+    referenceVideoMaxReserve: 15,
+  },
+  "Berry0.5_i2v_preview": {
+    kind: "i2v_video",
+    resolutions: ["480p", "720p", "1080p"],
+    defaultResolution: "720p",
+    minDuration: 2,
+    maxDuration: 10,
+    defaultDuration: 5,
   },
   "Blueberry1.1": {
     kind: "berry",
@@ -323,7 +369,7 @@ export const meta = {
     en: "MioRouter (mtree) video generation, FlashVSR super-resolution, image generation/editing/swap, prompt optimization, and chat models",
     zh: "MioRouter（mtree）视频生成、FlashVSR 超分、图片生成/编辑/换脸换头、提示词优化与对话模型",
   },
-  version: "1.1.2",
+  version: "1.2.1",
   author: { name: "AccelsRouter" },
   website: "https://miorouter.com/guides/en/docs/models",
   baseUrl: "https://api.miorouter.com",
@@ -368,7 +414,7 @@ export const meta = {
   },
   usageProfiles: [
     {
-      models: ["Berry1.0", "Berry1.0_Turbo", "Strawberry1.0", "Blueberry1.1"],
+      models: ["Berry1.0", "Berry1.0_Turbo", "Strawberry1.0", "Blueberry1.1", "Berry0.5_i2v_preview"],
       schema: { seconds: SECONDS_FIELD, resolution: resolutionField(["480p", "720p", "1080p"]) },
       examples: [
         { label: "480p · 5s", facts: { seconds: 5, resolution: "480p" } },
@@ -464,11 +510,28 @@ export const meta = {
       ],
     },
     {
-      models: ["Berry0.7_i2v_pro"],
+      models: ["Berry0.7_i2v_pro", "Berry0.7_i2v", "Berry0.7", "Berry0.7_videoedit"],
       schema: { seconds: SECONDS_FIELD, resolution: resolutionField(["720p", "1080p"]) },
       examples: [
         { label: "720p · 5s", facts: { seconds: 5, resolution: "720p" } },
         { label: "1080p · 5s", facts: { seconds: 5, resolution: "1080p" } },
+      ],
+    },
+    {
+      models: ["Berry0.6_i2v_flash"],
+      schema: {
+        seconds: SECONDS_FIELD,
+        resolution: resolutionField(["720p", "1080p"]),
+        audio: {
+          type: "boolean",
+          description: { en: "Audio generation", zh: "音频生成" },
+        },
+      },
+      examples: [
+        { label: "720p · audio · 5s", facts: { seconds: 5, resolution: "720p", audio: true } },
+        { label: "720p · silent · 5s", facts: { seconds: 5, resolution: "720p", audio: false } },
+        { label: "1080p · audio · 5s", facts: { seconds: 5, resolution: "1080p", audio: true } },
+        { label: "1080p · silent · 5s", facts: { seconds: 5, resolution: "1080p", audio: false } },
       ],
     },
     {
@@ -889,7 +952,7 @@ function buildVideoPayload(model, spec, merged, raw) {
   let hasReferenceVideos = false;
   if (spec.kind === "i2v_video" || spec.kind === "lora") {
     const rawImage = isNonEmptyMedia(merged.first_frame) ? merged.first_frame : firstImageCandidate(merged);
-    const firstField = model === "Berry0.7_i2v_pro" ? "first_frame" : "image";
+    const firstField = spec.firstField || "image";
     if (!isNonEmptyMedia(rawImage)) throw new Error(model + " requires " + firstField);
     if (!trimmed(payload.prompt)) throw new Error("prompt is required");
     payload[firstField] = mediaValue(rawImage, firstField);
@@ -932,8 +995,12 @@ function buildVideoPayload(model, spec, merged, raw) {
   }
   payload.duration = duration;
 
+  let audioOn = true;
   if (hasOwn(merged, "audio")) {
-    payload.audio = parseOptionalBoolean(merged.audio, "audio", true);
+    audioOn = parseOptionalBoolean(merged.audio, "audio", true);
+    payload.audio = audioOn;
+  } else if (spec.audioBilled) {
+    payload.audio = true;
   }
   applyCommonPayloadFields(payload, merged);
 
@@ -948,6 +1015,9 @@ function buildVideoPayload(model, spec, merged, raw) {
       outputDuration + (hasReferenceVideos ? spec.referenceVideoMaxReserve || 0 : 0)
     );
     facts = { seconds: billedDuration, resolution: resolution };
+  }
+  if (spec.audioBilled) {
+    facts.audio = audioOn;
   }
 
   const hasMediaRefs = Array.isArray(payload.media) && payload.media.some(function (m) {
@@ -964,7 +1034,9 @@ function buildImagePayload(model, spec, merged, raw) {
   const payload = {};
   const n = merged.n === undefined || merged.n === null ? 1 : parseIntStrict(merged.n, "n");
   if (n < 1 || n > MAX_IMAGE_N) throw new Error("n must be an integer between 1 and " + MAX_IMAGE_N);
-  if (merged.n !== undefined && merged.n !== null) payload.n = n;
+  // OpenAI /v1/images/generations clients routinely send n=1, while MioRouter
+  // single-image endpoints reject input.payload.n; only forward when n > 1.
+  if (n > 1) payload.n = n;
 
   if (spec.kind === "swap") {
     const rawImage = firstImageCandidate(merged);

@@ -34,7 +34,8 @@ func GetPerfMetricsSummary(c *gin.Context) {
 }
 
 func GetDashboardPerfMetricsSummary(c *gin.Context) {
-	getPerfMetricsSummary(c, append(lo.Keys(ratio_setting.GetGroupRatioCopy()), "auto"))
+	// Fork: only the administrator dashboard includes all private routing groups.
+	getPerfMetricsSummary(c, perfMetricsActiveGroups())
 }
 
 func getPerfMetricsSummary(c *gin.Context, groups []string) {
@@ -50,12 +51,9 @@ func getPerfMetricsSummary(c *gin.Context, groups []string) {
 		common.ApiErrorStatus(c, http.StatusBadRequest, common.NewMessage("Invalid parameters"))
 		return
 	}
-	result, err := perfmetrics.QuerySummaryAll(hours, perfMetricsActiveGroups(), recentModels...)
+	result, err := perfmetrics.QuerySummaryAll(hours, groups, recentModels...)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{
-			"success": false,
-			"message": err.Error(),
-		})
+		common.ApiErrorStatus(c, http.StatusInternalServerError, err)
 		return
 	}
 
@@ -86,13 +84,10 @@ func GetPerfMetrics(c *gin.Context) {
 		Model:         modelName,
 		Group:         c.Query("group"),
 		Hours:         hours,
-		AllowedGroups: perfMetricsActiveGroups(),
+		AllowedGroups: usablePerfMetricGroups(c),
 	})
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{
-			"success": false,
-			"message": err.Error(),
-		})
+		common.ApiErrorStatus(c, http.StatusInternalServerError, err)
 		return
 	}
 
@@ -105,7 +100,7 @@ func GetPerfMetrics(c *gin.Context) {
 // perfMetricsActiveGroups is the group filter of the performance views: every
 // group in the ratio map plus "auto", and (fork) the private routing groups
 // that recorded metrics within the longest query window, since reseller and
-// BYOK traffic would otherwise be invisible on the dashboard and model square.
+// BYOK traffic would otherwise be invisible on the dashboard.
 func perfMetricsActiveGroups() []string {
 	groups := append(lo.Keys(ratio_setting.GetGroupRatioCopy()), "auto")
 	since := time.Now().Add(-30 * 24 * time.Hour).Unix()

@@ -74,7 +74,7 @@ func MarshalWholesaleRatios(m map[string]float64) (string, error) {
 // and among prefixes the longest (most specific) wins; 1.0 (no discount) when
 // nothing matches. Matching is case-insensitive. Shared by the retail and
 // wholesale sides so both honor the same "exact beats prefix" rule.
-func discountRatioFor(modelName string, ratios map[string]float64) float64 {
+func discountRatioFor(modelName string, ratios map[string]float64, fallback float64) float64 {
 	if len(ratios) == 0 {
 		return 1.0
 	}
@@ -85,6 +85,9 @@ func discountRatioFor(modelName string, ratios map[string]float64) float64 {
 	}
 	// 2. Otherwise the longest matching prefix wins.
 	best := 1.0
+	if fallback > 0 {
+		best = fallback
+	}
 	bestLen := -1
 	for token, ratio := range ratios {
 		if strings.HasPrefix(name, token) && len(token) > bestLen {
@@ -98,14 +101,18 @@ func discountRatioFor(modelName string, ratios map[string]float64) float64 {
 // RetailDiscountFor returns the reseller's retail (customer-side) ratio for a
 // model. Exact model name beats prefix; 1.0 when nothing matches.
 func RetailDiscountFor(modelName string, discounts map[string]float64) float64 {
-	return discountRatioFor(modelName, discounts)
+	return discountRatioFor(modelName, discounts, 0)
 }
 
 // WholesaleRatioFor returns the platform's wholesale (reseller-cost) ratio for a
-// model. Exact model name beats prefix; 1.0 (reseller pays full standard) when
-// nothing matches — an unset wholesale means no discount.
+// model. Exact model name beats prefix. The optional "*" purchase rate
+// applies when neither matches, otherwise the full list price applies.
 func WholesaleRatioFor(modelName string, ratios map[string]float64) float64 {
-	return discountRatioFor(modelName, ratios)
+	// An individual distributor quote must not also change similarly named variants.
+	if r := ratios["="+strings.ToLower(strings.TrimSpace(modelName))]; r > 0 {
+		return r
+	}
+	return discountRatioFor(modelName, ratios, ratios["*"])
 }
 
 // RetailFloorFor is the lowest retail ratio a reseller may set for a series or
@@ -167,7 +174,7 @@ func PurchaseResellerCredit(resellerOrgId, userId, quota, cost int, tradeNo, rem
 		if res.RowsAffected == 0 {
 			return errors.New("个人余额不足")
 		}
-		cred := tx.Model(&Organization{}).Where("id = ?", resellerOrgId).
+		cred := tx.Model(&Organization{}).Where("id = ? AND parent_reseller_id = 0", resellerOrgId).
 			Update("wallet_quota", gorm.Expr("wallet_quota + ?", quota))
 		if cred.Error != nil {
 			return cred.Error

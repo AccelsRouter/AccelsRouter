@@ -22,19 +22,20 @@ distributor admins all arrive here; which console renders is decided by the
 caller's org context, and a person who holds both roles gets a switch. The
 consoles themselves stay separate components.
 */
-import { useEffect, useState } from 'react'
-import { useQuery } from '@tanstack/react-query'
+import { useState } from 'react'
+import { useQueryClient, useQuery } from '@tanstack/react-query'
+import { useNavigate } from '@tanstack/react-router'
 import { Loader2 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
+import { useAuthStore } from '@/stores/auth-store'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { SectionPageLayout } from '@/components/layout'
 import { OrganizationConsole } from '@/features/organization-console'
 import { getOrgContext } from '@/features/organization-console/api'
 import { ResellerConsole } from '@/features/reseller-console'
+import { DistributorInvitations } from '@/features/reseller-console/distributor-invitations'
 
 export type OrgHubView = 'org' | 'reseller'
-
-const VIEW_STORAGE_KEY = 'org-hub-view'
 
 export function OrganizationHub({
   view,
@@ -44,8 +45,11 @@ export function OrganizationHub({
   tab?: string
 }) {
   const { t } = useTranslation()
+  const user = useAuthStore((s) => s.auth.user?.id)
+  const client = useQueryClient()
+  const viewStorageKey = 'org-hub-view-' + user
   const { data: ctx, isLoading } = useQuery({
-    queryKey: ['org-context'],
+    queryKey: ['org-context', user],
     queryFn: getOrgContext,
     staleTime: 60_000,
   })
@@ -54,23 +58,27 @@ export function OrganizationHub({
   const isOrgMember = ctx?.is_org_member ?? false
   const both = isResellerAdmin && isOrgMember
 
-  const [chosen, setChosen] = useState<OrgHubView>(() => {
+  const navigate = useNavigate()
+  const [savedView] = useState<OrgHubView>(() => {
     if (view) return view
     try {
-      const saved = localStorage.getItem(VIEW_STORAGE_KEY)
+      const saved = localStorage.getItem(viewStorageKey)
       if (saved === 'org' || saved === 'reseller') return saved
     } catch {
       // storage unavailable: fall through to the default
     }
     return 'org'
   })
-  useEffect(() => {
-    if (view) setChosen(view)
-  }, [view])
+  const chosen = view ?? savedView
   const pick = (v: OrgHubView) => {
-    setChosen(v)
+    client.removeQueries({
+      predicate: (q) =>
+        !q.isActive() &&
+        /^(reseller-|org-|customer-|sub-resellers)/.test(String(q.queryKey[0])),
+    })
+    void navigate({ to: '/organization', search: { view: v }, replace: true })
     try {
-      localStorage.setItem(VIEW_STORAGE_KEY, v)
+      localStorage.setItem(viewStorageKey, v)
     } catch {
       // per-viewer convenience only
     }
@@ -93,9 +101,14 @@ export function OrganizationHub({
   // or no org at all (the console shows the apply page): the org console.
   if (!both) {
     return isResellerAdmin ? (
-      <ResellerConsole initialTab={tab} />
+      <ResellerConsole key={tab} initialTab={tab} />
     ) : (
-      <OrganizationConsole initialTab={tab} />
+      <>
+        <div className='space-y-2 px-4 empty:hidden sm:px-6'>
+          <DistributorInvitations />
+        </div>
+        <OrganizationConsole key={tab} initialTab={tab} />
+      </>
     )
   }
 
@@ -110,9 +123,9 @@ export function OrganizationHub({
         </Tabs>
       </div>
       {chosen === 'reseller' ? (
-        <ResellerConsole initialTab={tab} />
+        <ResellerConsole key={tab} initialTab={tab} />
       ) : (
-        <OrganizationConsole initialTab={tab} />
+        <OrganizationConsole key={tab} initialTab={tab} />
       )}
     </div>
   )

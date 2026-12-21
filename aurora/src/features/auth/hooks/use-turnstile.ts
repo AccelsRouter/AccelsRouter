@@ -28,45 +28,39 @@ import { useStatus } from '@/hooks/use-status'
 export function useTurnstile() {
   const { status } = useStatus()
   const [turnstileToken, setTurnstileToken] = useState('')
-  // Bump to force the widget to issue a fresh single-use token. Turnstile
-  // tokens are one-time, so we must reset after every protected request
-  // (send-code, register, login, ...) or Cloudflare rejects the reused token
-  // with `timeout-or-duplicate`.
-  const [turnstileResetSignal, setTurnstileResetSignal] = useState(0)
+  const [turnstileWidgetKey, setTurnstileWidgetKey] = useState(0)
+  const clearToken = useCallback(() => setTurnstileToken(''), [])
 
-  const isTurnstileEnabled = !!(
-    status?.turnstile_check && status?.turnstile_site_key
-  )
-  const turnstileSiteKey = status?.turnstile_site_key || ''
+  const isTurnstileEnabled =
+    status?.turnstile_check ?? status?.data?.turnstile_check ?? false
+  const siteKey =
+    status?.turnstile_site_key ?? status?.data?.turnstile_site_key ?? ''
+  const turnstileReady =
+    !isTurnstileEnabled || Boolean(siteKey && turnstileToken)
 
-  /**
-   * Clear the current token and ask the widget for a fresh one.
-   */
-  const resetTurnstile = useCallback(() => {
-    setTurnstileToken('')
-    setTurnstileResetSignal((current) => current + 1)
-  }, [])
-
-  /**
-   * Validate if turnstile is ready when required
-   */
-  const validateTurnstile = (): boolean => {
-    if (isTurnstileEnabled && !turnstileToken) {
+  // Siteverify can consume the token even when the operation that follows fails.
+  const consumeTurnstileToken = (): string | null => {
+    if (!isTurnstileEnabled) return ''
+    if (!turnstileReady) {
       toast.info(
         i18next.t('Please wait a moment, human check is initializing...')
       )
-      return false
+      return null
     }
-    return true
+    clearToken()
+    setTurnstileWidgetKey((current) => current + 1)
+    return turnstileToken
   }
 
   return {
     isTurnstileEnabled,
-    turnstileSiteKey,
-    turnstileToken,
-    turnstileResetSignal,
-    setTurnstileToken,
-    resetTurnstile,
-    validateTurnstile,
+    turnstileReady,
+    turnstileWidgetKey,
+    turnstileProps: {
+      siteKey,
+      onVerify: setTurnstileToken,
+      onExpire: clearToken,
+    },
+    consumeTurnstileToken,
   }
 }

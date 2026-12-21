@@ -70,6 +70,16 @@ function settingChanges(
   const changes: string[] = []
   for (const [key, value] of Object.entries(fields)) {
     switch (key) {
+      case 'manage_children':
+        changes.push(
+          t('Allow recovery, suspension and rate changes') +
+            ' · ' +
+            (value ? t('Enabled') : t('Disabled'))
+        )
+        break
+      case 'model_scope':
+        changes.push(t('Inheritance') + ' · ' + String(value))
+        break
       case 'name':
         changes.push(t('name set to {{value}}', { value }))
         break
@@ -219,6 +229,30 @@ export function auditDetailText(entry: OrgAuditLog, t: TFunction): string {
       : text
 
   switch (entry.action) {
+    case 'team.invite':
+      return [t('Invite administrator'), target].join(' · ')
+    case 'team.remove':
+      return [t('Remove administrator'), target].join(' · ')
+    case 'team.cancel':
+      return [t('Revoke invitation'), target].join(' · ')
+    case 'team.accept':
+      return [t('Accept invitation'), target].join(' · ')
+    case 'team.decline':
+      return [t('Decline'), target].join(' · ')
+    case 'distributor.pause':
+      return [t('Pause'), target, detail].join(' · ')
+    case 'distributor.resume':
+      return [t('Resume'), target, detail].join(' · ')
+    case 'distributor.price':
+      return [t('Purchase rate'), target, detail].join(' · ')
+    case 'distributor.accept':
+      return [t('Accept'), target, detail].join(' · ')
+    case 'distributor.decline':
+      return [t('Decline'), target, detail].join(' · ')
+    case 'distributor.created':
+      return [t('Distributor'), target, detail].join(' · ')
+    case 'distributor.joined':
+      return [t('Service provider'), target, detail].join(' · ')
     case 'org.create':
       return t('Created the organization {{name}}', {
         name: detail.replace(/ \([a-z_]+\)$/, ''),

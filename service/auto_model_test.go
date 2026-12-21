@@ -525,6 +525,24 @@ func TestResolveAutoModelForResellerCustomer(t *testing.T) {
 	// the reseller's channels serve only m-big and m-top
 	stubReseller(t, map[string]bool{group + "/m-big": true, group + "/m-top": true})
 
+	t.Run("customer and reseller policies survive failover", func(t *testing.T) {
+		c := newResellerTestContext(t, 9, chatBody("你好"))
+		payer := &model.OrgPayerInfo{OrgId: 953, ResellerOrgId: 3, AllowedModels: map[string]bool{"auto": true, "m-big": true, "m-top": true}, ResellerAllowedModels: map[string]bool{"auto": true, "m-big": true}, ModelLimits: map[string]model.OrgModelLimit{"m-big": {MaxConcurrency: 1}}}
+		release := GuardOrgAutoModels(c, payer)
+		defer release()
+		resolved, _ := ResolveAutoModel(c, "default", "auto", "/v1/chat/completions")
+		require.Equal(t, "m-big", resolved)
+		_, ok := AdvanceAutoModel(c, group, "/v1/chat/completions")
+		assert.False(t, ok)
+		second := newResellerTestContext(t, 9, chatBody("你好"))
+		defer GuardOrgAutoModels(second, payer)()
+		blocked, _ := ResolveAutoModel(second, "default", "auto", "/v1/chat/completions")
+		assert.Empty(t, blocked)
+		release()
+		resolved, _ = ResolveAutoModel(second, "default", "auto", "/v1/chat/completions")
+		assert.Equal(t, "m-big", resolved)
+	})
+
 	t.Run("picks among the models the reseller's channels serve, upward only", func(t *testing.T) {
 		c := newResellerTestContext(t, 9, chatBody("你好"))
 		resolved, isAuto := ResolveAutoModel(c, "default", "auto", "/v1/chat/completions")

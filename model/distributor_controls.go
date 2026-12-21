@@ -1,0 +1,224 @@
+package model
+
+import (
+	"fmt"
+	"strings"
+
+	"github.com/QuantumNous/new-api/common"
+	"gorm.io/gorm"
+)
+
+// ChangeDistributorTerms locks the primary before the child. A quote can
+// only be accepted by an active administrator of the receiving distributor.
+func ChangeDistributorTerms(parent, child, actor int, action string, percent int, version int64, reason string, quotes ...DistributorQuote) error {
+	reason = strings.TrimSpace(reason)
+	if parent <= 0 || child <= 0 || actor <= 0 || len([]rune(reason)) > 200 {
+		return ErrDistributor
+	}
+	err := DB.Transaction(func(tx *gorm.DB) error {
+		var primary *Organization
+		wallet := action == "wallet_direct" || action == "wallet_grant"
+		decision := wallet || action == "accept" || action == "decline" || action == "accept_models" || action == "decline_models"
+		if decision {
+			var p Organization
+			if err := lockForUpdate(tx).Where("id = ? AND type = ? AND parent_reseller_id = 0", parent, OrgTypeReseller).First(&p).Error; err != nil {
+				return err
+			}
+			if action != "wallet_direct" && p.Status != OrgStatusActive {
+				return ErrDistributor
+			}
+			primary = &p
+			var admin ResellerAdmin
+			if err := lockForUpdate(tx).Where("reseller_org_id = ? AND user_id = ?", child, actor).First(&admin).Error; err != nil {
+				return err
+			}
+			if admin.Status == OrgStatusSuspended {
+				return ErrDistributor
+			}
+		} else {
+			p, err := lockPrimaryDistributor(tx, parent, actor)
+			if err != nil {
+				return err
+			}
+			primary = p
+			if !p.ManageChildren {
+				return ErrDistributor
+			}
+		}
+		var org Organization
+		if err := lockForUpdate(tx).Where("id = ? AND parent_reseller_id = ? AND type = ? AND config_version = ?", child, parent, OrgTypeReseller, version).First(&org).Error; err != nil {
+			return err
+		}
+		updates := map[string]any{"config_version": gorm.Expr("config_version + 1"), "updated_time": common.GetTimestamp()}
+		detail := reason
+		switch action {
+		case "wallet_direct", "wallet_grant":
+			direct := action == "wallet_direct"
+			if org.Status != OrgStatusActive || org.DirectWallet == direct || org.SpendingBalance() < 0 || (direct && org.DirectQuota <= 0) || (!direct && (org.WalletQuota <= 0 || org.ParentPaused)) {
+				return ErrDistributor
+			}
+			updates["direct_wallet"] = direct
+		case "pause", "resume":
+			if reason == "" || org.ParentPaused == (action == "pause") {
+				return ErrDistributor
+			}
+			updates["parent_paused"] = action == "pause"
+		case "models", "accept_models", "decline_models":
+			if org.Status != OrgStatusActive || org.ParentPaused || org.PendingPercent != 0 {
+				return ErrDistributor
+			}
+			patch := org.PendingModelRates()
+			if action == "models" {
+				if len(patch) > 0 || len(quotes) != 1 {
+					return ErrDistributor
+				}
+				patch = quotes[0].Percent
+			}
+			if len(patch) == 0 {
+				return ErrDistributor
+			}
+			updates["pending_models"] = ""
+			if action != "decline_models" {
+				if len(quotes) != 1 {
+					return ErrDistributor
+				}
+				live, pending, err := org.modelQuote(primary, quotes[0].Catalog, patch, decision)
+				if err != nil {
+					return err
+				}
+				updates["wholesale_ratios"] = live
+				updates["pending_models"] = pending
+			}
+			encoded, err := common.Marshal(patch)
+			if err != nil {
+				return err
+			}
+			detail = string(encoded)
+			if len(detail) > 512 {
+				detail = fmt.Sprintf("models=%d", len(patch))
+			}
+		case "price", "accept", "decline":
+			if org.PendingModels != "" {
+				return ErrDistributor
+			}
+			if org.Status != OrgStatusActive || org.ParentPaused || percent < 1 || percent > 200 {
+				return ErrDistributor
+			}
+			if decision && org.PendingPercent != percent {
+				return ErrDistributor
+			}
+			rates := ParseWholesaleRatios(org.WholesaleRatios)
+			old := rates["*"]
+			if old <= 0 {
+				old = 1
+			}
+			detail = fmt.Sprintf("previous=%g proposed=%d%%", old, percent)
+			updates["pending_percent"] = 0
+			next := float64(percent) / 100
+			if action == "price" && next > old {
+				updates["pending_percent"] = percent
+			} else if action != "decline" {
+				rates["*"] = next
+				stored, err := MarshalWholesaleRatios(rates)
+				if err != nil {
+					return err
+				}
+				updates["wholesale_ratios"] = stored
+			}
+		default:
+			return ErrDistributor
+		}
+		result := tx.Model(&Organization{}).Where("id = ? AND config_version = ?", child, version).Updates(updates)
+		if result.Error != nil {
+			return result.Error
+		}
+		if result.RowsAffected != 1 {
+			return ErrDistributor
+		}
+		if wallet {
+			return tx.Create(&OrgAuditLog{OrgId: child, ActorUserId: actor, Action: "distributor." + action, Target: fmt.Sprintf("org:%d", child), CreatedTime: common.GetTimestamp()}).Error
+		}
+		return tx.Create(&[]OrgAuditLog{
+			{OrgId: parent, ActorUserId: actor, Action: "distributor." + action, Target: fmt.Sprintf("org:%d", child), Detail: detail, CreatedTime: common.GetTimestamp()},
+			{OrgId: child, ActorUserId: actor, Action: "distributor." + action, Target: fmt.Sprintf("org:%d", parent), Detail: detail, CreatedTime: common.GetTimestamp()},
+		}).Error
+	})
+	if err == nil {
+		InvalidateOrgPayerCacheForOrg(child)
+	}
+	return err
+}
+
+func UpdateOrganizationVersion(id int, version *int64, fields map[string]any) error {
+	fields["updated_time"] = common.GetTimestamp()
+	fields["config_version"] = gorm.Expr("config_version + 1")
+	q := DB.Model(&Organization{}).Where("id = ?", id)
+	if version != nil {
+		q = q.Where("config_version = ?", *version)
+	}
+	result := q.Updates(fields)
+	if result.Error != nil {
+		return result.Error
+	}
+	if result.RowsAffected != 1 {
+		return common.NewMessage("Settings changed. Reload before saving.")
+	}
+	return nil
+}
+
+// Catalog is resolved by the controller, never supplied by the client.
+type DistributorQuote struct {
+	Catalog []string
+	Percent map[string]int
+}
+
+func (o *Organization) PendingModelRates() map[string]int {
+	var rates map[string]int
+	if o.PendingModels != "" {
+		_ = common.UnmarshalJsonStr(o.PendingModels, &rates)
+	}
+	return rates
+}
+
+// Zero removes an override. Compare the effective fallback before deciding
+// whether the removal needs consent. Only increases await approval.
+func (o *Organization) modelQuote(parent *Organization, catalog []string, patch map[string]int, accepted bool) (string, string, error) {
+	available := make(map[string]bool, len(catalog))
+	for _, name := range catalog {
+		available[strings.ToLower(strings.TrimSpace(name))] = true
+	}
+	rates := ParseWholesaleRatios(o.WholesaleRatios)
+	costs := ParseWholesaleRatios(parent.WholesaleRatios)
+	pending := map[string]int{}
+	for name, pct := range patch {
+		if !available[name] || name == "" || name == "*" || strings.HasPrefix(name, "=") || pct < 0 || pct > 200 {
+			return "", "", ErrDistributor
+		}
+		key := "=" + name
+		old := WholesaleRatioFor(name, rates)
+		previous, exists := rates[key]
+		if pct == 0 {
+			delete(rates, key)
+		} else {
+			rates[key] = float64(pct) / 100
+		}
+		next := WholesaleRatioFor(name, rates)
+		if next < WholesaleRatioFor(name, costs) {
+			return "", "", ErrDistributor
+		}
+		if next > old && !accepted {
+			pending[name] = pct
+			if exists {
+				rates[key] = previous
+			} else {
+				delete(rates, key)
+			}
+		}
+	}
+	stored, err := MarshalWholesaleRatios(rates)
+	if err != nil || len(pending) == 0 {
+		return stored, "", err
+	}
+	encoded, err := common.Marshal(pending)
+	return stored, string(encoded), err
+}

@@ -46,9 +46,9 @@ func SetApiRouter(router *gin.Engine) {
 			perfMetricsRoute.GET("", controller.GetPerfMetrics)
 		}
 		apiRouter.GET("/rankings", middleware.HeaderNavModuleAuth("rankings"), controller.GetRankings)
-		apiRouter.GET("/verification", middleware.EmailVerificationRateLimit(), middleware.TurnstileCheck(), controller.SendEmailVerification)
-		apiRouter.GET("/reset_password", middleware.CriticalRateLimit(), middleware.TurnstileCheck(), controller.SendPasswordResetEmail)
-		apiRouter.POST("/user/reset", middleware.CriticalRateLimit(), anonymousRequestBodyLimit, controller.ResetPassword)
+		apiRouter.GET("/verification", middleware.DisableCache(), middleware.EmailVerificationRateLimit(), middleware.TurnstileCheck(), controller.SendEmailVerification)
+		apiRouter.GET("/reset_password", middleware.DisableCache(), middleware.CriticalRateLimit(), middleware.EmailVerificationRateLimit(), middleware.TurnstileCheck(), controller.SendPasswordResetEmail)
+		apiRouter.POST("/user/reset", middleware.DisableCache(), middleware.CriticalRateLimit(), anonymousRequestBodyLimit, controller.ResetPassword)
 		// OAuth routes - specific routes must come before :provider wildcard
 		apiRouter.POST("/oauth/state", middleware.CriticalRateLimit(), middleware.DisableCache(), middleware.TryUserAuth(), anonymousRequestBodyLimit, controller.GenerateOAuthCode)
 		apiRouter.POST("/oauth/email/bind/start", middleware.UserAuth(), middleware.CriticalRateLimit(), middleware.UserCriticalRateLimit("account-security"), middleware.EmailVerificationRateLimit(), middleware.DisableCache(), controller.EmailBindStart)
@@ -290,7 +290,7 @@ func SetApiRouter(router *gin.Engine) {
 			orgAdminRoute.GET("/:id/routing", controller.AdminGetResellerRouting)
 			orgAdminRoute.PUT("/:id/routing", controller.AdminSetResellerRouting)
 			orgAdminRoute.GET("/:id/routing/channels", controller.AdminListResellerRoutingChannels)
-			orgAdminRoute.GET("/:id/model-upstreams", controller.AdminGetResellerModelUpstreams) // Fork: model-first reseller catalog with supplier discounts & properties
+			orgAdminRoute.GET("/:id/model-upstreams", controller.AdminGetResellerModelUpstreams)  // Fork: model-first reseller catalog with supplier discounts & properties
 			orgAdminRoute.POST("/model-pricing-sheet/parse", controller.ParseModelPricingSheet)   // Fork: parse .xlsx/.csv model & discount sheet
 			orgAdminRoute.POST("/model-pricing-sheet/export", controller.ExportModelPricingSheet) // Fork: export .xlsx model & discount sheet
 			orgAdminRoute.POST("/accounts", controller.AdminAttachOrgAccount)
@@ -372,8 +372,13 @@ func SetApiRouter(router *gin.Engine) {
 			// Self-service onboarding: apply to open an org, and invitations.
 			orgRoute.POST("/apply", middleware.CriticalRateLimit(), controller.ApplyForOrganization)
 			orgRoute.GET("/apply/self", controller.GetMyOrgApplication)
+			// Fork: account-scoped distributor invitations
+			orgRoute.GET("/distributor-team", controller.ListDistributorTeamInvites) // Fork: owner-managed distributor team
+			orgRoute.POST("/distributor-team", middleware.CriticalRateLimit(), middleware.UserCriticalRateLimit("invite"), controller.ManageDistributorTeam)
+			orgRoute.GET("/distributor-offers", controller.MyDistributorOffers)
+			orgRoute.POST("/distributor-offers", middleware.CriticalRateLimit(), controller.ResolveDistributorOffer)
 			orgRoute.GET("/invitations", controller.ListMyOrgInvitations)
-			orgRoute.POST("/invitations", middleware.CriticalRateLimit(), controller.CreateMyOrgInvitation)
+			orgRoute.POST("/invitations", middleware.CriticalRateLimit(), middleware.UserCriticalRateLimit("invite"), controller.CreateMyOrgInvitation)
 			orgRoute.DELETE("/invitations/:id", controller.RevokeMyOrgInvitation)
 			orgRoute.POST("/invitations/:id/resend", middleware.CriticalRateLimit(), controller.ResendMyOrgInvitation)
 			orgRoute.GET("/invitations/preview", controller.PreviewOrgInvitation)
@@ -399,7 +404,15 @@ func SetApiRouter(router *gin.Engine) {
 		resellerRoute.Use(middleware.UserAuth())
 		{
 			resellerRoute.GET("/wallet", controller.GetMyResellerWallet)
-			resellerRoute.PUT("/low-balance-threshold", controller.UpdateMyResellerLowBalanceThreshold) // Fork: per-reseller low-balance alert threshold
+			// Fork: tier-one distributor operations
+			resellerRoute.GET("/team", controller.MyDistributorTeam) // Fork: read-only distributor roster
+			resellerRoute.GET("/children", controller.MySubResellers)
+			resellerRoute.POST("/children", middleware.CriticalRateLimit(), middleware.UserCriticalRateLimit("invite"), controller.InviteSubReseller)
+			resellerRoute.POST("/children/cancel", middleware.CriticalRateLimit(), controller.CancelDistributorOffer)
+			// Fork: distributor operating controls require a session.
+			resellerRoute.POST("/children/manage", middleware.CriticalRateLimit(), controller.ManageDistributor)
+			resellerRoute.POST("/children/grant", middleware.CriticalRateLimit(), controller.GrantSubReseller)
+			resellerRoute.PUT("/low-balance-threshold", controller.UpdateMyResellerLowBalanceThreshold)   // Fork: per-reseller low-balance alert threshold
 			resellerRoute.POST("/model-pricing-sheet/parse", controller.ResellerParseModelPricingSheet)   // Fork: parse .xlsx/.csv customer model & discount sheet
 			resellerRoute.POST("/model-pricing-sheet/export", controller.ResellerExportModelPricingSheet) // Fork: export .xlsx customer model & discount sheet
 			resellerRoute.POST("/wallet/purchase", middleware.CriticalRateLimit(), controller.PurchaseMyResellerCredit)
@@ -445,7 +458,7 @@ func SetApiRouter(router *gin.Engine) {
 			resellerRoute.GET("/join-code", controller.GetMyResellerJoinCode)
 			resellerRoute.PUT("/join-code", controller.UpdateMyResellerJoinCode)
 			resellerRoute.GET("/bind-requests", controller.ListMyResellerBindRequests)
-			resellerRoute.POST("/bind-requests", middleware.CriticalRateLimit(), controller.InviteExistingCustomer)
+			resellerRoute.POST("/bind-requests", middleware.CriticalRateLimit(), middleware.UserCriticalRateLimit("invite"), controller.InviteExistingCustomer)
 			resellerRoute.POST("/bind-requests/:id/approve", controller.OfferToBindApplicant)
 			resellerRoute.DELETE("/bind-requests/:id", controller.CloseMyResellerBindRequest)
 		}

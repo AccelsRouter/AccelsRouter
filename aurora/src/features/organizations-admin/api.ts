@@ -101,13 +101,25 @@ export async function getResellerModelUpstreams(
 }
 
 export async function listOrganizations(params: {
+  search?: string
+  parent?: string
+  state?: string
   page: number
   pageSize: number
-  category?: 'enterprise' | 'customer'
+  category?:
+    | 'direct'
+    | 'distributors'
+    | 'enterprise'
+    | 'customer'
+    | 'primary'
+    | 'secondary'
 }): Promise<PagedResponse<Organization>> {
   const qs = new URLSearchParams()
   qs.set('p', String(params.page))
   qs.set('page_size', String(params.pageSize))
+  if (params.search) qs.set('search', params.search)
+  if (params.parent) qs.set('parent', params.parent)
+  if (params.state) qs.set('state', params.state)
   if (params.category) qs.set('category', params.category)
   const res = await api.get<ApiResp<PagedResponse<Organization>>>(
     `/api/admin/organizations?${qs.toString()}`

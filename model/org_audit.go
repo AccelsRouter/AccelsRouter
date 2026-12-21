@@ -70,6 +70,10 @@ func ListOrgAuditLogs(orgId, offset, limit int) ([]*OrgAuditLog, int64, error) {
 	// when the lookup fails or the target is gone.
 	ids := map[string][]int{}
 	for _, row := range rows {
+		// Legacy bind invitations put the recipient address in the detail.
+		if row.Action == "bind.invite" && strings.Contains(row.Detail, "@") {
+			row.Detail = ""
+		}
 		kind, text, _ := strings.Cut(row.Target, ":")
 		if id, err := strconv.Atoi(text); err == nil && id > 0 {
 			ids[kind] = append(ids[kind], id)

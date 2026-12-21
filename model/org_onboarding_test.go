@@ -1,8 +1,10 @@
 package model
 
 import (
+	"fmt"
 	"testing"
 
+	"github.com/QuantumNous/new-api/common"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -138,6 +140,80 @@ func TestOrgInvitationConsent(t *testing.T) {
 	inv4 := &OrgInvitation{OrgId: org.Id, Relation: OrgRelationMember, Role: OrgRoleMember, InvitedEmail: "carol@acme.com", CreatedBy: 1}
 	require.NoError(t, CreateOrgInvitation(inv4))
 	require.Error(t, RevokeOrgInvitation(other.Id, inv4.Id), "a foreign org cannot revoke another org's invite")
+}
+
+func TestOrgInvitationByUserIdOrUsername(t *testing.T) {
+	migrateOrgTables(t)
+	org := mustCreateOrg(t, "acme-uid", OrgTypeEnterprise, 0)
+
+	// User with no email bound, invited by username / user ID.
+	noEmail := &User{Username: "noemail_user", Email: "", Status: common.UserStatusEnabled, AffCode: "ne-aff"}
+	require.NoError(t, DB.Create(noEmail).Error)
+
+	other := &User{Username: "other_user", Email: "other@acme.com", Status: common.UserStatusEnabled, AffCode: "oth-aff"}
+	require.NoError(t, DB.Create(other).Error)
+
+	// Numeric username fallback when no user has that ID.
+	numName := &User{Username: "999999", Email: "", Status: common.UserStatusEnabled, AffCode: "num-aff"}
+	require.NoError(t, DB.Create(numName).Error)
+
+	// FindInviteeUser resolution cases.
+	u, err := FindInviteeUser(noEmail.Id, "", "")
+	require.NoError(t, err)
+	require.NotNil(t, u)
+	assert.Equal(t, noEmail.Id, u.Id)
+
+	u, err = FindInviteeUser(0, "noemail_user", "")
+	require.NoError(t, err)
+	require.NotNil(t, u)
+	assert.Equal(t, noEmail.Id, u.Id)
+
+	u, err = FindInviteeUser(0, "", fmt.Sprintf("%d", noEmail.Id))
+	require.NoError(t, err)
+	require.NotNil(t, u)
+	assert.Equal(t, noEmail.Id, u.Id)
+
+	u, err = FindInviteeUser(0, "", fmt.Sprintf("#%d", noEmail.Id))
+	require.NoError(t, err)
+	require.NotNil(t, u)
+	assert.Equal(t, noEmail.Id, u.Id)
+
+	u, err = FindInviteeUser(0, "", "999999")
+	require.NoError(t, err)
+	require.NotNil(t, u)
+	assert.Equal(t, numName.Id, u.Id)
+
+	u, err = FindInviteeUser(0, "", "#999999")
+	require.NoError(t, err)
+	assert.Nil(t, u, "explicit #ID must not fall back to username")
+
+	// Create user-scoped invitation for a user without an email.
+	inv := &OrgInvitation{
+		OrgId:           org.Id,
+		Relation:        OrgRelationMember,
+		Role:            OrgRoleMember,
+		MonthlyBudget:   300,
+		InvitedUserId:   noEmail.Id,
+		InvitedUsername: noEmail.Username,
+		CreatedBy:       1,
+	}
+	require.NoError(t, CreateOrgInvitation(inv))
+	assert.NotEmpty(t, inv.Code)
+
+	// Another user cannot accept a user-scoped invitation.
+	_, err = AcceptOrgInvitation(inv.Code, other.Id)
+	require.Error(t, err)
+
+	// Target user (even with empty email) accepts successfully.
+	accepted, err := AcceptOrgInvitation(inv.Code, noEmail.Id)
+	require.NoError(t, err)
+	assert.Equal(t, org.Id, accepted.OrgId)
+
+	info, err := GetOrgPayerInfo(noEmail.Id)
+	require.NoError(t, err)
+	require.NotNil(t, info)
+	assert.Equal(t, org.Id, info.OrgId)
+	assert.Equal(t, 300, info.MonthlyBudget)
 }
 
 // A reseller's customer organization is owned by the first operator who comes

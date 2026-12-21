@@ -17,6 +17,7 @@ import (
 	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/service"
 	"github.com/QuantumNous/new-api/setting"
+	"github.com/QuantumNous/new-api/setting/ratio_setting"
 	"github.com/gin-gonic/gin"
 	"github.com/xuri/excelize/v2"
 )
@@ -35,7 +36,22 @@ func callerReseller(c *gin.Context) (*model.Organization, bool) {
 		common.ApiErrorMsg(c, "仅分销商组织可访问")
 		return nil, false
 	}
-	if org.Status == model.OrgStatusSuspended {
+	walletAction := c.FullPath() == "/api/reseller/wallet/purchase" || c.FullPath() == "/api/reseller/children/manage"
+	if org.ParentResellerId > 0 && !org.DirectWallet && !walletAction && c.Request.Method != "GET" {
+		parent, err := model.GetOrganizationById(org.ParentResellerId)
+		if err != nil || parent == nil || parent.Status != model.OrgStatusActive || parent.ParentResellerId != 0 || parent.Type != model.OrgTypeReseller {
+			distributorFailure(c, model.ErrDistributor)
+			return nil, false
+		}
+	}
+	if org.Status == model.OrgStatusSuspended || (org.ParentPaused && !org.DirectWallet && !walletAction) {
+		switch c.FullPath() {
+		case "/api/organization/reseller/self", "/api/reseller/earnings", "/api/reseller/settlements", "/api/reseller/settlements/adjustments", "/api/reseller/payouts", "/api/reseller/audit", "/api/organization/reseller/ledger":
+			if c.Request.Method == "GET" {
+				return org, true
+			}
+		}
+
 		common.ApiErrorMsg(c, "组织已被暂停")
 		return nil, false
 	}
@@ -242,7 +258,7 @@ func CreateMyCustomer(c *gin.Context) {
 	}
 	// As with a later allocation (AllocateFromMyOrg): a grant is a spending
 	// cap, not a transfer, but it never exceeds what the distributor holds.
-	if req.InitialQuota > reseller.WalletQuota {
+	if req.InitialQuota > reseller.SpendingBalance() {
 		common.ApiErrorMsg(c, "初始划拨额度不能超过分销商钱包余额")
 		return
 	}
@@ -309,7 +325,7 @@ func GetMyCustomerUsage(c *gin.Context) {
 		return
 	}
 	// Immutable rollup already carries the actual charged (retail) per row.
-	report, err := model.GetOrgUsageFromDaily(customerId, from, to)
+	report, err := model.GetCustomerUsageForReseller(customerId, reseller.Id, from, to)
 	if err != nil {
 		common.ApiError(c, err)
 		return
@@ -582,11 +598,40 @@ func RevokeMyCustomerInvitation(c *gin.Context) {
 // the reseller's own admin-configured offerable set (empty = unrestricted).
 // Only model NAMES are returned — never any channel/upstream information.
 func resellerOfferableModels(reseller *model.Organization, group string) []string {
+	catalog := distributorRouteCatalog(reseller, group)
+	if reseller.ParentResellerId <= 0 {
+		return catalog
+	}
+	parent, err := model.GetOrganizationById(reseller.ParentResellerId)
+	if err != nil {
+		common.SysError("distributor catalog lookup failed: " + err.Error())
+		return []string{}
+	}
+	if parent == nil || parent.Type != model.OrgTypeReseller || parent.ParentResellerId != 0 {
+		return []string{}
+	}
+	return affordableDistributorModels(parent, reseller, catalog)
+}
+func affordableDistributorModels(parent, reseller *model.Organization, catalog []string) []string {
+	allowed := parent.AllowedModelSet()
+	cost := model.ParseWholesaleRatios(parent.WholesaleRatios)
+	buy := model.ParseWholesaleRatios(reseller.WholesaleRatios)
+	filtered := make([]string, 0, len(catalog))
+	for _, name := range catalog {
+		if model.ModelAllowedBy(allowed, name, ratio_setting.FormatMatchingModelName(name)) && model.WholesaleRatioFor(name, buy) >= model.WholesaleRatioFor(name, cost) {
+			filtered = append(filtered, name)
+		}
+	}
+	return filtered
+}
+
+func distributorRouteCatalog(reseller *model.Organization, group string) []string {
 	if setting.ResellerRoutingEnabled {
-		if cfg := model.GetResellerRoutingCached(reseller.Id); cfg != nil && len(cfg.ChannelIdList) > 0 && !cfg.Fallback {
+		if cfg := model.GetResellerRoutingCached(model.DistributorRouteID(reseller.Id, reseller.ParentResellerId)); cfg != nil && len(cfg.ChannelIdList) > 0 && !cfg.Fallback {
 			if effective, _, err := model.ResellerEffectiveModels(reseller, cfg.ChannelIdList, cfg.RuleList); err == nil {
 				return effective
 			}
+			return []string{}
 		}
 	}
 	if group == "" {
@@ -610,15 +655,26 @@ func GetMyCustomerModels(c *gin.Context) {
 		common.ApiErrorMsg(c, "客户组织不存在")
 		return
 	}
+	catalog := resellerOfferableModels(reseller, customer.PriceGroup)
+	var parentLimits map[string]model.OrgModelLimit
+	if reseller.ParentResellerId > 0 {
+		parent, err := model.GetOrganizationById(reseller.ParentResellerId)
+		if err != nil || parent == nil {
+			distributorFailure(c, model.ErrDistributor)
+			return
+		}
+		parentLimits = model.ParseOrgModelLimits(parent.ModelLimits)
+	}
 	common.ApiSuccess(c, gin.H{
-		"allowed": customer.AllowedModelList(),
-		"catalog": resellerOfferableModels(reseller, customer.PriceGroup),
+		"parent_model_limits": service.CatalogModelLimits(parentLimits, catalog),
+		"allowed":             customer.AllowedModelList(),
+		"catalog":             catalog,
 		// The platform's offerable tokens for this reseller (exact names or
 		// prefixes); empty = the whole group catalog. Lets the console show
 		// which token admits each catalog model.
 		"offerable":             reseller.AllowedModelList(),
 		"model_limits":          model.ParseOrgModelLimits(customer.ModelLimits),
-		"reseller_model_limits": model.ParseOrgModelLimits(reseller.ModelLimits),
+		"reseller_model_limits": service.CatalogModelLimits(model.ParseOrgModelLimits(reseller.ModelLimits), catalog),
 	})
 }
 
@@ -690,6 +746,20 @@ func validateCustomerOffer(reseller *model.Organization, catalog []string, assig
 		callable = model.OfferableCatalog(catalog, set)
 	}
 	wholesale := model.ParseWholesaleRatios(reseller.WholesaleRatios)
+	if reseller.ParentResellerId > 0 {
+		if len(callable) == 0 {
+			return nil, "No available models"
+		}
+		normalized := map[string]float64{}
+		for raw, value := range discounts {
+			normalized[strings.ToLower(strings.TrimSpace(raw))] = value
+		}
+		for _, name := range callable {
+			if model.RetailDiscountFor(name, normalized) < model.WholesaleRatioFor(name, wholesale) {
+				return nil, fmt.Sprintf("客户售价低于进价: %s", name)
+			}
+		}
+	}
 	for token, ratio := range discounts {
 		if ratio <= 0 || ratio > 2 {
 			return nil, "折扣比例必须在 (0,2] 之间: " + token
@@ -777,8 +847,10 @@ func GetMyOrgContext(c *gin.Context) {
 	userId := c.GetInt("id")
 
 	isResellerAdmin := false
+	parentResellerID := 0
 	if org, err := model.GetResellerAdminOrg(userId); err == nil && org != nil {
 		isResellerAdmin = true
+		parentResellerID = org.ParentResellerId
 	}
 
 	isOrgMember := false
@@ -824,6 +896,7 @@ func GetMyOrgContext(c *gin.Context) {
 	common.ApiSuccess(c, gin.H{
 		"is_org_member":        isOrgMember,
 		"is_reseller_admin":    isResellerAdmin,
+		"parent_reseller_id":   parentResellerID,
 		"is_reseller_customer": isResellerCustomer,
 		"is_reseller_party":    isResellerParty,
 		"org_type":             orgType,
@@ -888,19 +961,46 @@ func GetMyResellerOrg(c *gin.Context) {
 	if !ok {
 		return
 	}
+	month, err := model.DistributorMonthSummary(reseller.Id, common.GetTimestamp())
+	if err != nil {
+		common.SysError(fmt.Sprintf("distributor month unavailable (%T)", err))
+	}
+	catalog := resellerOfferableModels(reseller, reseller.PriceGroup)
+	canViewEarnings := reseller.ParentResellerId == 0 || reseller.DirectPayEnabled
+	if !canViewEarnings && month != nil {
+		canViewEarnings = month.Commission != 0 || month.Fees != 0
+	}
+	if !canViewEarnings {
+		var count int64
+		if err := model.DB.Model(&model.ResellerSettlementItem{}).Where("reseller_org_id = ?", reseller.Id).Limit(1).Count(&count).Error; err == nil {
+			canViewEarnings = count > 0
+		}
+	}
 	common.ApiSuccess(c, gin.H{
-		"id":               reseller.Id,
-		"name":             reseller.Name,
-		"type":             reseller.Type,
-		"status":           reseller.Status,
-		"wallet_quota":     reseller.WalletQuota,
-		"price_group":      reseller.PriceGroup,
-		"wholesale_ratio":  reseller.WholesaleRatio,
-		"wholesale_ratios": model.ParseWholesaleRatios(reseller.WholesaleRatios),
+		"catalog":            catalog,
+		"id":                 reseller.Id,
+		"parent_reseller_id": reseller.ParentResellerId,
+		"paid_credit":        reseller.DirectQuota,
+		"direct_wallet":      reseller.DirectWallet,
+		"grant_quota":        reseller.WalletQuota,
+		"pending_models":     reseller.PendingModelRates(),
+		"pending_percent":    reseller.PendingPercent,
+		"parent_paused":      reseller.ParentPaused,
+		"config_version":     reseller.ConfigVersion,
+		"month":              month,
+		"can_view_earnings":  canViewEarnings,
+		"model_scope":        reseller.ModelScope,
+		"name":               reseller.Name,
+		"type":               reseller.Type,
+		"status":             reseller.Status,
+		"wallet_quota":       reseller.SpendingBalance(),
+		"price_group":        reseller.PriceGroup,
+		"wholesale_ratio":    reseller.WholesaleRatio,
+		"wholesale_ratios":   model.ParseWholesaleRatios(reseller.WholesaleRatios),
 		// Whether the platform lets this distributor open customers that top
 		// up their own wallet.
 		"direct_pay_enabled":              reseller.DirectPayEnabled,
-		"is_owner":                        true,
+		"is_owner":                        reseller.OwnerUserId == c.GetInt("id"),
 		"low_balance_threshold":           model.GetOrgLowBalanceThreshold(reseller.Id),
 		"effective_low_balance_threshold": model.EffectiveOrgLowBalanceThreshold(reseller.Id),
 	})
@@ -1037,7 +1137,7 @@ func GetMyResellerWallet(c *gin.Context) {
 		return
 	}
 	common.ApiSuccess(c, gin.H{
-		"wallet_quota":    reseller.WalletQuota,
+		"wallet_quota":    reseller.SpendingBalance(),
 		"wholesale_ratio": reseller.EffectiveWholesaleRatio(),
 		"personal_quota":  personal,
 	})
@@ -1052,7 +1152,8 @@ func PurchaseMyResellerCredit(c *gin.Context) {
 		return
 	}
 	var req struct {
-		Quota int `json:"quota"`
+		Request string `json:"request_id"`
+		Quota   int    `json:"quota"`
 	}
 	if err := c.ShouldBindJSON(&req); err != nil {
 		common.ApiError(c, err)
@@ -1077,6 +1178,18 @@ func PurchaseMyResellerCredit(c *gin.Context) {
 	// is applied per call, per model, against the reseller wallet (see
 	// service/org_funding.go). ratio-at-purchase is gone.
 	cost := req.Quota
+	if reseller.ParentResellerId > 0 {
+		applied, err := model.PurchaseChildCredit(reseller.ParentResellerId, reseller.Id, c.GetInt("id"), cost, req.Request)
+		if err != nil {
+			distributorFailure(c, err)
+			return
+		}
+		if applied {
+			model.RecordOrgAudit(reseller.Id, c.GetInt("id"), "wallet.purchase", fmt.Sprintf("org:%d", reseller.Id), fmt.Sprintf("credit=%d cost=%d", cost, cost))
+		}
+		common.ApiSuccess(c, gin.H{"quota": cost, "cost": cost})
+		return
+	}
 	tradeNo := "rspur-" + common.GetUUID()
 	if err := model.PurchaseResellerCredit(reseller.Id, c.GetInt("id"), req.Quota, cost, tradeNo, "reseller wallet purchase"); err != nil {
 		common.ApiErrorMsg(c, err.Error())

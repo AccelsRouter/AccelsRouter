@@ -116,9 +116,10 @@ func formatOrgLogs(logs []*Log, startIdx int) {
 // reseller's customer, the wholesale ratio the reseller's wallet paid. A zero
 // ratio means the row does not say.
 type orgLogCharge struct {
-	task      bool
-	discount  float64
-	wholesale float64
+	task          bool
+	discount      float64
+	wholesale     float64
+	charged, cost *int
 }
 
 // readOrgLogCharge reads a row's charge before formatOrgLogs strips the
@@ -127,12 +128,14 @@ func readOrgLogCharge(other string) orgLogCharge {
 	var values struct {
 		IsTask    bool    `json:"is_task"`
 		Discount  float64 `json:"org_discount_ratio"`
+		Charged   *int    `json:"org_charged_quota"`
 		AdminInfo struct {
 			Wholesale float64 `json:"org_wholesale_ratio"`
+			Cost      *int    `json:"org_cost_quota"`
 		} `json:"admin_info"`
 	}
 	_ = common.UnmarshalJsonStr(other, &values)
-	return orgLogCharge{task: values.IsTask, discount: values.Discount, wholesale: values.AdminInfo.Wholesale}
+	return orgLogCharge{task: values.IsTask, discount: values.Discount, wholesale: values.AdminInfo.Wholesale, charged: values.Charged, cost: values.AdminInfo.Cost}
 }
 
 // overlayOrgLogCharge sets what a call record was charged: the discount the
@@ -144,21 +147,30 @@ func readOrgLogCharge(other string) orgLogCharge {
 func overlayOrgLogCharge(l *Log, charge orgLogCharge, discounts, wholesale map[string]float64, resellerCost bool) {
 	ratio := charge.discount
 	if ratio == 0 && charge.task {
-		ratio = RetailDiscountFor(l.ModelName, discounts)
+		// Legacy rows predate markup billing. A newer markup must not reprice them.
+		ratio = min(1, RetailDiscountFor(l.ModelName, discounts))
 	}
-	if ratio > 0 && ratio < 1 {
+	if ratio > 0 && ratio <= 2 && ratio != 1 {
 		l.RetailRatio = ratio
-		l.RetailQuota = common.QuotaRound(float64(l.Quota) * ratio)
+		if charge.charged != nil {
+			l.RetailQuota = *charge.charged
+		} else {
+			l.RetailQuota = common.QuotaRound(float64(l.Quota) * ratio)
+		}
 	}
 	if !resellerCost {
 		return
 	}
 	ratio = charge.wholesale
-	if ratio <= 0 || ratio > 1 {
-		ratio = WholesaleRatioFor(l.ModelName, wholesale)
+	if ratio <= 0 || ratio > 2 {
+		ratio = min(1, WholesaleRatioFor(l.ModelName, wholesale))
 	}
 	l.CostRatio = ratio
-	l.CostQuota = common.QuotaRound(float64(l.Quota) * ratio)
+	if charge.cost != nil {
+		l.CostQuota = *charge.cost
+	} else {
+		l.CostQuota = common.QuotaRound(float64(l.Quota) * ratio)
+	}
 }
 
 // ListOrgLogs returns the org's individual consume call records (newest first,

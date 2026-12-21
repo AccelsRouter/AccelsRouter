@@ -156,6 +156,9 @@ type RelayInfo struct {
 	OrgWorkspaceId    int
 	ResellerOrgId     int
 	OrgWholesaleRatio float64
+	// Fork: upstream cost of a second-tier sale.
+	ParentResellerId int
+	ParentRatio      float64
 	// OrgDirectPay: the paying org is a reseller's customer that pays the
 	// platform itself, so the margin over wholesale is the reseller's commission.
 	OrgDirectPay bool
@@ -353,7 +356,7 @@ func (info *RelayInfo) InitChannelMeta(c *gin.Context) {
 	if (channelType == constant.ChannelTypeAdvancedCustom || providerPlugin) &&
 		!channelMeta.ChannelSetting.PassThroughBodyEnabled &&
 		c.Request != nil && c.Request.URL != nil {
-		route, matched := channelMeta.ChannelOtherSettings.AdvancedCustom.MatchPathForModel(c.Request.URL.Path, info.OriginModelName)
+		route, matched := channelMeta.ChannelOtherSettings.AdvancedCustom.MatchPathForModel(common.NormalizeRelayPath(c.Request.URL.Path), info.OriginModelName)
 		if matched && route.PassThroughBodyEnabled {
 			channelMeta.ChannelSetting.PassThroughBodyEnabled = true
 		}

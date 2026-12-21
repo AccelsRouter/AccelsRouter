@@ -21,8 +21,8 @@ Organization console API client. Wraps /api/organization/* endpoints used
 by an org owner/admin to manage their own organization.
 */
 import { api } from '@/lib/api'
-import type { OrgModelLimit } from '@/components/custom-org-model-limit-fields'
 import { getServerMessage } from '@/lib/server-error-message'
+import type { OrgModelLimit } from '@/components/custom-org-model-limit-fields'
 import type {
   AcquiringFeeSchedule,
   SettlementAdjustmentType,
@@ -86,6 +86,7 @@ export async function getOrgSelf(): Promise<OrgSelf | null> {
 // OrgAccount, so its console reads the reseller org and ledger through
 // dedicated endpoints resolved via the reseller-admin link.
 export type OrgContext = {
+  parent_reseller_id?: number
   is_org_member: boolean
   is_reseller_admin: boolean
   is_reseller_customer: boolean
@@ -178,11 +179,12 @@ export async function getResellerWallet(): Promise<ResellerWallet> {
 }
 
 export async function purchaseResellerCredit(
-  quota: number
+  quota: number,
+  request_id: string
 ): Promise<{ quota: number; cost: number; wallet_quota: number }> {
   const res = await api.post<
     ApiResp<{ quota: number; cost: number; wallet_quota: number }>
-  >('/api/reseller/wallet/purchase', { quota })
+  >('/api/reseller/wallet/purchase', { quota, request_id })
   return unwrap(res, 'Failed to purchase credit')
 }
 
@@ -274,10 +276,12 @@ export async function listCustomerLogs(
 export type CustomerInviteResult = {
   code: string
   invited_email: string
+  invited_user_id?: number
+  invited_username?: string
   expires_at: number
   emailed: boolean
   // true = the account was opened on the spot and `code` is an activation
-  // link; false = a registered email got a consent (join) invitation.
+  // link; false = a registered account got a consent (join) invitation.
   provisioned: boolean
 }
 
@@ -319,6 +323,7 @@ export type CustomerModels = {
   // Platform-set offerable tokens for the reseller (names or prefixes); empty = whole group.
   offerable: string[]
   model_limits?: Record<string, OrgModelLimit>
+  parent_model_limits?: Record<string, OrgModelLimit>
   reseller_model_limits?: Record<string, OrgModelLimit>
 }
 
@@ -334,6 +339,7 @@ export async function getCustomerModels(
     catalog: data.catalog ?? [],
     offerable: data.offerable ?? [],
     model_limits: data.model_limits,
+    parent_model_limits: data.parent_model_limits,
     reseller_model_limits: data.reseller_model_limits,
   }
 }
@@ -750,6 +756,9 @@ export async function createInvitation(payload: {
   role?: string
   monthly_budget?: number
   invited_email?: string
+  invited_username?: string
+  invited_user_id?: number
+  invitee?: string
 }): Promise<CustomerInviteResult> {
   const res = await api.post<ApiResp<CustomerInviteResult>>(
     '/api/organization/invitations',
@@ -1034,7 +1043,10 @@ export type ResellerSettlementItem = {
   cost_quota: number
   commission_quota: number
   release_at: number
-  status: 'held' | 'payable' | 'paid'
+  held_quota: number
+  payable_quota: number
+  paid_quota: number
+  status: 'held' | 'payable' | 'paid' | 'mixed'
 }
 
 export type ResellerSettlementAdjustment = {
@@ -1140,4 +1152,170 @@ export async function updateMyResellerLowBalanceThreshold(
     }>
   >('/api/reseller/low-balance-threshold', { threshold })
   return unwrap(res, 'Failed to update low-balance threshold')
+}
+
+export type DistributorOffer = {
+  user_id: number
+  id: number
+  name: string
+  parent_name: string
+  percent: number
+  expires_at: number
+}
+export type SubReseller = {
+  catalog?: string[]
+  pending_models?: Record<string, number>
+  parent_paused: boolean
+  pending_percent: number
+  config_version: number
+  id: number
+  name: string
+  status: string
+  wallet_quota: number
+  rates: Record<string, number>
+  cost: number
+  sales: number
+}
+
+const offersUrl = '/api/organization/distributor-offers'
+const childrenUrl = '/api/reseller/children'
+
+export type DistributorNetworkData = {
+  children: SubReseller[]
+  pending: DistributorOffer[]
+  manage_children: boolean
+  wallet_quota: number
+  catalog: string[]
+  rates: Record<string, number>
+}
+export async function distributorOffers(): Promise<DistributorOffer[]> {
+  return unwrap(
+    await api.get<ApiResp<DistributorOffer[]>>(offersUrl),
+    'Distributor operation unavailable'
+  )
+}
+
+export async function resolveDistributorOffer(
+  id: number,
+  accept: boolean
+): Promise<void> {
+  assertOk(
+    await api.post(offersUrl, { id, accept }),
+    'Distributor operation unavailable'
+  )
+}
+
+export async function listSubResellers(): Promise<DistributorNetworkData> {
+  return unwrap(
+    await api.get<ApiResp<DistributorNetworkData>>(childrenUrl),
+    'Distributor operation unavailable'
+  )
+}
+
+export async function inviteDistributor(
+  user_id: number,
+  name: string,
+  percent: number
+): Promise<void> {
+  assertOk(
+    await api.post(childrenUrl, { user_id, name, percent }),
+    'Distributor operation unavailable'
+  )
+}
+
+export async function cancelDistributorOffer(id: number): Promise<void> {
+  assertOk(
+    await api.post(childrenUrl + '/cancel', { id }),
+    'Distributor operation unavailable'
+  )
+}
+
+export async function grantDistributor(
+  child_id: number,
+  quota: number,
+  request_id: string
+): Promise<void> {
+  assertOk(
+    await api.post(childrenUrl + '/grant', { child_id, quota, request_id }),
+    'Distributor operation unavailable'
+  )
+}
+
+export type DistributorAction =
+  | 'pause'
+  | 'resume'
+  | 'price'
+  | 'wallet_direct'
+  | 'wallet_grant'
+  | 'models'
+  | 'accept_models'
+  | 'decline_models'
+  | 'accept'
+  | 'decline'
+  | 'reclaim'
+export async function changeDistributor(payload: {
+  action: DistributorAction
+  models?: Record<string, number>
+  child_id?: number
+  request_id?: string
+  quota?: number
+  reason?: string
+  percent?: number
+  config_version?: number
+}): Promise<void> {
+  assertOk(
+    await api.post(childrenUrl + '/manage', payload),
+    'Distributor operation unavailable'
+  )
+}
+
+type DistributorMember = {
+  user_id: number
+  username: string
+  status: string
+  created_time: number
+}
+export async function getDistributorTeam(): Promise<DistributorMember[]> {
+  return unwrap(
+    await api.get<ApiResp<DistributorMember[]>>('/api/reseller/team'),
+    'Distributor operation unavailable'
+  )
+}
+
+export async function getDistributorPeriod(from: string, to: string) {
+  return unwrap(
+    await api.get<ApiResp<NonNullable<OrgSelf['month']>>>(
+      '/api/reseller/earnings',
+      { params: { from, to } }
+    ),
+    'Failed to load earnings'
+  )
+}
+
+export type TeamInvitation = {
+  id: number
+  org_id: number
+  user_id: number
+  org_name: string
+  expires_at: number
+}
+export async function teamInvitations(sent: boolean) {
+  return unwrap(
+    await api.get<ApiResp<TeamInvitation[]>>(
+      '/api/organization/distributor-team',
+      { params: { sent } }
+    ),
+    'Distributor operation unavailable'
+  )
+}
+export async function manageTeam(
+  action: import('@/features/auth/secure-verification/types').DistributorTeamAction,
+  proof: string
+) {
+  assertOk(
+    await api.post('/api/organization/distributor-team', action, {
+      headers: { 'X-Security-Proof': proof },
+    }),
+    'Distributor operation unavailable'
+  )
 }

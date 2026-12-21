@@ -17,17 +17,16 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { useQuery } from '@tanstack/react-query'
+import i18next from 'i18next'
 import { ListChecks, RefreshCw } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
-
-import { ErrorState } from '@/components/error-state'
+import { createServerError } from '@/lib/server-error-message'
+import { cn } from '@/lib/utils'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
+import { ErrorState } from '@/components/error-state'
 import { listSystemTasks } from '@/features/system-settings/api'
-import { createServerError } from '@/lib/server-error-message'
-import { cn } from '@/lib/utils'
-
 import { SystemTaskHistory } from './system-task-history'
 import { SystemTasksTable } from './system-tasks-table'
 
@@ -40,7 +39,10 @@ export function SystemTasksPanel() {
     queryFn: async () => {
       const res = await listSystemTasks(100, { scope: 'active' })
       if (!res.success || !Array.isArray(res.data)) {
-        throw createServerError(res, t('We could not load system tasks.'))
+        throw createServerError(
+          res,
+          i18next.t('We could not load system tasks.')
+        )
       }
       return res.data
     },

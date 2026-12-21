@@ -16,9 +16,11 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
+import { z } from 'zod'
 import { createFileRoute, redirect } from '@tanstack/react-router'
 import { useAuthStore } from '@/stores/auth-store'
 import { ROLE } from '@/lib/roles'
+import { customerSections } from '@/components/layout/config/admin-workspace'
 import { OrganizationsAdmin } from '@/features/organizations-admin'
 
 // Organizations (enterprises, distributors, their customers) are business
@@ -35,5 +37,20 @@ export const Route = createFileRoute('/_authenticated/organizations/')({
       })
     }
   },
-  component: OrganizationsAdmin,
+  validateSearch: z.object({
+    section: z.enum(customerSections).optional().catch(undefined),
+    orgId: z.number().int().positive().optional().catch(undefined),
+  }),
+  component: OrganizationPage,
 })
+
+function OrganizationPage() {
+  const { section = 'directory', orgId } = Route.useSearch()
+  return (
+    <OrganizationsAdmin
+      key={section + '-' + orgId}
+      section={section}
+      orgId={orgId}
+    />
+  )
+}

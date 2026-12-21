@@ -27,6 +27,9 @@ distributor.model_not_found: "Model {{.Model}} is not configured for any group a
 distributor.no_available_channel: "No available channel for model {{.Model}} under group {{.Group}} (distributor)"
 distributor.no_available_channel_task_plugin: "No available channel for model {{.Model}} under group {{.Group}}: the model is claimed by a task plugin, which has no enabled channel serving it (distributor)"
 distributor.invalid_request_parse_model: "unable to parse model"
+# Fork: distributor pricing and availability.
+quota.distributor_unavailable: "Distributor or model unavailable"
+quota.distributor_price: "Distributor price below cost. Contact your distributor."
 quota.user_insufficient: "Insufficient user quota, remaining quota: {{.Remaining}}"
 quota.pre_consume_insufficient: "Not enough quota to pre-consume for this request: {{.Remaining}} remaining, {{.Required}} required"
 quota.subscription_insufficient: "Subscription quota is insufficient or no subscription is configured: {{.Error}}"
@@ -44,6 +47,7 @@ relay.access_token_unsupported: "Access tokens are not supported here"
 relay.request_rejected: "Request rejected by policy"
 relay.request_plugin_failed: "A request plugin failed"
 relay.response_rejected: "Response stopped by policy"
+relay.upstream_no_output: "The upstream ended the response without returning anything"
 
 # Emails and the name of the token created at registration
 user.default_token_name: "{{.Username}}'s initial token"

@@ -16,9 +16,8 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import type { ColumnFiltersState, OnChangeFn } from '@tanstack/react-table'
 import * as React from 'react'
-
+import type { ColumnFiltersState, OnChangeFn } from '@tanstack/react-table'
 import { useDebounce } from '@/hooks/use-debounce'
 
 type UseDebouncedColumnFilterOptions = {
@@ -43,12 +42,13 @@ export function useDebouncedColumnFilter({
   const isComposingRef = React.useRef(false)
   const debouncedValue = useDebounce(pendingValue, delay)
   const onColumnFiltersChangeRef = React.useRef(onColumnFiltersChange)
-  onColumnFiltersChangeRef.current = onColumnFiltersChange
+  React.useLayoutEffect(() => {
+    onColumnFiltersChangeRef.current = onColumnFiltersChange
+  }, [onColumnFiltersChange])
 
   React.useEffect(() => {
     // Keep the input aligned when URL state changes outside the local field.
     if (!isComposingRef.current) {
-      // eslint-disable-next-line react-hooks/set-state-in-effect
       setInputValue(value)
     }
     // eslint-disable-next-line react-hooks/set-state-in-effect

@@ -7,7 +7,10 @@ import (
 	"testing"
 
 	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/middleware"
 	"github.com/QuantumNous/new-api/model"
+	"github.com/QuantumNous/new-api/service"
+	"github.com/QuantumNous/new-api/setting"
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -138,4 +141,77 @@ func TestAdminGetResellerModelUpstreams(t *testing.T) {
 	assert.True(t, seedance.Upstreams[1].Bound)
 	require.NotNil(t, seedance.Upstreams[1].Priority)
 	assert.Equal(t, int64(10), *seedance.Upstreams[1].Priority)
+}
+
+func TestDistributorActivationAndCatalog(t *testing.T) {
+	user, legacy := setupAccessTokenAudit(t)
+	db := model.DB
+	require.NoError(t, db.AutoMigrate(&model.Organization{}, &model.ResellerAdmin{}, &model.SubResellerOffer{}, &model.OrgAuditLog{}, &model.Token{}, &model.WorkspaceToken{}, &model.Channel{}, &model.Ability{}, &model.ResellerRouting{}))
+	parent := model.Organization{Name: "Primary", WholesaleRatios: `{"*":0.6}`, Type: model.OrgTypeReseller, Status: model.OrgStatusActive}
+	require.NoError(t, db.Create(&parent).Error)
+	previous := setting.ResellerRoutingEnabled
+	setting.ResellerRoutingEnabled = true
+	t.Cleanup(func() {
+		setting.ResellerRoutingEnabled = previous
+		model.InvalidateResellerRoutingCache(parent.Id)
+
+	})
+	channel := model.Channel{Name: "Tier", Type: 1, Status: common.ChannelStatusEnabled, Models: "gpt-4o-gizmo-123,hidden"}
+	require.NoError(t, db.Create(&channel).Error)
+	require.NoError(t, model.SaveResellerRouting(&model.ResellerRouting{ResellerOrgId: parent.Id, ChannelIdList: []int{channel.Id}}))
+	require.NoError(t, db.Model(&parent).Update("allowed_models", `["gpt-4o-gizmo-*"]`).Error)
+	offer := model.SubResellerOffer{ParentId: parent.Id, UserId: user.Id, Name: "Secondary", Percent: 80, ExpiresAt: common.GetTimestamp() + 3600}
+	require.NoError(t, db.Create(&offer).Error)
+	identity, jwt := createAccessTokenTestSession(t, user.Id, common.GetUUID())
+	other, _ := createAccessTokenTestSession(t, user.Id, common.GetUUID())
+	router := gin.New()
+	const path = "/api/organization/distributor-offers"
+	router.POST(path, middleware.UserAuth(), ResolveDistributorOffer)
+	router.PUT("/admin/:id", AdminUpdateOrganization)
+	const team = "/api/reseller/team"
+	router.GET(team, middleware.UserAuth(), MyDistributorTeam)
+	require.NoError(t, db.Create(&model.ResellerAdmin{UserId: user.Id, ResellerOrgId: parent.Id, Status: model.OrgStatusActive}).Error)
+	roster := accessTokenRequest(router, http.MethodGet, team+"?org_id=999", jwt, "", "")
+	require.Contains(t, roster.Body.String(), `"success":true`)
+	assert.Contains(t, roster.Body.String(), user.Username)
+	assert.NotContains(t, roster.Body.String(), `"email"`)
+	deniedTeam := accessTokenRequest(router, http.MethodGet, team, legacy, "", "")
+	assert.NotContains(t, deniedTeam.Body.String(), `"success":true`)
+	require.NoError(t, db.Where("user_id = ?", user.Id).Delete(&model.ResellerAdmin{}).Error)
+	assert.NotContains(t, accessTokenRequest(router, http.MethodGet, team, jwt, "", "").Body.String(), `"success":true`)
+	body := `{"id":` + strconv.Itoa(offer.Id) + `,"accept":true}`
+	denied := accessTokenRequest(router, http.MethodPost, path, legacy, "", body)
+	assert.NotContains(t, denied.Body.String(), `"success":true`)
+	resp := accessTokenRequest(router, http.MethodPost, path, jwt, "", body)
+	require.Contains(t, resp.Body.String(), `"success":true`)
+	for _, id := range []service.AuthIdentity{identity, other} {
+		_, _, err := service.ValidateLoginSession(id)
+		require.ErrorIs(t, err, service.ErrLoginSessionRevoked)
+	}
+	replay := accessTokenRequest(router, http.MethodPost, path, jwt, "", body)
+	assert.NotContains(t, replay.Body.String(), `"success":true`)
+	child, err := model.GetResellerAdminOrg(user.Id)
+	require.NoError(t, err)
+	require.NotNil(t, child)
+	t.Cleanup(func() { model.InvalidateResellerRoutingCache(child.Id) })
+	assert.Empty(t, child.AllowedModels)
+	assert.Equal(t, []string{"gpt-4o-gizmo-123"}, resellerOfferableModels(child, "tier"))
+	require.NoError(t, db.Model(&parent).Update("allowed_models", "").Error)
+	assert.ElementsMatch(t, []string{"hidden", "gpt-4o-gizmo-123"}, resellerOfferableModels(child, "tier"))
+	require.NoError(t, db.Model(&parent).Update("wholesale_ratios", `{"*":0.6,"hidden":0.95}`).Error)
+	assert.Equal(t, []string{"gpt-4o-gizmo-123"}, resellerOfferableModels(child, "tier"))
+	child.ModelScope = "none"
+	assert.Empty(t, resellerOfferableModels(child, "tier"))
+	require.NoError(t, db.AutoMigrate(&model.OrgAccount{}, &model.ResellerCustomerLink{}))
+	edit := "/admin/" + strconv.Itoa(child.Id)
+	saved := accessTokenRequest(router, http.MethodPut, edit, "", "", `{"remark":"operations","config_version":0}`)
+	require.Contains(t, saved.Body.String(), `"success":true`)
+	stale := accessTokenRequest(router, http.MethodPut, edit, "", "", `{"remark":"stale","config_version":0}`)
+	assert.NotContains(t, stale.Body.String(), `"success":true`)
+	after, err := model.GetOrganizationById(child.Id)
+	require.NoError(t, err)
+	assert.Equal(t, "operations", after.Remark)
+	assert.Equal(t, "inherit", after.ModelScope)
+	assert.Equal(t, child.WholesaleRatios, after.WholesaleRatios)
+	assert.Equal(t, parent.Id, model.DistributorRouteID(after.Id, after.ParentResellerId))
 }

@@ -16,23 +16,15 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { zodResolver } from '@hookform/resolvers/zod'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useRef, useState } from 'react'
 import { useForm } from 'react-hook-form'
+import { zodResolver } from '@hookform/resolvers/zod'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import i18next from 'i18next'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
-
-import { ConfirmDialog } from '@/components/confirm-dialog'
-import {
-  sideDrawerContentClassName,
-  sideDrawerFooterClassName,
-  sideDrawerFormClassName,
-  sideDrawerHeaderClassName,
-} from '@/components/drawer-layout'
-import { ErrorState } from '@/components/error-state'
-import { LoadingState } from '@/components/loading-state'
-import { LobeIconField } from '@/components/lobe-icon-field'
+import { formatTimestampToDate } from '@/lib/format'
+import { createServerError } from '@/lib/server-error-message'
 import { Button } from '@/components/ui/button'
 import {
   Form,
@@ -53,9 +45,16 @@ import {
 } from '@/components/ui/sheet'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Textarea } from '@/components/ui/textarea'
-import { formatTimestampToDate } from '@/lib/format'
-import { createServerError } from '@/lib/server-error-message'
-
+import { ConfirmDialog } from '@/components/confirm-dialog'
+import {
+  sideDrawerContentClassName,
+  sideDrawerFooterClassName,
+  sideDrawerFormClassName,
+  sideDrawerHeaderClassName,
+} from '@/components/drawer-layout'
+import { ErrorState } from '@/components/error-state'
+import { LoadingState } from '@/components/loading-state'
+import { LobeIconField } from '@/components/lobe-icon-field'
 import { createVendor, getVendor, updateVendor } from '../../api'
 import { vendorsQueryKeys } from '../../lib'
 import {
@@ -85,10 +84,10 @@ export function VendorMutateDialog(props: {
   const query = useQuery({
     queryKey: vendorsQueryKeys.detail(id ?? 0),
     queryFn: async () => {
-      if (!id) throw new Error(t('Select a saved vendor.'))
+      if (!id) throw new Error(i18next.t('Select a saved vendor.'))
       const response = await getVendor(id)
       if (!response.success || !response.data) {
-        throw createServerError(response, t('Failed to load vendor'))
+        throw createServerError(response, i18next.t('Failed to load vendor'))
       }
       return response.data
     },

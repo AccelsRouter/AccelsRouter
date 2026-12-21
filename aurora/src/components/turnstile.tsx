@@ -17,13 +17,15 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { useEffect, useRef } from 'react'
+import { useTranslation } from 'react-i18next'
+
+import { Alert, AlertDescription } from '@/components/ui/alert'
 
 declare global {
   interface Window {
     turnstile?: {
       render: (element: HTMLElement, options: Record<string, unknown>) => string
-      reset: (widgetId?: string) => void
-      remove: (widgetId?: string) => void
+      remove: (widgetId: string) => void
     }
   }
 }
@@ -32,13 +34,6 @@ interface TurnstileProps {
   siteKey: string
   onVerify: (token: string) => void
   onExpire?: () => void
-  /**
-   * Increment this to force the widget to issue a fresh single-use token.
-   * Turnstile tokens are one-time; after each protected request the caller
-   * must reset the widget or Cloudflare rejects the reused token with
-   * `timeout-or-duplicate`.
-   */
-  resetSignal?: number
   className?: string
 }
 
@@ -46,26 +41,28 @@ export function Turnstile({
   siteKey,
   onVerify,
   onExpire,
-  resetSignal,
   className,
 }: TurnstileProps) {
+  const { t } = useTranslation()
   const ref = useRef<HTMLDivElement | null>(null)
-  const widgetIdRef = useRef<string | null>(null)
   // Keep callbacks in refs so the render effect stays stable (only depends on
   // siteKey) and never re-renders the widget on every parent re-render.
   const onVerifyRef = useRef(onVerify)
   const onExpireRef = useRef(onExpire)
-  onVerifyRef.current = onVerify
-  onExpireRef.current = onExpire
+  useEffect(() => {
+    onVerifyRef.current = onVerify
+    onExpireRef.current = onExpire
+  }, [onVerify, onExpire])
 
   useEffect(() => {
-    let cancelled = false
-
+    if (!siteKey) return
+    let widgetId: string | undefined
+    let script: HTMLScriptElement | null = null
     const render = () => {
-      if (cancelled || !ref.current || !window.turnstile) return
-      if (widgetIdRef.current) return
+      if (!ref.current || !window.turnstile) return
+      if (widgetId) return
       try {
-        widgetIdRef.current = window.turnstile.render(ref.current, {
+        widgetId = window.turnstile.render(ref.current, {
           sitekey: siteKey,
           callback: (token: string) => onVerifyRef.current(token),
           'error-callback': () => onExpireRef.current?.(),
@@ -79,53 +76,34 @@ export function Turnstile({
     if (window.turnstile) {
       render()
     } else {
-      const scriptId = 'cf-turnstile'
-      let script = document.getElementById(
-        scriptId
-      ) as HTMLScriptElement | null
+      // A previous page may have started loading the script before navigation.
+      script = document.querySelector<HTMLScriptElement>('#cf-turnstile')
       if (!script) {
         script = document.createElement('script')
-        script.id = scriptId
+        script.id = 'cf-turnstile'
         script.src =
           'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit'
         script.async = true
         script.defer = true
         document.head.appendChild(script)
       }
-      // Attach to load even if the script element already exists (a second
-      // widget mounting while the shared script is still loading).
-      script.addEventListener('load', render)
+      script.addEventListener('load', render, { once: true })
     }
-
     return () => {
-      cancelled = true
-      if (widgetIdRef.current && window.turnstile?.remove) {
-        try {
-          window.turnstile.remove(widgetIdRef.current)
-        } catch {
-          /* empty */
-        }
-        widgetIdRef.current = null
-      }
+      script?.removeEventListener('load', render)
+      if (widgetId) window.turnstile?.remove(widgetId)
     }
   }, [siteKey])
 
-  // Reset the widget on demand to obtain a fresh single-use token. Skip the
-  // initial mount (nothing consumed yet).
-  const isFirstReset = useRef(true)
-  useEffect(() => {
-    if (isFirstReset.current) {
-      isFirstReset.current = false
-      return
-    }
-    if (widgetIdRef.current && window.turnstile?.reset) {
-      try {
-        window.turnstile.reset(widgetIdRef.current)
-      } catch {
-        /* empty */
-      }
-    }
-  }, [resetSignal])
+  if (!siteKey) {
+    return (
+      <Alert variant='destructive'>
+        <AlertDescription>
+          {t('Turnstile is enabled but site key is empty.')}
+        </AlertDescription>
+      </Alert>
+    )
+  }
 
   return <div ref={ref} className={className} />
 }

@@ -16,27 +16,18 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { zodResolver } from '@hookform/resolvers/zod'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useRef, useState } from 'react'
 import { useForm } from 'react-hook-form'
+import { zodResolver } from '@hookform/resolvers/zod'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import i18next from 'i18next'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
-
-import { ConfirmDialog } from '@/components/confirm-dialog'
 import {
-  SideDrawerSection,
-  sideDrawerContentClassName,
-  sideDrawerFooterClassName,
-  sideDrawerFormClassName,
-  sideDrawerHeaderClassName,
-  sideDrawerSwitchItemClassName,
-} from '@/components/drawer-layout'
-import { ErrorState } from '@/components/error-state'
-import { JsonEditor } from '@/components/json-editor'
-import { LoadingState } from '@/components/loading-state'
-import { LobeIconField } from '@/components/lobe-icon-field'
-import { TagInput } from '@/components/tag-input'
+  requireServerSuccess,
+  createServerError,
+  getServerErrorMessage,
+} from '@/lib/server-error-message'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Combobox } from '@/components/ui/combobox'
@@ -63,13 +54,21 @@ import {
 import { Switch } from '@/components/ui/switch'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Textarea } from '@/components/ui/textarea'
-import { ModelPricingPanel } from '@/features/model-pricing/model-pricing-panel'
+import { ConfirmDialog } from '@/components/confirm-dialog'
 import {
-  requireServerSuccess,
-  createServerError,
-  getServerErrorMessage,
-} from '@/lib/server-error-message'
-
+  SideDrawerSection,
+  sideDrawerContentClassName,
+  sideDrawerFooterClassName,
+  sideDrawerFormClassName,
+  sideDrawerHeaderClassName,
+  sideDrawerSwitchItemClassName,
+} from '@/components/drawer-layout'
+import { ErrorState } from '@/components/error-state'
+import { JsonEditor } from '@/components/json-editor'
+import { LoadingState } from '@/components/loading-state'
+import { LobeIconField } from '@/components/lobe-icon-field'
+import { TagInput } from '@/components/tag-input'
+import { ModelPricingPanel } from '@/features/model-pricing/model-pricing-panel'
 import { createModel, updateModel, getModel, getVendors } from '../../api'
 import { getNameRuleOptions, ENDPOINT_TEMPLATES } from '../../constants'
 import { modelsQueryKeys, vendorsQueryKeys } from '../../lib'
@@ -131,10 +130,10 @@ export function ModelMutateDrawer(props: {
   const modelQuery = useQuery({
     queryKey: modelsQueryKeys.detail(currentRow?.id ?? 0),
     queryFn: async () => {
-      if (!currentRow?.id) throw new Error(t('Model ID is required'))
+      if (!currentRow?.id) throw new Error(i18next.t('Model ID is required'))
       const response = await getModel(currentRow.id)
       if (!response.success || !response.data) {
-        throw createServerError(response, t('Failed to load model'))
+        throw createServerError(response, i18next.t('Failed to load model'))
       }
       return response.data
     },

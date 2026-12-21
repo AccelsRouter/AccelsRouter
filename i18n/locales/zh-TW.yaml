@@ -28,6 +28,9 @@ distributor.model_not_found: "目前請求可用的分組中未設定模型 {{.M
 distributor.no_available_channel: "分組 {{.Group}} 下模型 {{.Model}} 無可用管道（distributor）"
 distributor.no_available_channel_task_plugin: "分組 {{.Group}} 下模型 {{.Model}} 無可用管道：該模型由任務插件認領，但目前沒有啟用的管道可服務此模型（distributor）"
 distributor.invalid_request_parse_model: "無法解析模型"
+# Fork: distributor pricing and availability.
+quota.distributor_unavailable: "經銷商或模型無法使用"
+quota.distributor_price: "經銷價格低於成本，請聯絡經銷商調整。"
 quota.user_insufficient: "使用者額度不足，剩餘額度：{{.Remaining}}"
 quota.pre_consume_insufficient: "預扣費額度失敗，使用者剩餘額度：{{.Remaining}}，需要預扣費額度：{{.Required}}"
 quota.subscription_insufficient: "訂閱額度不足或未設定訂閱：{{.Error}}"
@@ -45,6 +48,7 @@ relay.access_token_unsupported: "暫不支援使用 access token"
 relay.request_rejected: "請求被策略拒絕"
 relay.request_plugin_failed: "請求處理插件執行失敗"
 relay.response_rejected: "回覆被策略中止"
+relay.upstream_no_output: "上游沒有回傳任何內容就結束了回應"
 
 # Emails and the name of the token created at registration
 user.default_token_name: "{{.Username}}的初始令牌"

@@ -190,13 +190,15 @@ export async function listResellerBindRequests(): Promise<BindRequest[]> {
 
 export type BindInviteResult = {
   invited_email: string
+  customer_user_id?: number
   emailed: boolean
   // Set only when no email could be sent: the link to hand over.
   code: string
 }
 
 export async function inviteExistingCustomer(body: {
-  email: string
+  email?: string
+  invitee?: string
   discounts: Record<string, number>
 }): Promise<BindInviteResult> {
   const res = await api.post<ApiResp<BindInviteResult>>(

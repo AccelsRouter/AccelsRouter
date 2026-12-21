@@ -166,7 +166,7 @@ function ExpectedCost(props: {
       props.billed > expected.highest * 1.01 + 0.01)
   const margin = props.revenue - expected.highest
   const notes = (expected.prices ?? []).map((price) => {
-    let values: Record<string, unknown> = {}
+    let values: Record<string, unknown>
     try {
       values = JSON.parse(price.pricing)
     } catch {
@@ -499,7 +499,7 @@ function downloadComparison(report: UpstreamBillReport, rate: number) {
         .join(',')
     ),
   ]
-  const blob = new Blob([`﻿${lines.join('\n')}`], {
+  const blob = new Blob([`\uFEFF${lines.join('\n')}`], {
     type: 'text/csv;charset=utf-8',
   })
   const url = window.URL.createObjectURL(blob)
@@ -584,7 +584,12 @@ export function UpstreamBillDialog(props: {
     },
     onSuccess: (data) => {
       setReport(data)
-      if (source === 'byteplus' && bpSaveCreds && bpAccessKey.trim() && bpSecretKey.trim()) {
+      if (
+        source === 'byteplus' &&
+        bpSaveCreds &&
+        bpAccessKey.trim() &&
+        bpSecretKey.trim()
+      ) {
         setBpAccessKey('')
         setBpSecretKey('')
         queryClient.invalidateQueries({
@@ -713,7 +718,8 @@ export function UpstreamBillDialog(props: {
                   {savedBpCreds.data?.configured ? (
                     <div className='flex items-center gap-2'>
                       <span className='text-muted-foreground font-mono'>
-                        {t('Saved for this channel')}: {savedBpCreds.data.access_key}
+                        {t('Saved for this channel')}:{' '}
+                        {savedBpCreds.data.access_key}
                       </span>
                       <Button
                         type='button'

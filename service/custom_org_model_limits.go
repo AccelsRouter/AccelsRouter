@@ -89,6 +89,11 @@ func AcquireOrgModelLimits(ctx context.Context, payer *model.OrgPayerInfo, model
 			limit:      lim,
 		})
 	}
+	if payer.ParentResellerId > 0 {
+		if key, lim, ok := resolveOrgModelLimit(payer.ParentModelLimits, modelName); ok {
+			layers = append(layers, layer{orgID: payer.ParentResellerId, isReseller: true, bucketKey: key, limit: lim})
+		}
+	}
 	if payer.ResellerOrgId > 0 && payer.ResellerOrgId != payer.OrgId {
 		if keyModel, lim, ok := resolveOrgModelLimit(payer.ResellerModelLimits, modelName); ok {
 			layers = append(layers, layer{
@@ -351,4 +356,16 @@ func RecordOrgModelUsageForLimits(orgID, resellerOrgID int, modelName string, to
 	if resellerOrgID > 0 && resellerOrgID != orgID {
 		recordLayer(resellerOrgID, costQuota)
 	}
+}
+
+// CatalogModelLimits exposes only limits that apply to this customer's
+// catalog, including canonical aliases used at request time.
+func CatalogModelLimits(limits map[string]model.OrgModelLimit, catalog []string) map[string]model.OrgModelLimit {
+	out := make(map[string]model.OrgModelLimit)
+	for _, name := range catalog {
+		if _, limit, ok := resolveOrgModelLimit(limits, name); ok {
+			out[name] = limit
+		}
+	}
+	return out
 }

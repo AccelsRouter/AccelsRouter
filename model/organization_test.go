@@ -850,15 +850,18 @@ func TestDirectFundedCustomerTopsUpItsOwnWallet(t *testing.T) {
 	assert.Empty(t, none)
 	fresh, err = GetOrganizationById(customer.Id)
 	require.NoError(t, err)
-	assert.Equal(t, 0, fresh.WalletQuota, "the wallet gives back what it holds and stops at zero")
+	assert.Equal(t, -1000, fresh.WalletQuota, "spent principal is repaid by the next credit")
 	assert.Equal(t, 7, getUserQuotaForPaymentGuardTest(t, payer.Id))
 	ledger, _, err = ListOrgLedger(customer.Id, 0, 10)
 	require.NoError(t, err)
-	require.Len(t, ledger, 3)
+	require.Len(t, ledger, 4)
+	assert.Equal(t, LedgerTypeReversalDebt, ledger[0].Type)
+	assert.Equal(t, 1000, ledger[0].Quota)
+	ledger = ledger[1:]
 	assert.Equal(t, LedgerTypeChargeback, ledger[0].Type)
 	assert.Equal(t, 500, ledger[0].Quota)
 	assert.Equal(t, reversible.TradeNo, ledger[0].TradeNo)
-	require.NoError(t, PlatformCreditOrg(customer.Id, 2*500, 1, "restore", "test"))
+	require.NoError(t, PlatformCreditOrg(customer.Id, 4*500, 1, "restore", "test"))
 
 	// A chargeback an administrator registers on another channel's order
 	// works the same way, once, and only for an organization's payment.

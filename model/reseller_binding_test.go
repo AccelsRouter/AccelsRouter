@@ -481,3 +481,42 @@ func TestPrepaidResellerBinding(t *testing.T) {
 	_, err = ApplyToReseller(joinCode.Code, directOwner.Id, "")
 	require.ErrorIs(t, err, ErrBindPrepaidZeroBalance)
 }
+
+func TestResellerBindInviteByUser(t *testing.T) {
+	f := newBindFixture(t)
+
+	// User without an email address.
+	noEmail := &User{Username: "bind_noemail", Email: "", Status: common.UserStatusEnabled, AffCode: "bind-noemail-aff"}
+	require.NoError(t, DB.Create(noEmail).Error)
+
+	req, err := CreateResellerBindInviteByUser(f.reseller.Id, 1, noEmail, `{"gpt-":0.9}`, "")
+	require.NoError(t, err)
+	assert.Equal(t, noEmail.Id, req.CustomerUserId)
+	assert.Empty(t, req.InvitedEmail)
+
+	// Duplicate open invite to the same user is rejected.
+	_, err = CreateResellerBindInviteByUser(f.reseller.Id, 1, noEmail, "", "")
+	require.ErrorIs(t, err, ErrBindAlreadyInvited)
+
+	// Unanswered invite appears in the user's open bind requests.
+	openReqs, err := OpenResellerBindRequestsOfUser(noEmail.Id)
+	require.NoError(t, err)
+	require.Len(t, openReqs, 1)
+	assert.Equal(t, req.Id, openReqs[0].Id)
+
+	// Another user cannot accept this invitation.
+	stranger := f.user("bind-uid-stranger", 0)
+	_, err = AcceptResellerBinding(req.Code, stranger.Id, "Stranger Org", false)
+	require.Error(t, err)
+
+	// An unanswered invite from another reseller must NOT block accepting this one.
+	rival := mustCreateOrg(t, "Bind Rival Reseller", OrgTypeReseller, 0)
+	require.NoError(t, UpdateOrganizationFields(rival.Id, map[string]any{"direct_pay_enabled": true}))
+	_, err = CreateResellerBindInviteByUser(rival.Id, 1, noEmail, "", "")
+	require.NoError(t, err)
+
+	done, err := AcceptResellerBinding(req.Code, noEmail.Id, "NoEmail Org", false)
+	require.NoError(t, err)
+	assert.Equal(t, BindStatusCompleted, done.Status)
+	assert.Equal(t, f.reseller.Id, f.resellerOf(done.CustomerOrgId))
+}

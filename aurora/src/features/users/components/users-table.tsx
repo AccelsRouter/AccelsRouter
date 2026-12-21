@@ -16,12 +16,18 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
+import { useMemo, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { getRouteApi } from '@tanstack/react-router'
 import type { OnChangeFn, SortingState } from '@tanstack/react-table'
-import { useMemo, useState } from 'react'
+import { useMediaQuery } from '@/hooks'
+import i18next from 'i18next'
 import { useTranslation } from 'react-i18next'
-
+import {
+  createServerError,
+  requireServerSuccess,
+} from '@/lib/server-error-message'
+import { useTableUrlState } from '@/hooks/use-table-url-state'
 import {
   DISABLED_ROW_DESKTOP,
   DISABLED_ROW_MOBILE,
@@ -29,13 +35,6 @@ import {
   useDataTable,
 } from '@/components/data-table'
 import { adminUserOrgRelations } from '@/features/organizations-admin/api'
-import { useMediaQuery } from '@/hooks'
-import { useTableUrlState } from '@/hooks/use-table-url-state'
-import {
-  createServerError,
-  requireServerSuccess,
-} from '@/lib/server-error-message'
-
 import { getGroups, getUsers, searchUsers } from '../api'
 import {
   USER_STATUS,
@@ -136,18 +135,18 @@ export function UsersTable() {
       pagination.pageIndex + 1,
       pagination.pageSize,
       globalFilter,
-      statusFilter,
-      roleFilter,
-      groupFilter,
+      statusFilter[0],
+      roleFilter[0],
+      groupFilter[0],
       sortParams,
       refreshTrigger,
     ],
     queryFn: async () => {
       const hasFilter = globalFilter?.trim()
       const hasColumnFilter =
-        statusFilter.length > 0 ||
-        roleFilter.length > 0 ||
-        groupFilter.length > 0
+        Boolean(statusFilter[0]) ||
+        Boolean(roleFilter[0]) ||
+        Boolean(groupFilter[0])
       const params = {
         p: pagination.pageIndex + 1,
         page_size: pagination.pageSize,
@@ -168,7 +167,9 @@ export function UsersTable() {
       if (!result.success) {
         throw createServerError(
           result,
-          t(hasFilter ? 'Failed to search users' : 'Failed to load users')
+          i18next.t(
+            hasFilter ? 'Failed to search users' : 'Failed to load users'
+          )
         )
       }
 
@@ -259,6 +260,7 @@ export function UsersTable() {
               value: group,
             })),
             singleSelect: true,
+            translateOptionLabels: false,
           },
         ],
       }}

@@ -374,14 +374,18 @@ func reconResellerDiscounts(from, to int64) ([]ReconResellerRow, int64, int64, e
 	type agg struct{ std, charged, cost, req int64 }
 	byReseller := map[int]*agg{}
 	for _, r := range dailyRows {
-		a := byReseller[r.ResellerOrgId]
+		payer, cost, charged := r.ResellerOrgId, r.CostQuota, r.ChargedQuota
+		if r.ParentResellerId > 0 {
+			payer, cost, charged = r.ParentResellerId, r.ParentCostQuota, r.CostQuota
+		}
+		a := byReseller[payer]
 		if a == nil {
 			a = &agg{}
-			byReseller[r.ResellerOrgId] = a
+			byReseller[payer] = a
 		}
 		a.std += r.StandardQuota
-		a.charged += r.ChargedQuota
-		a.cost += r.CostQuota
+		a.charged += charged
+		a.cost += cost
 		a.req += r.Requests
 	}
 	rows := make([]ReconResellerRow, 0, len(byReseller))

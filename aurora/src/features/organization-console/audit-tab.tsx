@@ -21,7 +21,6 @@ Audit tab of the organization console — a paged, read-only view of the
 organization's audit log entries.
 */
 import { useState } from 'react'
-
 import { listOrgAudit } from './api'
 import { AuditPanel } from './audit-panel'
 
@@ -30,7 +29,7 @@ export function AuditTab() {
 
   return (
     <AuditPanel
-      queryKey={['org-audit', page]}
+      queryKey={['org-audit']}
       queryFn={listOrgAudit}
       page={page}
       onPageChange={setPage}

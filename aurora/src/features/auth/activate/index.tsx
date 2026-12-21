@@ -25,6 +25,7 @@ use, valid 7 days.
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
+import i18next from 'i18next'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import { api } from '@/lib/api'
@@ -60,7 +61,9 @@ export function AccountActivation({ code }: { code?: string }) {
         { skipErrorHandler: true, skipBusinessError: true }
       )
       if (!res.data?.success || !res.data.data)
-        throw new Error(res.data?.message || t('Invalid activation link'))
+        throw new Error(
+          res.data?.message || i18next.t('Invalid activation link')
+        )
       return res.data.data
     },
     enabled: Boolean(code),

@@ -1548,8 +1548,8 @@ func TestTaskPluginSwitchOnPathsRejectRoutingConflicts(t *testing.T) {
 		setupTaskPluginFactoryDisableTest(t)
 		cleanupTaskPluginControllerRuntime(t, "kling-rival")
 		require.Contains(t, postTaskPluginStatus(t, "kling", "", `{"enabled":false}`).Body.String(), `"success":true`)
-		// With the built-in off, another plugin may take its model name.
-		require.Contains(t, postTaskPluginUpload(t, map[string]any{"source": taskPluginControllerModelSource("kling-rival", "1.0.0", "KLING-V3")}).Body.String(), `"success":true`)
+		// Fork: use a Kling-exclusive alias. Baidu also serves kling-v3.
+		require.Contains(t, postTaskPluginUpload(t, map[string]any{"source": taskPluginControllerModelSource("kling-rival", "1.0.0", "KLING-VIDEO-V3")}).Body.String(), `"success":true`)
 
 		recorder := postTaskPluginStatus(t, "kling", "", `{"enabled":true}`)
 		assert.Contains(t, recorder.Body.String(), `"success":false`)
@@ -1620,8 +1620,8 @@ func TestTaskPluginSwitchOnPathsRejectRoutingConflicts(t *testing.T) {
 		const overrideVersion = "9.9.9-no-channel-type"
 		overrideSource := taskPluginControllerTestSource("kling", overrideVersion)
 		require.Contains(t, postTaskPluginUpload(t, map[string]any{"source": overrideSource}).Body.String(), `"success":true`)
-		// The override serving kling does not declare kling-v3, so the rival may.
-		require.Contains(t, postTaskPluginUpload(t, map[string]any{"source": taskPluginControllerModelSource("kling-rival", "1.0.0", "KLING-V3")}).Body.String(), `"success":true`)
+		// The override serving kling does not declare kling-video-v3, so the rival may.
+		require.Contains(t, postTaskPluginUpload(t, map[string]any{"source": taskPluginControllerModelSource("kling-rival", "1.0.0", "KLING-VIDEO-V3")}).Body.String(), `"success":true`)
 
 		recorder := deleteTaskPluginVersionRequest(t, "kling", overrideVersion)
 		assert.Contains(t, recorder.Body.String(), `"success":false`)

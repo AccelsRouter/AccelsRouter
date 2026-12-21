@@ -18,8 +18,12 @@ import { Button } from '@/components/ui/button'
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
 import { ConfirmDialog } from '@/components/confirm-dialog'
 import { Td, Th, fmtTime } from '@/features/organization-console/shared'
-import { adminListBindRequests, adminReviewBindRequest } from './api'
-import type { BindRequest, BindStatus } from './api'
+import {
+  adminListBindRequests,
+  adminReviewBindRequest,
+  type BindRequest,
+  type BindStatus,
+} from './api'
 import { BindStatusBadge, OfferLine } from './status'
 
 const PAGE_SIZE = 20

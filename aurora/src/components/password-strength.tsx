@@ -16,18 +16,16 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
+import { useEffect, useMemo, useState } from 'react'
 import { Check, X } from 'lucide-react'
 import { motion, useReducedMotion } from 'motion/react'
-import { useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-
 import { MOTION_TRANSITION } from '@/lib/motion'
 import {
   ACCOUNT_PASSWORD_MAX_LENGTH,
   ACCOUNT_PASSWORD_MIN_LENGTH,
 } from '@/lib/password-policy'
 import { cn } from '@/lib/utils'
-
 import {
   evaluatePasswordStrength,
   getPasswordConfirmationState,
@@ -198,11 +196,10 @@ export function PasswordStrength(props: PasswordStrengthProps) {
     value,
   ])
 
+  if (!announcement && settledAnnouncement) setSettledAnnouncement('')
+
   useEffect(() => {
-    if (!announcement) {
-      setSettledAnnouncement('')
-      return
-    }
+    if (!announcement) return
 
     const timeoutId = window.setTimeout(() => {
       setSettledAnnouncement(announcement)

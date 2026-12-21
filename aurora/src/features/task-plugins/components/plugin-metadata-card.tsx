@@ -17,11 +17,9 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { useTranslation } from 'react-i18next'
-
-import { CopyButton } from '@/components/copy-button'
 import { Badge } from '@/components/ui/badge'
+import { CopyButton } from '@/components/copy-button'
 import { getChannelTypeLabel } from '@/features/channels/lib/channel-utils'
-
 import { getPluginWebsite } from '../lib/plugin-website'
 import type { TaskPluginMeta, TaskPluginParts } from '../types'
 import { PluginEndpoints } from './plugin-endpoints'
@@ -126,6 +124,7 @@ export function PluginMetadataCard(props: PluginMetadataCardProps) {
         <PluginTransformSection
           hooks={props.transformHooks ?? []}
           schema={props.meta.configSchema}
+          scope={props.meta.scope}
         />
       )}
       {hasChannel && (
@@ -157,7 +156,7 @@ export function PluginMetadataCard(props: PluginMetadataCardProps) {
           <PluginRelayRoutes routes={relay} />
         </section>
       )}
-      {props.parts.task && (
+      {(props.parts.task || !!props.meta.routes?.length) && (
         <section className='rounded-lg border p-4' aria-label={t('Endpoints')}>
           <PluginEndpoints
             protocols={props.meta.protocols}

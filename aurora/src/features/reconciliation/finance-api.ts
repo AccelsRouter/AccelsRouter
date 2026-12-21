@@ -85,6 +85,17 @@ export type FinanceBalanceRow = {
 }
 
 export type FinanceReport = {
+  margins: {
+    model: string
+    net: number
+    low_usd: number
+    high_usd: number
+    missing: number[]
+    incomplete: boolean
+  }[]
+  personal_debt: number
+  org_debt: number
+  reversal_debt: number
   from: number
   to: number
   receipts: FinanceReceiptRow[]

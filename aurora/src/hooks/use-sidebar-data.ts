@@ -37,13 +37,11 @@ import {
   MessageSquare,
   PlugZap,
   Radio,
-  Scale,
   ServerCog,
   Settings,
   ShieldCheck,
   Ticket,
   User,
-  Users,
   Wallet,
   Workflow,
 } from 'lucide-react'
@@ -56,6 +54,7 @@ import {
 } from '@/lib/admin-permissions'
 import { ROLE } from '@/lib/roles'
 import { useStatus } from '@/hooks/use-status'
+import { adminWorkspace } from '@/components/layout/config/admin-workspace'
 import {
   type NavItem,
   type SidebarBadges,
@@ -63,8 +62,10 @@ import {
 } from '@/components/layout/types'
 import {
   getOrgContext,
+  getResellerSelf,
   type OrgContext,
 } from '@/features/organization-console/api'
+import { distributorNavigation } from '@/features/reseller-console/navigation'
 
 // The org-context (member/customer type) determines which sidebar a user sees.
 // On a hard refresh the query cache is empty, so without a hint the default
@@ -134,7 +135,8 @@ export function useSidebarData(badges: SidebarBadges = {}): SidebarData {
       )
   )
   const { data: orgContext } = useQuery({
-    queryKey: ['org-context'],
+    queryKey: ['org-context', userId],
+    enabled: !!userId,
     queryFn: getOrgContext,
     staleTime: 60_000,
     // Show the last-known type immediately to avoid a wrong-sidebar flash.
@@ -163,6 +165,25 @@ export function useSidebarData(badges: SidebarBadges = {}): SidebarData {
   // barred from BYOK (see model.IsResellerParty), so it must not see the entry.
   const isResellerParty =
     !isPlatformAdmin && (orgContext?.is_reseller_party ?? false)
+
+  const scopedDistributor = isResellerAdmin && !isPlatformAdmin
+  const { data: self } = useQuery({
+    queryKey: ['reseller-self', userId],
+    queryFn: getResellerSelf,
+    enabled: scopedDistributor,
+    staleTime: 60_000,
+  })
+  if (scopedDistributor)
+    return {
+      scoped: true,
+      navGroups: distributorNavigation(
+        t,
+        self,
+        isOrgMember,
+        orgContext?.is_reseller_customer ||
+          orgContext?.org_funding_mode === 'direct'
+      ),
+    }
 
   if (isResellerCustomer) {
     return {
@@ -221,7 +242,12 @@ export function useSidebarData(badges: SidebarBadges = {}): SidebarData {
       icon: Wallet,
     },
     {
-      title: t('Organization'),
+      title:
+        isResellerAdmin && !isOrgMember
+          ? t('Distributor')
+          : isPlatformAdmin
+            ? t('My Organization')
+            : t('Organization'),
       url: '/organization',
       activeUrls: ['/reseller'],
       icon: Building2,
@@ -345,15 +371,11 @@ export function useSidebarData(badges: SidebarBadges = {}): SidebarData {
             },
           ]
         : []),
+      ...adminWorkspace(t, userRole ?? ROLE.GUEST),
       {
         id: 'admin',
         title: t('Admin'),
         items: [
-          {
-            title: t('Reconciliation'),
-            url: '/reconciliation',
-            icon: Scale,
-          },
           ...(canSeeBd
             ? [
                 {
@@ -382,16 +404,6 @@ export function useSidebarData(badges: SidebarBadges = {}): SidebarData {
             title: t('Models'),
             url: '/models/metadata',
             icon: Box,
-          },
-          {
-            title: t('Users'),
-            url: '/users',
-            icon: Users,
-          },
-          {
-            title: t('Organizations'),
-            url: '/organizations',
-            icon: Building2,
           },
           {
             title: t('Redemption Codes'),

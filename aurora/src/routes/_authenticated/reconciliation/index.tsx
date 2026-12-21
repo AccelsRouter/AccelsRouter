@@ -16,10 +16,31 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { createFileRoute } from '@tanstack/react-router'
-
+import { z } from 'zod'
+import { createFileRoute, redirect } from '@tanstack/react-router'
+import { useAuthStore } from '@/stores/auth-store'
+import { ROLE } from '@/lib/roles'
+import { financeSections } from '@/components/layout/config/admin-workspace'
 import { Reconciliation } from '@/features/reconciliation'
+import { TopUpAdmin } from '@/features/topup-admin'
 
 export const Route = createFileRoute('/_authenticated/reconciliation/')({
-  component: Reconciliation,
+  validateSearch: z.object({
+    section: z.enum(financeSections).optional().catch(undefined),
+  }),
+  beforeLoad: ({ search }) => {
+    const role = useAuthStore.getState().auth.user?.role ?? ROLE.GUEST
+    if (
+      role < ROLE.ADMIN ||
+      (search.section === 'topups' && role !== ROLE.SUPER_ADMIN)
+    )
+      throw redirect({ to: '/403' })
+  },
+  component: FinancePage,
 })
+
+function FinancePage() {
+  const { section = 'channels' } = Route.useSearch()
+  if (section === 'topups') return <TopUpAdmin />
+  return <Reconciliation section={section} />
+}

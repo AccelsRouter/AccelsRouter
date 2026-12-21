@@ -302,7 +302,11 @@ function MatrixTable(props: { rows: ReconMatrixRow[] }) {
   )
 }
 
-export function Reconciliation() {
+export function Reconciliation({
+  section,
+}: {
+  section: 'channels' | 'settlements' | 'reports'
+}) {
   const { t } = useTranslation()
   const [range, setRange] = useState<{ start?: Date; end?: Date }>(() => ({
     start: dayjs().subtract(30, 'day').startOf('day').toDate(),
@@ -315,6 +319,7 @@ export function Reconciliation() {
   const to = toUnix(range.end)
 
   const { data, isLoading } = useQuery({
+    enabled: section === 'channels',
     queryKey: ['admin-reconciliation', from, to, granularity],
     queryFn: () => getReconciliation(from, to, granularity),
     placeholderData: keepPreviousData,
@@ -344,9 +349,38 @@ export function Reconciliation() {
     [data?.series, granularity]
   )
 
+  const picker = (
+    <CompactDateTimeRangePicker
+      start={range.start}
+      end={range.end}
+      onChange={setRange}
+    />
+  )
+  if (section !== 'channels')
+    return (
+      <SectionPageLayout>
+        <SectionPageLayout.Title>
+          {section === 'reports'
+            ? t('Financial reports')
+            : t('Distributor settlements')}
+        </SectionPageLayout.Title>
+        <SectionPageLayout.Content>
+          <div className='flex flex-col gap-5'>
+            <div className='w-full sm:w-auto sm:min-w-[280px]'>{picker}</div>
+            <FinanceTab
+              from={from}
+              to={to}
+              settlements={section === 'settlements'}
+            />
+          </div>
+        </SectionPageLayout.Content>
+      </SectionPageLayout>
+    )
   return (
     <SectionPageLayout>
-      <SectionPageLayout.Title>{t('Reconciliation')}</SectionPageLayout.Title>
+      <SectionPageLayout.Title>
+        {t('Channel reconciliation')}
+      </SectionPageLayout.Title>
       <SectionPageLayout.Actions>
         <NativeSelect
           value={granularity}
@@ -383,13 +417,7 @@ export function Reconciliation() {
       </SectionPageLayout.Actions>
       <SectionPageLayout.Content>
         <div className='flex flex-col gap-5'>
-          <div className='w-full sm:w-auto sm:min-w-[280px]'>
-            <CompactDateTimeRangePicker
-              start={range.start}
-              end={range.end}
-              onChange={setRange}
-            />
-          </div>
+          <div className='w-full sm:w-auto sm:min-w-[280px]'>{picker}</div>
 
           {isLoading && !data ? (
             <div className='flex h-40 items-center justify-center'>
@@ -501,7 +529,6 @@ export function Reconciliation() {
                   <TabsTrigger value='group'>{t('By Group')}</TabsTrigger>
                   <TabsTrigger value='user'>{t('By Member')}</TabsTrigger>
                   <TabsTrigger value='reseller'>{t('Resellers')}</TabsTrigger>
-                  <TabsTrigger value='finance'>{t('Finance view')}</TabsTrigger>
                 </TabsList>
                 <TabsContent value='model' className='pt-3'>
                   <DimTable
@@ -594,9 +621,6 @@ export function Reconciliation() {
                       </table>
                     </div>
                   )}
-                </TabsContent>
-                <TabsContent value='finance' className='pt-3'>
-                  <FinanceTab from={from} to={to} />
                 </TabsContent>
               </Tabs>
             </>

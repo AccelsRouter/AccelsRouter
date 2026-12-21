@@ -14,6 +14,7 @@ package model
 
 import (
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"time"
@@ -51,19 +52,19 @@ var (
 	ErrBindNotOffered         = common.NewMessage("This distributor cannot take on existing organizations")
 	ErrBindPrepaidZeroBalance = common.NewMessage("Only an account or organization with zero balance and no prior platform payments can join a prepaid distributor")
 	ErrBindRequestGone        = common.NewMessage("This request is no longer open")
-	ErrBindOwnerOnly       = common.NewMessage("Only the organization owner can do this")
-	ErrBindAlreadyCustomer = common.NewMessage("This organization already belongs to a distributor; leave it first")
-	ErrBindOrgNotEligible  = common.NewMessage("Only an active enterprise organization on the standard price group can join a distributor")
-	ErrBindHasByok         = common.NewMessage("Remove the BYOK channels first: a distributor's customer cannot use its own upstream keys")
-	ErrBindOwnDistributor  = common.NewMessage("An administrator of this distributor cannot become its customer")
-	ErrBindIsDistributor   = common.NewMessage("An administrator of a distributor cannot become a distributor's customer")
-	ErrBindUserGroup       = common.NewMessage("Only an account on the standard user group can join a distributor")
-	ErrBindHasSubscription = common.NewMessage("An account with an active subscription cannot join a distributor until it ends")
-	ErrBindNegativeBalance = common.NewMessage("Settle your negative balance before joining a distributor")
-	ErrBindRequestPending  = common.NewMessage("There is already an open request; withdraw it or wait for its outcome")
-	ErrBindAlreadyInvited  = common.NewMessage("This address already has an open invitation from you")
-	ErrJoinCodeInvalid     = common.NewMessage("This distributor link is invalid or no longer accepts applications")
-	ErrBindEmailInvalid    = common.NewMessage("Please enter a valid email address")
+	ErrBindOwnerOnly          = common.NewMessage("Only the organization owner can do this")
+	ErrBindAlreadyCustomer    = common.NewMessage("This organization already belongs to a distributor; leave it first")
+	ErrBindOrgNotEligible     = common.NewMessage("Only an active enterprise organization on the standard price group can join a distributor")
+	ErrBindHasByok            = common.NewMessage("Remove the BYOK channels first: a distributor's customer cannot use its own upstream keys")
+	ErrBindOwnDistributor     = common.NewMessage("An administrator of this distributor cannot become its customer")
+	ErrBindIsDistributor      = common.NewMessage("An administrator of a distributor cannot become a distributor's customer")
+	ErrBindUserGroup          = common.NewMessage("Only an account on the standard user group can join a distributor")
+	ErrBindHasSubscription    = common.NewMessage("An account with an active subscription cannot join a distributor until it ends")
+	ErrBindNegativeBalance    = common.NewMessage("Settle your negative balance before joining a distributor")
+	ErrBindRequestPending     = common.NewMessage("There is already an open request; withdraw it or wait for its outcome")
+	ErrBindAlreadyInvited     = common.NewMessage("This address already has an open invitation from you")
+	ErrJoinCodeInvalid        = common.NewMessage("This distributor link is invalid or no longer accepts applications")
+	ErrBindEmailInvalid       = common.NewMessage("Please enter a valid email address")
 )
 
 // ResellerBindRequest is one attempt to make an existing organization or
@@ -192,7 +193,7 @@ func bindableReseller(tx *gorm.DB, resellerOrgId int) (*Organization, error) {
 	if err != nil {
 		return nil, err
 	}
-	if reseller.Type != OrgTypeReseller || reseller.Status != OrgStatusActive {
+	if reseller.Type != OrgTypeReseller || reseller.Status != OrgStatusActive || reseller.ParentPaused {
 		return nil, ErrBindNotOffered
 	}
 	return &reseller, nil
@@ -506,11 +507,56 @@ func CreateResellerBindInvite(resellerOrgId, operatorId int, email, discounts, m
 	return req, nil
 }
 
+// CreateResellerBindInviteByUser records a reseller's invitation targeted
+// directly at an existing user (resolved by username or user ID). Works even
+// when the user has no email address bound.
+func CreateResellerBindInviteByUser(resellerOrgId, operatorId int, target *User, discounts, models string) (*ResellerBindRequest, error) {
+	if target == nil || target.Id <= 0 || target.Status != common.UserStatusEnabled {
+		return nil, ErrInviteeUnavailable
+	}
+	email := NormalizeEmail(strings.TrimSpace(target.Email))
+	var req *ResellerBindRequest
+	err := DB.Transaction(func(tx *gorm.DB) error {
+		if _, err := bindableReseller(tx, resellerOrgId); err != nil {
+			return err
+		}
+		dupQ := openBindRequests(tx).Where("reseller_org_id = ?", resellerOrgId)
+		if email != "" {
+			dupQ = dupQ.Where("(customer_user_id = ? OR invited_email = ?)", target.Id, email)
+		} else {
+			dupQ = dupQ.Where("customer_user_id = ?", target.Id)
+		}
+		var pending int64
+		if err := dupQ.Count(&pending).Error; err != nil {
+			return err
+		}
+		if pending > 0 {
+			return ErrBindAlreadyInvited
+		}
+		now := time.Now()
+		req = &ResellerBindRequest{
+			ResellerOrgId: resellerOrgId, Direction: BindDirectionInvite,
+			CustomerUserId: target.Id,
+			Code:           common.GetUUID(), RetailDiscounts: discounts, AllowedModels: models,
+			Status: BindStatusPendingCustomer, CreatedBy: operatorId, ResellerOperatorId: operatorId,
+			ExpiresAt: now.Add(resellerBindTTL).Unix(), CreatedTime: now.Unix(),
+		}
+		return tx.Create(req).Error
+	})
+	if err != nil {
+		return nil, err
+	}
+	return req, nil
+}
+
 // otherOpenBindRequest reports whether the customer side already has another
 // request under way: one the user started or answered, or one for the
-// organization.
+// organization. Unanswered invitations from other resellers are excluded so an
+// unsolicited invite cannot block the user from applying to or accepting another.
 func otherOpenBindRequest(tx *gorm.DB, exceptId, userId, orgId int) (bool, error) {
-	q := openBindRequests(tx).Where("id <> ?", exceptId)
+	q := openBindRequests(tx).
+		Where("id <> ?", exceptId).
+		Where("NOT (direction = ? AND status = ?)", BindDirectionInvite, BindStatusPendingCustomer)
 	if orgId > 0 {
 		q = q.Where("(customer_user_id = ? OR customer_org_id = ?)", userId, orgId)
 	} else {
@@ -670,7 +716,11 @@ func CloseResellerBindRequestAsCustomer(reqId, userId int) (*ResellerBindRequest
 			return ErrBindRequestGone
 		}
 		if req.CustomerUserId == userId {
-			return closeBindRequest(tx, req, BindStatusRevoked, "", nil)
+			status := BindStatusRevoked
+			if req.Direction == BindDirectionInvite && req.Status == BindStatusPendingCustomer {
+				status = BindStatusRejected
+			}
+			return closeBindRequest(tx, req, status, "", nil)
 		}
 		// An invitation nobody has answered belongs to the invited address.
 		if req.Direction != BindDirectionInvite || req.CustomerUserId != 0 {
@@ -703,12 +753,18 @@ func AcceptResellerBinding(code string, userId int, orgName string, transferBala
 			return err
 		}
 		if req.Direction == BindDirectionInvite {
-			var user User
-			if err := tx.Select("id", "email").Where("id = ?", userId).First(&user).Error; err != nil {
-				return err
-			}
-			if NormalizeEmail(user.Email) != req.InvitedEmail {
-				return common.NewMessage("This invitation is for {{email}}; sign in with that account to answer it", map[string]any{"email": req.InvitedEmail})
+			if req.CustomerUserId > 0 {
+				if req.CustomerUserId != userId {
+					return common.NewMessage("This invitation is for another account; sign in with the invited account to answer it")
+				}
+			} else {
+				var user User
+				if err := tx.Select("id", "email").Where("id = ?", userId).First(&user).Error; err != nil {
+					return err
+				}
+				if NormalizeEmail(user.Email) != req.InvitedEmail {
+					return common.NewMessage("This invitation is for another account; sign in with the invited account to answer it")
+				}
 			}
 		} else if req.CustomerUserId != userId {
 			return ErrBindRequestGone
@@ -964,6 +1020,15 @@ func ListResellerBindRequests(resellerOrgId int) ([]*ResellerBindRequest, error)
 		return nil, err
 	}
 	describeBindRequests(rows)
+	// A reseller may see the invited account ID, never its directory email.
+	for _, row := range rows {
+		if row.Direction == BindDirectionInvite && row.CustomerUserId > 0 {
+			row.InvitedEmail, row.CustomerEmail = "", ""
+			if row.CustomerName == "" {
+				row.CustomerName = fmt.Sprintf("#%d", row.CustomerUserId)
+			}
+		}
+	}
 	return rows, nil
 }
 
