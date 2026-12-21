@@ -1,5 +1,8 @@
 {
   "translation": {
+    "Missing supplier discount": "仕入先の割引率が未設定です",
+    "Below the highest supplier discount": "最高仕入率を下回っています",
+    "Supplier discount range": "仕入先割引率の範囲",
     "Multiple natures": "複数の提供形態",
     "Apply one rate per listed model across all its sources": "各モデルのすべての提供元に同じ割引率を適用する",
     "Models synced: {{added}} added, {{linked}} linked, {{removed}} removed.": "モデルの同期完了：{{added}} 件追加、{{linked}} 件関連付け、{{removed}} 件削除。",

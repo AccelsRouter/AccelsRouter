@@ -106,6 +106,7 @@ export type ResellerRoutingChannel = {
 }
 
 export type ResellerUpstreamOffer = {
+  terms?: { source: string; discount_pct: number | null }[]
   channel_id: number
   channel_name: string
   channel_type: number
@@ -189,6 +190,7 @@ export type RoutingDraft = Pick<
   'channel_ids' | 'rules' | 'fallback' | 'affinity_off'
 >
 export type UpdateOrgPayload = {
+  confirmed_sources?: Record<string, string[]>
   routing?: RoutingDraft
   model_scope?: string
   config_version?: number

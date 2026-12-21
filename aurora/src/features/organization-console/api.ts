@@ -1274,6 +1274,7 @@ export type DistributorAction =
 export async function changeDistributor(payload: {
   action: DistributorAction
   models?: Record<string, number>
+  confirmed_sources?: Record<string, string[]>
   child_id?: number
   request_id?: string
   quota?: number

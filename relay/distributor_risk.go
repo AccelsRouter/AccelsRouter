@@ -2,6 +2,7 @@ package relay
 
 import (
 	"fmt"
+	"maps"
 	"math"
 	"net/http"
 
@@ -65,6 +66,11 @@ func CheckDistributorRisk(c *gin.Context, info *relaycommon.RelayInfo, task bool
 			return types.NewError(err, types.ErrorCodeModelPriceError, types.ErrOptionWithSkipRetry())
 		}
 		name = mapped.UpstreamModelName
+	}
+	if allowed, apiErr := service.ApplyDistributorChannelRate(c, info, channel); apiErr != nil {
+		return apiErr
+	} else if !allowed {
+		return types.NewErrorWithStatusCode(&distributorCostError{i18n.T(c, i18n.MsgDistributorPrice)}, types.ErrorCodeModelPriceError, http.StatusForbidden, types.ErrOptionWithSkipRetry())
 	}
 	pricing, err := model.ChannelPurchasePrice(channel, name, common.GetTimestamp())
 	if err != nil {
@@ -313,26 +319,25 @@ func tokenPriceBelow(info *relaycommon.RelayInfo, price map[string]any, scale de
 	}
 	// Evaluate the same physical usage on both sides of a threshold.
 	loss := false
-	complete := scenarios.evaluate(prompt, map[string]bool{"cr": true}, func(p billingexpr.TokenParams) bool {
-		cost := input * 2 * (p.P + cache*p.CR + completion*p.C)
-		sale := pd.ModelRatio * 1e6 / common.QuotaPerUnit * (p.P + pd.CacheRatio*p.CR + pd.CompletionRatio*p.C)
+	categories := map[string]bool{"cr": true}
+	maps.Copy(categories, used)
+	maps.Copy(categories, local)
+	complete := scenarios.evaluate(prompt, categories, func(p billingexpr.TokenParams) bool {
+		usage := distributorSampleUsage(p)
+		claude := usage.UsageSemantic == "anthropic"
+		cost := input * 2 * (p.P + cache*(p.CR+p.ImgCR) + completion*p.C)
+		sale := pd.ModelRatio * 1e6 / common.QuotaPerUnit * (p.P + pd.CacheRatio*(p.CR+p.ImgCR) + pd.CompletionRatio*(p.C+p.ImgO) +
+			pd.CacheCreationRatio*p.CC + pd.CacheCreation1hRatio*p.CC1h + pd.CacheCreation12hRatio*p.CC12h +
+			pd.ImageRatio*p.Img + pd.AudioRatio*(p.AI+pd.AudioCompletionRatio*p.AO))
 		if expr != "" {
-			q := p
-			if !used["cr"] {
-				q.P += q.CR
-				q.CR = 0
-			}
+			q := service.BuildTieredTokenParams(&usage, claude, used)
 			cost, _, err = billingexpr.RunExprWithRequest(expr, q, req)
 			if err != nil || cost < 0 || math.IsNaN(cost) || math.IsInf(cost, 0) {
 				return false
 			}
 		}
 		if snap != nil {
-			q := p
-			if !local["cr"] {
-				q.P += q.CR
-				q.CR = 0
-			}
+			q := service.BuildTieredTokenParams(&usage, claude, local)
 			sale, _, err = billingexpr.RunExprWithRequest(localExpr, q, req)
 			if err != nil || sale < 0 || math.IsNaN(sale) || math.IsInf(sale, 0) {
 				return false

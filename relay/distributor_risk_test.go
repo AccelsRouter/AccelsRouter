@@ -17,6 +17,9 @@ func TestDistributorPriceScenarios(t *testing.T) {
 		fixed       bool
 		actual      billingexpr.TokenParams
 	}{
+		{"image output tier", `c > 1000 ? tier("high",p+img*6+c) : tier("low",p+img+c)`, false, billingexpr.TokenParams{Img: 1000, Len: 1000, C: 1100}},
+		{"audio output tier", `c > 1000 ? tier("high",p+ai*6+c) : tier("low",p+ai+c)`, false, billingexpr.TokenParams{AI: 1000, Len: 1000, C: 1100}},
+		{"cache output tier", `c > 1000 ? tier("high",p+cc*6+c) : tier("low",p+cc+c)`, false, billingexpr.TokenParams{CC: 1000, Len: 1000, C: 1100}},
 		{"completion tier", `c > 1000 ? tier("high",p+c*5) : tier("low",p+c)`, false, billingexpr.TokenParams{P: 1000, C: 2000, Len: 1000}},
 		{"partial cache", `cr > 0 && p > 0 ? tier("partial",p*4+cr*4) : tier("other",p+cr)`, true, billingexpr.TokenParams{P: 500, CR: 500, Len: 1000}},
 		{"cache write", `tier("base",p+cr+cc*4)`, true, billingexpr.TokenParams{CC: 1000, Len: 1000}},
@@ -30,6 +33,8 @@ func TestDistributorPriceScenarios(t *testing.T) {
 			info.PriceData.CompletionRatio = 1
 			info.PriceData.CacheRatio = 1
 			info.PriceData.ImageRatio = 1
+			info.PriceData.AudioRatio = 1
+			info.PriceData.CacheCreationRatio = 1
 			info.SetEstimatePromptTokens(1000)
 			info.Request = &dto.GeneralOpenAIRequest{MaxTokens: common.GetPointer(uint(2000))}
 			info.PriceData.UsePrice = tc.fixed
@@ -68,4 +73,10 @@ func TestDistributorPriceUncertainty(t *testing.T) {
 		assert.False(t, below)
 		assert.Equal(t, tc.known, known)
 	}
+
+	info.PriceData.UsePrice = true
+	info.PriceData.ModelPrice = .01
+	below, known := belowPurchasePrice(info, map[string]any{"billing_mode": "tiered_expr", "billing_expr": `len > 128000 ? tier("long",p*2+c) : tier("short",p+c)`})
+	assert.False(t, below)
+	assert.True(t, known)
 }

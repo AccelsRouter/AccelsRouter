@@ -33,7 +33,7 @@ export function useSourceReview(
             checked={checked}
             onCheckedChange={(value) => setConfirmed(value ? signature : '')}
           />
-          {t('Apply one rate per listed model across all its sources')}
+          {t('Apply the shared rate where no nature-specific rate is set')}
         </label>
       </div>
     ),

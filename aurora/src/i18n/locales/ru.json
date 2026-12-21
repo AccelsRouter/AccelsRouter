@@ -1,5 +1,8 @@
 {
   "translation": {
+    "Missing supplier discount": "Не указана скидка поставщика",
+    "Below the highest supplier discount": "Цена ниже максимальной закупочной ставки",
+    "Supplier discount range": "Диапазон скидок поставщика",
     "Multiple natures": "Несколько типов источников",
     "Apply one rate per listed model across all its sources": "Применить единую ставку ко всем источникам каждой указанной модели",
     "Models synced: {{added}} added, {{linked}} linked, {{removed}} removed.": "Модели синхронизированы: добавлено {{added}}, привязано {{linked}}, удалено {{removed}}.",

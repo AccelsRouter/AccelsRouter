@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { matchesSource } from '@/lib/distributor-sources'
 import { formatNumber, formatPercent } from '@/lib/format'
-import { ratioForModel } from '@/lib/wholesale-ratio'
+import { ratioForSource, sourceRateKey } from '@/lib/wholesale-ratio'
 import { useSourceReview } from '@/hooks/use-source-review'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
@@ -23,19 +23,29 @@ function Changes(props: { rates: Rates; pending: Rates }) {
   )
   return (
     <ul className='max-h-[40vh] overflow-auto text-sm'>
-      {Object.entries(props.pending).map(([name, pct]) => (
-        <li
-          key={name}
-          className='flex flex-wrap justify-between gap-2 border-b py-2'
-        >
-          <span className='break-all'>{name}</span>
-          <span>
-            {formatPercent(ratioForModel(name, props.rates) * 100)} →{' '}
-            {formatPercent(pct || ratioForModel(name, inherited) * 100)}{' '}
-            {!pct && t('Use default')}
-          </span>
-        </li>
-      ))}
+      {Object.entries(props.pending).map(([key, pct]) => {
+        const source = key.startsWith('~source/')
+          ? key.slice(8, key.indexOf('/', 8))
+          : ''
+        const name = source ? key.slice(key.indexOf('/', 8) + 1) : key
+        const old = ratioForSource(name, source, props.rates)
+        const inheritedRate = ratioForSource(name, source, inherited)
+        return (
+          <li
+            key={key}
+            className='flex flex-wrap justify-between gap-2 border-b py-2'
+          >
+            <span className='break-all'>
+              {name} {source && <SourceTags sources={[source]} />}
+            </span>
+            <span>
+              {formatPercent(old * 100)} →{' '}
+              {formatPercent(pct || inheritedRate * 100)}{' '}
+              {!pct && t('Use default')}
+            </span>
+          </li>
+        )
+      })}
     </ul>
   )
 }
@@ -92,9 +102,6 @@ export function ModelRates(props: {
   const [draft, setDraft] = useState<Record<string, string>>({})
   const [changed, setChanged] = useState(false)
   const child = props.child
-  const inherited = Object.fromEntries(
-    Object.entries(child.rates).filter(([key]) => !key.startsWith('='))
-  )
   const patch: Rates = Object.create(null)
   const rows = Array.from(
     new Set(
@@ -102,41 +109,56 @@ export function ModelRates(props: {
     )
   )
     .sort()
-    .map((name) => {
-      const exact = child.rates['=' + name]
+    .flatMap((name) => [
+      { name, source: '', key: name },
+      ...(child.sources?.[name] ?? [])
+        .filter(Boolean)
+        .map((source) => ({ name, source, key: sourceRateKey(name, source) })),
+    ])
+    .map(({ name, source, key }) => {
+      const exact = child.rates['=' + key]
       const initial = exact ? String(Math.round(exact * 100)) : ''
-      const value = Object.hasOwn(draft, name) ? draft[name] : initial
-      const cost = ratioForModel(name, props.data.rates) * 100
-      const fallback = Math.round(ratioForModel(name, inherited) * 100)
+      const value = Object.hasOwn(draft, key) ? draft[key] : initial
+      const cost = ratioForSource(name, source, props.data.rates) * 100
+      const inheritedRate = { ...child.rates }
+      delete inheritedRate['=' + key]
+      const fallback = Math.round(
+        ratioForSource(name, source, inheritedRate) * 100
+      )
       const next = value === '' ? fallback : Number(value)
       const dirty = value !== initial
-      if (dirty) patch[name] = Number(value)
+      if (dirty) patch[key] = Number(value)
       const invalid =
         dirty &&
         ((value !== '' && !rate.safeParse(value).success) || next + 1e-8 < cost)
       return {
+        key,
         name,
+        source,
         value,
         cost,
         fallback,
         dirty,
         invalid,
-        current: ratioForModel(name, child.rates) * 100,
+        current: ratioForSource(name, source, child.rates) * 100,
       }
     })
   const [source, setSource] = useState('all')
   const review = useSourceReview(child.sources, patch)
   const visible = rows.filter(
     (r) =>
-      matchesSource(source, child.sources?.[r.name]) &&
+      (source === 'all' ||
+        (source === 'mixed'
+          ? matchesSource(source, child.sources?.[r.name])
+          : r.source === source)) &&
       (!changed || r.dirty) &&
       r.name.includes(filter.trim().toLowerCase())
   )
-  const targets = visible.filter((r) => selected.has(r.name))
+  const targets = visible.filter((r) => selected.has(r.key))
   const apply = (value: string) =>
     setDraft({
       ...draft,
-      ...Object.fromEntries(targets.map((r) => [r.name, value])),
+      ...Object.fromEntries(targets.map((r) => [r.key, value])),
     })
   const count = Object.keys(patch).length
   const invalid = rows.filter((row) => row.invalid)
@@ -182,7 +204,7 @@ export function ModelRates(props: {
             <Button
               variant='outline'
               size='sm'
-              onClick={() => setSelected(new Set(visible.map((r) => r.name)))}
+              onClick={() => setSelected(new Set(visible.map((r) => r.key)))}
             >
               {t('Select all')} ({formatNumber(visible.length)})
             </Button>
@@ -235,35 +257,41 @@ export function ModelRates(props: {
             )}
             {visible.map((row) => (
               <div
-                key={row.name}
+                key={row.key}
                 className='grid grid-cols-[1fr_15%_17%_26%] items-center gap-1 border-t p-2'
               >
                 <label className='flex min-w-0 items-center gap-2 break-all'>
                   <Checkbox
-                    checked={selected.has(row.name)}
+                    checked={selected.has(row.key)}
                     onCheckedChange={(checked) => {
                       const next = new Set(selected)
-                      if (checked) next.add(row.name)
-                      else next.delete(row.name)
+                      if (checked) next.add(row.key)
+                      else next.delete(row.key)
                       setSelected(next)
                     }}
                   />
                   <span>
                     {row.name}
                     <br />
-                    <SourceTags sources={child.sources?.[row.name]} />
+                    <SourceTags
+                      sources={
+                        row.source ? [row.source] : child.sources?.[row.name]
+                      }
+                    />
                   </span>
                 </label>
                 <span>{formatPercent(row.cost)}</span>
                 <span>{formatPercent(row.current)}</span>
                 <Input
-                  aria-label={row.name + ' %'}
+                  aria-label={
+                    row.name + (row.source ? ' · ' + row.source : '') + ' %'
+                  }
                   aria-invalid={row.invalid}
                   inputMode='numeric'
                   value={row.value}
                   placeholder={formatPercent(row.fallback)}
                   onChange={(e) =>
-                    setDraft({ ...draft, [row.name]: e.target.value })
+                    setDraft({ ...draft, [row.key]: e.target.value })
                   }
                 />
                 {row.invalid && (

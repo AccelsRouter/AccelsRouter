@@ -50,6 +50,7 @@ var (
 
 // OrgWalletFunding charges the managing organization's wallet.
 type OrgWalletFunding struct {
+	sourceRates    *sourceRates
 	legacyRounding bool // Preserve pre-minimum asynchronous reservations.
 	failedOrgID    int
 	directID       int
@@ -528,11 +529,13 @@ func tryOrgBillingSession(c *gin.Context, relayInfo *relaycommon.RelayInfo, preC
 	// A reseller's OWN key pays the reseller's cost basis: standard × its
 	// per-model wholesale ratio, from the reseller wallet alone. Reuses the
 	// discount lever so the wallet charge and the logged charged price agree.
+	// Before routing, hold the lowest possible rate. CheckDistributorRisk
+	// replaces the hold with the actual channel rate before every submission.
+	rates := model.ParseWholesaleRatios(info.WholesaleRatios)
+	minimum, bySource := model.MinimumSourceRate(relayInfo.OriginModelName, rates)
+	var parentRates map[string]float64
 	if info.OrgType == model.OrgTypeReseller && info.WholesaleRatios != "" {
-		discountRatio = model.WholesaleRatioFor(
-			relayInfo.OriginModelName,
-			model.ParseWholesaleRatios(info.WholesaleRatios),
-		)
+		discountRatio = minimum
 	}
 	// Surface the applied discount so the consume log can show the discounted
 	// price (see attachOrgRetailDiscount).
@@ -542,10 +545,7 @@ func tryOrgBillingSession(c *gin.Context, relayInfo *relaycommon.RelayInfo, preC
 	// wholesale map is parsed with the same {token->ratio} validator as retail.
 	wholesaleRatio := 1.0
 	if info.ResellerOrgId > 0 && info.WholesaleRatios != "" {
-		wholesaleRatio = model.WholesaleRatioFor(
-			relayInfo.OriginModelName,
-			model.ParseWholesaleRatios(info.WholesaleRatios),
-		)
+		wholesaleRatio = minimum
 	}
 	if info.ResellerOrgId > 0 && discountRatio < wholesaleRatio {
 		return nil, types.NewErrorWithStatusCode(errors.New(i18n.T(c, i18n.MsgDistributorPrice)), types.ErrorCodeInsufficientUserQuota, http.StatusForbidden, types.ErrOptionWithSkipRetry())
@@ -562,12 +562,14 @@ func tryOrgBillingSession(c *gin.Context, relayInfo *relaycommon.RelayInfo, preC
 		if invalidParent || childSuspended || !model.ModelAllowedBy(parent.AllowedModelSet(), relayInfo.OriginModelName, ratio_setting.FormatMatchingModelName(relayInfo.OriginModelName)) {
 			return nil, types.NewErrorWithStatusCode(errors.New(i18n.T(c, i18n.MsgDistributorUnavailable)), types.ErrorCodeInsufficientUserQuota, http.StatusForbidden, types.ErrOptionWithSkipRetry())
 		}
-		parentRatio := model.WholesaleRatioFor(relayInfo.OriginModelName, model.ParseWholesaleRatios(parent.WholesaleRatios))
+		parentRates = model.ParseWholesaleRatios(parent.WholesaleRatios)
+		parentRatio, parentBySource := model.MinimumSourceRate(relayInfo.OriginModelName, parentRates)
+		bySource = bySource || parentBySource
 		buy := wholesaleRatio
 		if info.OrgType == model.OrgTypeReseller {
 			buy = discountRatio
 		}
-		if buy < parentRatio || discountRatio < buy {
+		if !bySource && (buy < parentRatio || discountRatio < buy) {
 			return nil, types.NewErrorWithStatusCode(errors.New(i18n.T(c, i18n.MsgDistributorPrice)), types.ErrorCodeInsufficientUserQuota, http.StatusForbidden, types.ErrOptionWithSkipRetry())
 		}
 		if info.DirectWallet && !info.DirectPay {
@@ -603,6 +605,12 @@ func tryOrgBillingSession(c *gin.Context, relayInfo *relaycommon.RelayInfo, preC
 		resellerOrgId:  info.ResellerOrgId,
 		wholesaleRatio: wholesaleRatio,
 		directPay:      info.DirectPay,
+	}
+	if bySource {
+		funding.sourceRates = &sourceRates{own: info.OrgType == model.OrgTypeReseller, buy: rates, parent: parentRates}
+		c.Set(sourceFundingKey, funding)
+	} else {
+		c.Set(sourceFundingKey, (*OrgWalletFunding)(nil))
 	}
 	session := &BillingSession{relayInfo: relayInfo, funding: funding}
 	if apiErr := session.preConsume(c, preConsumedQuota); apiErr != nil {

@@ -162,12 +162,28 @@ func TestAdminGetResellerModelUpstreams(t *testing.T) {
 	assert.True(t, seedance.Upstreams[1].Bound)
 	require.NotNil(t, seedance.Upstreams[1].Priority)
 	assert.Equal(t, int64(10), *seedance.Upstreams[1].Priority)
+	// A disabled channel-specific row must not supply the discount for a manual entry.
+	require.NoError(t, db.Model(&model.SupplierModel{}).Where("supplier_id=? AND channel_id=? AND model_name=?", supA.Id, 0, "gpt-5.2").Update("discount_pct", 90).Error)
+	require.NoError(t, db.Create(&model.SupplierModel{SupplierId: supA.Id, ChannelId: chCheap.Id, ModelName: "gpt-5.2", Enabled: false, Source: "account_pool", DiscountPct: &d72}).Error)
+	fresh, err := model.BuildResellerModelCatalog(&org)
+	require.NoError(t, err)
+	var selected *model.ResellerUpstreamOffer
+	for _, m := range fresh.Models {
+		if m.ModelName == "gpt-5.2" {
+			require.Len(t, m.Upstreams, 1)
+			selected = &m.Upstreams[0]
+		}
+	}
+	require.NotNil(t, selected)
+	assert.Equal(t, "cloud_resale", selected.Source)
+	require.NotNil(t, selected.DiscountPct)
+	assert.Equal(t, 90.0, *selected.DiscountPct)
 }
 
 func TestDistributorActivationAndCatalog(t *testing.T) {
 	user, legacy := setupAccessTokenAudit(t)
 	db := model.DB
-	require.NoError(t, db.AutoMigrate(&model.Organization{}, &model.ResellerAdmin{}, &model.SubResellerOffer{}, &model.OrgAuditLog{}, &model.Token{}, &model.WorkspaceToken{}, &model.Channel{}, &model.Ability{}, &model.ResellerRouting{}))
+	require.NoError(t, db.AutoMigrate(&model.Supplier{}, &model.SupplierChannel{}, &model.SupplierModel{}, &model.Organization{}, &model.ResellerAdmin{}, &model.SubResellerOffer{}, &model.OrgAuditLog{}, &model.Token{}, &model.WorkspaceToken{}, &model.Channel{}, &model.Ability{}, &model.ResellerRouting{}))
 	parent := model.Organization{Name: "Primary", WholesaleRatios: `{"*":0.6}`, Type: model.OrgTypeReseller, Status: model.OrgStatusActive}
 	require.NoError(t, db.Create(&parent).Error)
 	previous := setting.ResellerRoutingEnabled
@@ -209,10 +225,15 @@ func TestDistributorActivationAndCatalog(t *testing.T) {
 	require.NoError(t, db.Create(&model.ResellerCustomerLink{ResellerOrgId: visible.Id, CustomerOrgId: terminal.Id}).Error)
 	draft := visible
 	draft.WholesaleRatios = `{"*":0.5}`
-	preview := previewDistributorModels(&visible, &draft, &parent, []string{"gpt-4o-gizmo-123", "hidden"}, []string{"gpt-4o-gizmo-123"}, nil)
+	preview := previewDistributorModels(&visible, &draft, &parent, []string{"gpt-4o-gizmo-123", "hidden"}, []string{"gpt-4o-gizmo-123"}, nil, nil)
 	assert.Contains(t, preview.Below, "gpt-4o-gizmo-123")
 	assert.NotContains(t, preview.Allowed, "hidden")
 	assert.Contains(t, preview.Removed, "gpt-4o-gizmo-123")
+	draft.WholesaleRatios = `{"*":0.5,"=~source/official/gpt-4o-gizmo-123":0.7}`
+	bySource := previewDistributorModels(&visible, &draft, &parent, []string{"gpt-4o-gizmo-123"}, []string{"gpt-4o-gizmo-123"}, nil, map[string][]string{"gpt-4o-gizmo-123": {"official"}})
+	assert.NotContains(t, bySource.Below, "gpt-4o-gizmo-123", "an affordable selected source must not be marked below cost")
+	assert.NotContains(t, bySource.Removed, "gpt-4o-gizmo-123")
+	draft.WholesaleRatios = `{"*":0.5}`
 	require.NoError(t, preview.countAffected(parent.Id))
 	assert.Equal(t, 1, preview.Children)
 	assert.Equal(t, 1, preview.Customers)
@@ -255,6 +276,25 @@ func TestDistributorActivationAndCatalog(t *testing.T) {
 	assert.NotContains(t, roster.Body.String(), `"email"`)
 	deniedTeam := accessTokenRequest(router, http.MethodGet, team, legacy, "", "")
 	assert.NotContains(t, deniedTeam.Body.String(), `"success":true`)
+	supplier := model.Supplier{Code: "mixed", LegalName: "Mixed"}
+	require.NoError(t, db.Create(&supplier).Error)
+	require.NoError(t, db.Create(&model.SupplierChannel{SupplierId: supplier.Id, ChannelId: channel.Id}).Error)
+	const name = "gpt-4o-gizmo-123"
+	low, high := 70.0, 90.0
+	require.NoError(t, db.Create(&[]model.SupplierModel{
+		{SupplierId: supplier.Id, ChannelId: channel.Id, ModelName: name, Enabled: true, Source: "official", DiscountPct: &high},
+		{SupplierId: supplier.Id, ChannelId: channel.Id, ModelName: name, Enabled: true, Source: "account_pool", DiscountPct: &low},
+	}).Error)
+
+	require.NoError(t, db.Model(&parent).Update("manage_children", true).Error)
+	require.NoError(t, db.Model(&visible).Update("status", model.OrgStatusActive).Error)
+	const manage = "/api/reseller/children/manage"
+	router.POST(manage, middleware.UserAuth(), ManageDistributor)
+	quote := `{"action":"models","child_id":` + strconv.Itoa(visible.Id) + `,"config_version":0,"models":{"gpt-4o-gizmo-123":75}`
+	deniedQuote := accessTokenRequest(router, http.MethodPost, manage, jwt, "", quote+`}`)
+	assert.Contains(t, deniedQuote.Body.String(), `"success":false`)
+	confirmedQuote := accessTokenRequest(router, http.MethodPost, manage, jwt, "", quote+`,"confirmed_sources":{"gpt-4o-gizmo-123":["account_pool","official"]}}`)
+	require.Contains(t, confirmedQuote.Body.String(), `"success":true`)
 	require.NoError(t, db.Where("user_id = ?", user.Id).Delete(&model.ResellerAdmin{}).Error)
 	assert.NotContains(t, accessTokenRequest(router, http.MethodGet, team, jwt, "", "").Body.String(), `"success":true`)
 	body := `{"id":` + strconv.Itoa(offer.Id) + `,"accept":true}`
@@ -311,4 +351,23 @@ func TestDistributorActivationAndCatalog(t *testing.T) {
 	assert.True(t, savedRoute.AffinityOff)
 	assert.Equal(t, []int{channel.Id}, savedRoute.ChannelIdList)
 	assert.Equal(t, child.Id, model.DistributorRouteID(after.Id, after.ParentResellerId))
+
+	current, err := model.GetOrganizationById(child.Id)
+	require.NoError(t, err)
+	priceDraft := *current
+	priceDraft.WholesaleRatios = `{"*":0.8,"=gpt-4o-gizmo-123":0.75}`
+	impact, err := distributionImpact(current, &priceDraft, nil, nil)
+	require.NoError(t, err)
+	assert.Contains(t, impact.Repriced, name)
+	assert.Equal(t, model.DistributorCostRange{Min: &low, Max: &high}, impact.Costs[name])
+	patch := `{"config_version":2,"wholesale_ratios":` + priceDraft.WholesaleRatios
+	for _, suffix := range []string{`}`, `,"confirmed_sources":{"gpt-4o-gizmo-123":["official","third_party_relay"]}}`} {
+		response := accessTokenRequest(router, http.MethodPut, edit, "", "", patch+suffix)
+		assert.Contains(t, response.Body.String(), `"success":false`)
+	}
+	response := accessTokenRequest(router, http.MethodPut, edit, "", "", patch+`,"confirmed_sources":{"gpt-4o-gizmo-123":["account_pool","official"]}}`)
+	require.Contains(t, response.Body.String(), `"success":true`)
+	savedChild, err := model.GetOrganizationById(child.Id)
+	require.NoError(t, err)
+	assert.Equal(t, .75, model.WholesaleRatioFor(name, model.ParseWholesaleRatios(savedChild.WholesaleRatios)))
 }

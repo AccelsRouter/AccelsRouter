@@ -562,8 +562,21 @@ func AffordableDistributorModels(parent, reseller *Organization, catalog []strin
 	buy := ParseWholesaleRatios(reseller.WholesaleRatios)
 	filtered := make([]string, 0, len(catalog))
 	for _, name := range catalog {
-		if ModelAllowedBy(allowed, name, ratio_setting.FormatMatchingModelName(name)) && WholesaleRatioFor(name, buy) >= WholesaleRatioFor(name, cost) {
+		if !ModelAllowedBy(allowed, name, ratio_setting.FormatMatchingModelName(name)) {
+			continue
+		}
+		if WholesaleRatioFor(name, buy) >= WholesaleRatioFor(name, cost) {
 			filtered = append(filtered, name)
+			continue
+		}
+		// A child may be affordable on one routed source even when its
+		// model-wide fallback is below the parent's cost. The selected route
+		// is checked again against its actual source before every upstream call.
+		for _, source := range supplierModelSources {
+			if SourceWholesaleRatio(name, source, buy) >= SourceWholesaleRatio(name, source, cost) {
+				filtered = append(filtered, name)
+				break
+			}
 		}
 	}
 	return filtered

@@ -32,6 +32,34 @@ func TestRetailDiscountFor(t *testing.T) {
 	assert.Equal(t, 1.0, WholesaleRatioFor("gpt-4o", exact))
 }
 
+func TestSourceWholesalePricing(t *testing.T) {
+	parent := &Organization{WholesaleRatios: `{"*":0.7,"=~source/official/chat":0.85}`}
+	child := &Organization{WholesaleRatios: `{"*":0.8,"=~source/official/chat":0.95}`}
+	quote := DistributorQuote{
+		Catalog: []string{"chat"},
+		Sources: map[string][]string{"chat": {"account_pool", "official"}},
+	}
+	patch := map[string]int{SourceRateName("chat", "official"): 90, SourceRateName("chat", "account_pool"): 75}
+	stored, pending, err := child.modelQuote(parent, quote, patch, false)
+	require.NoError(t, err)
+	assert.Empty(t, pending, "a source-specific reduction applies without consent")
+	rates := ParseWholesaleRatios(stored)
+	assert.Equal(t, 0.9, SourceWholesaleRatio("chat", "official", rates))
+	assert.Equal(t, 0.75, SourceWholesaleRatio("chat", "account_pool", rates))
+	assert.Equal(t, 0.8, SourceWholesaleRatio("chat", "", rates), "other routes retain their model fallback")
+
+	child.WholesaleRatios = stored
+	_, pending, err = child.modelQuote(parent, quote, map[string]int{SourceRateName("chat", "account_pool"): 95}, false)
+	require.NoError(t, err)
+	assert.Equal(t, map[string]int{SourceRateName("chat", "account_pool"): 95}, (&Organization{PendingModels: pending}).PendingModelRates())
+	_, _, err = child.modelQuote(parent, quote, map[string]int{SourceRateName("chat", "official"): 80}, false)
+	require.ErrorIs(t, err, ErrDistributor, "a source may not be quoted below its parent")
+	_, _, err = child.modelQuote(parent, quote, map[string]int{SourceRateName("chat", "cloud_resale"): 100}, false)
+	require.ErrorIs(t, err, ErrDistributor, "the source must be part of the actual catalog")
+	assert.Equal(t, []string{"chat"}, AffordableDistributorModels(parent, child, []string{"chat"}))
+	assert.Equal(t, []string{"chat"}, AffordableDistributorModels(&Organization{WholesaleRatios: `{"*":0.85}`}, &Organization{WholesaleRatios: `{"*":0.7,"=~source/official/chat":0.9}`}, []string{"chat"}), "a usable source keeps the model available")
+}
+
 // The offerable-model allow-set matches an exact name (or its normalized alias)
 // and also a series PREFIX, so "deepseek" permits every "deepseek*" model.
 func TestModelAllowedBy(t *testing.T) {

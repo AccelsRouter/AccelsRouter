@@ -114,6 +114,13 @@ export function DistributorActions(props: {
               {
                 child_id: child.id,
                 action: 'models',
+                ...(child.sources && {
+                  confirmed_sources: Object.fromEntries(
+                    Object.keys(models)
+                      .filter((name) => Object.hasOwn(child.sources!, name))
+                      .map((name) => [name, child.sources![name]])
+                  ),
+                }),
                 config_version: child.config_version,
                 models,
               },

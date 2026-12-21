@@ -2,6 +2,8 @@ package model
 
 import (
 	"fmt"
+	"maps"
+	"slices"
 	"strings"
 
 	"github.com/QuantumNous/new-api/common"
@@ -95,7 +97,7 @@ func ChangeDistributorTerms(parent, child, actor int, action string, percent int
 				if len(quotes) != 1 {
 					return ErrDistributor
 				}
-				live, pending, err := org.modelQuote(primary, quotes[0].Catalog, patch, decision)
+				live, pending, err := org.modelQuote(primary, quotes[0], patch, decision)
 				if err != nil {
 					return err
 				}
@@ -197,6 +199,7 @@ func UpdateDistributorConfig(id int, version *int64, fields map[string]any, rout
 
 // Catalog is resolved by the controller, never supplied by the client.
 type DistributorQuote struct {
+	Sources map[string][]string
 	Catalog []string
 	Percent map[string]int
 }
@@ -211,7 +214,8 @@ func (o *Organization) PendingModelRates() map[string]int {
 
 // Zero removes an override. Compare the effective fallback before deciding
 // whether the removal needs consent. Only increases await approval.
-func (o *Organization) modelQuote(parent *Organization, catalog []string, patch map[string]int, accepted bool) (string, string, error) {
+func (o *Organization) modelQuote(parent *Organization, quote DistributorQuote, patch map[string]int, accepted bool) (string, string, error) {
+	catalog := quote.Catalog
 	available := make(map[string]bool, len(catalog))
 	for _, name := range catalog {
 		available[strings.ToLower(strings.TrimSpace(name))] = true
@@ -219,29 +223,42 @@ func (o *Organization) modelQuote(parent *Organization, catalog []string, patch 
 	rates := ParseWholesaleRatios(o.WholesaleRatios)
 	costs := ParseWholesaleRatios(parent.WholesaleRatios)
 	pending := map[string]int{}
-	for name, pct := range patch {
-		if !available[name] || name == "" || name == "*" || strings.HasPrefix(name, "=") || pct < 0 || pct > 200 {
+	before := maps.Clone(rates)
+	for key, pct := range patch {
+		name, source, valid := SplitSourceRate(key)
+		if !valid || !available[name] || name == "" || name == "*" || strings.HasPrefix(name, "=") || pct < 0 || pct > 200 || source != "" && !slices.Contains(quote.Sources[name], source) {
 			return "", "", ErrDistributor
 		}
-		key := "=" + name
-		old := WholesaleRatioFor(name, rates)
-		previous, exists := rates[key]
 		if pct == 0 {
-			delete(rates, key)
+			delete(rates, "="+key)
 		} else {
-			rates[key] = float64(pct) / 100
+			rates["="+key] = float64(pct) / 100
 		}
-		next := WholesaleRatioFor(name, rates)
-		if next < WholesaleRatioFor(name, costs) {
-			return "", "", ErrDistributor
+	}
+	// Resolve resets against the complete draft, independent of map iteration.
+	for key, pct := range patch {
+		name, source, _ := SplitSourceRate(key)
+		targets := []string{source}
+		if source == "" {
+			targets = append(targets, quote.Sources[name]...)
 		}
-		if next > old && !accepted {
-			pending[name] = pct
-			if exists {
-				rates[key] = previous
-			} else {
-				delete(rates, key)
+		for _, kind := range targets {
+			next := SourceWholesaleRatio(name, kind, rates)
+			if next < SourceWholesaleRatio(name, kind, costs) {
+				return "", "", ErrDistributor
 			}
+			if !accepted && next > SourceWholesaleRatio(name, kind, before) {
+				if kind == source {
+					pending[key] = pct
+				}
+			}
+		}
+	}
+	for key := range pending {
+		if old, ok := before["="+key]; ok {
+			rates["="+key] = old
+		} else {
+			delete(rates, "="+key)
 		}
 	}
 	stored, err := MarshalWholesaleRatios(rates)

@@ -1,5 +1,8 @@
 {
   "translation": {
+    "Missing supplier discount": "Thiếu chiết khấu nhà cung cấp",
+    "Below the highest supplier discount": "Giá thấp hơn tỷ lệ mua cao nhất",
+    "Supplier discount range": "Khoảng chiết khấu nhà cung cấp",
     "Multiple natures": "Nhiều loại nguồn",
     "Apply one rate per listed model across all its sources": "Áp dụng cùng một tỷ lệ cho mọi nguồn của từng mô hình trong danh sách",
     "Models synced: {{added}} added, {{linked}} linked, {{removed}} removed.": "Đã đồng bộ mô hình: thêm {{added}}, liên kết {{linked}}, xóa {{removed}}.",

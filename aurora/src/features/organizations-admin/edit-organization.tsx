@@ -747,7 +747,22 @@ export function EditOrgDialog(props: {
           save={() => {
             const draft = review.data!
             review.reset()
-            mutation.mutate(draft.fields)
+            mutation.mutate({
+              ...draft.fields,
+              confirmed_sources: Object.fromEntries(
+                [
+                  ...(draft.impact.added ?? []),
+                  ...(draft.impact.repriced ?? []).filter(
+                    (name) =>
+                      draft.impact.prices[name]?.[0] !==
+                      draft.impact.prices[name]?.[1]
+                  ),
+                ]
+                  .map((name) => name.toLowerCase())
+                  .filter((key) => draft.impact.sources?.[key])
+                  .map((key) => [key, draft.impact.sources![key]])
+              ),
+            })
           }}
         />
       )}

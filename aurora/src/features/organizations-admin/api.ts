@@ -376,6 +376,12 @@ export async function adminUserOrgRelations(
 }
 
 export type DistributionImpact = {
+  source_prices?: Record<string, Record<string, [number, number]>>
+  costs?: Record<
+    string,
+    { min: number | null; max: number | null; missing: boolean }
+  >
+  rates?: Record<string, number>
   sources?: Record<string, string[]>
   config_version: number
   models: string[]

@@ -10,6 +10,7 @@ import {
   formatLimitBadges,
   limitToDraft,
 } from '@/components/custom-org-model-limit-fields'
+import { SourceTags } from '@/components/distributor-sources'
 import { ErrorState } from '@/components/error-state'
 import { LoadingState } from '@/components/loading-state'
 import { getDistributionAlerts, type DistributionImpact } from './api'
@@ -70,7 +71,13 @@ export function ImpactDialog(props: {
   const review = useSourceReview(
     impact.sources,
     Object.fromEntries(
-      [...added, ...changed].map((name) => [name, impact.prices[name]])
+      [...added, ...changed]
+        .filter(
+          (name) =>
+            added.has(name) ||
+            impact.prices[name]?.[0] !== impact.prices[name]?.[1]
+        )
+        .map((name) => [name, impact.prices[name]])
     )
   )
   const count = (n: number) => formatNumber(n, locale)
@@ -118,6 +125,20 @@ export function ImpactDialog(props: {
       <div className='max-h-[48vh] overflow-auto text-sm'>
         {impact.models.map((name) => {
           const reasons = []
+          const cost = impact.costs?.[name.toLowerCase()]
+          const rate = impact.rates?.[name]
+          if (selected.has(name) && routed.has(name) && cost?.missing)
+            reasons.push(t('Missing supplier discount'))
+          if (
+            selected.has(name) &&
+            rate != null &&
+            cost?.max != null &&
+            rate * 100 + 1e-8 < cost.max &&
+            !Object.values(impact.source_prices?.[name] ?? {}).some(
+              ([, next]) => next !== rate
+            )
+          )
+            reasons.push(t('Below the highest supplier discount'))
           if (!allowed.has(name)) reasons.push(t('Blocked by parent'))
           if (!selected.has(name)) reasons.push(t('Not selected'))
           if (!routed.has(name)) reasons.push(t('No available channel'))
@@ -153,6 +174,13 @@ export function ImpactDialog(props: {
                 </span>
               </div>
               <div className='text-muted-foreground text-xs'>
+                {cost?.min != null && cost.max != null && (
+                  <span>
+                    {t('Supplier discount range')}{' '}
+                    {formatNumber(cost.min, locale)}% –{' '}
+                    {formatNumber(cost.max, locale)}% ·{' '}
+                  </span>
+                )}
                 {added.has(name) && t('Added')}{' '}
                 {removed.has(name) && t('Removed')}{' '}
                 {changed.has(name) && impact.prices[name] && (
@@ -169,6 +197,18 @@ export function ImpactDialog(props: {
                     limits: parent.join(' · '),
                   })}
               </div>
+              {Object.entries(impact.source_prices?.[name] ?? {}).map(
+                ([source, [previous, next]]) => (
+                  <div
+                    key={source}
+                    className='text-muted-foreground flex items-center gap-2 text-xs'
+                  >
+                    <SourceTags sources={[source]} />
+                    {formatNumber(previous * 100, locale)}% →{' '}
+                    {formatNumber(next * 100, locale)}%
+                  </div>
+                )
+              )}
             </div>
           )
         })}

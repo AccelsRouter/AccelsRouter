@@ -1,6 +1,11 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { ratioForModel, seriesFloor } from './wholesale-ratio'
+import {
+  ratioForModel,
+  ratioForSource,
+  seriesFloor,
+  sourceRateKey,
+} from './wholesale-ratio'
 
 test('normalizes pricing keys and uses the most specific valid rate', () => {
   const map = {
@@ -23,6 +28,19 @@ test('series floor covers only the callable models', () => {
   assert.equal(seriesFloor('Claude', ['claude-haiku'], rates), 0.6)
   assert.equal(seriesFloor('claude-opus-4', [], rates), 0.95)
 })
+test('source rates override only the matching upstream without changing the client model', () => {
+  const rates = {
+    '*': 0.7,
+    '=chat': 0.8,
+    ['=' + sourceRateKey('CHAT', 'official')]: 0.9,
+    ['=' + sourceRateKey('chat', 'account_pool')]: 0.75,
+  }
+  assert.equal(ratioForSource('chat', 'official', rates), 0.9)
+  assert.equal(ratioForSource('chat', 'account_pool', rates), 0.75)
+  assert.equal(ratioForSource('chat', 'cloud_resale', rates), 0.8)
+  assert.equal(ratioForModel('chat', rates), 0.8)
+})
+
 test('individual quotes do not change related models or series pricing', () => {
   const rates = { '*': 0.7, chat: 0.8, '=chat': 0.65, '=chat-plus': 0.9 }
   assert.equal(ratioForModel('CHAT', rates), 0.65)

@@ -1,5 +1,9 @@
 {
   "translation": {
+    "Missing supplier discount": "供應商折扣缺失",
+    "Below the highest supplier discount": "報價低於最高進價比例",
+    "Supplier discount range": "供應商折扣範圍",
+    "Apply the shared rate where no nature-specific rate is set": "確認未設定性質專屬折扣的來源使用通用折扣",
     "Multiple natures": "多種性質",
     "Apply one rate per listed model across all its sources": "確認每個列出的模型在其全部來源使用同一折扣",
     "Models synced: {{added}} added, {{linked}} linked, {{removed}} removed.": "模型同步完成：新增 {{added}} 個，關聯 {{linked}} 個，刪除 {{removed}} 個。",

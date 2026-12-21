@@ -1,7 +1,11 @@
 {
   "translation": {
+    "Missing supplier discount": "供应商折扣缺失",
+    "Below the highest supplier discount": "报价低于最高进价比例",
+    "Supplier discount range": "供应商折扣范围",
     "Multiple natures": "多种性质",
     "Apply one rate per listed model across all its sources": "确认每个列出的模型在其全部来源使用同一折扣",
+    "Apply the shared rate where no nature-specific rate is set": "确认未设置性质专属折扣的来源使用通用折扣",
     "Models synced: {{added}} added, {{linked}} linked, {{removed}} removed.": "模型同步完成：新增 {{added}} 个，关联 {{linked}} 个，删除 {{removed}} 个。",
     "Sync with the channel model list. Removed channel models are deleted; existing terms and other channels are preserved.": "按渠道当前模型列表同步，删除已下架模型；保留现有模型的手工信息，不影响其他渠道。",
     "Sync channel {{name}}? Models no longer in this channel will be deleted, including their contract links. Existing discounts and tested status will be kept. Other channels and unrelated manual models are unchanged. An empty channel list removes all models linked to it.": "确认同步渠道 {{name}}？将删除该渠道已下架的模型及其合同关联，保留仍存在模型的折扣、已测试状态等信息。其他渠道和未关联的手工模型不变。渠道列表为空时，将删除所有关联该渠道的模型。",

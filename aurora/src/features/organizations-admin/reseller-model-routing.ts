@@ -74,10 +74,67 @@ export function defaultChannels(
   )
   const bound = usable.filter((u) => u.bound)
   if (bound.length) return initialChannels(bound)
-  const match = usable.find(
-    (u) => source === 'mixed' || matchesSource(source, u.sources)
-  )
+  if (source === 'mixed') return usable.map((u) => u.channel_id)
+  const match = usable.find((u) => matchesSource(source, u.sources))
   return match ? [match.channel_id] : []
+}
+
+export function supplierCost(
+  offers: ResellerUpstreamOffer[],
+  chosen: number[],
+  source?: string
+) {
+  const prices = offers
+    .filter(
+      (u) =>
+        u.channel_status === 1 &&
+        !u.model_missing &&
+        chosen.includes(u.channel_id)
+    )
+    .flatMap((u) =>
+      u.terms
+        ? u.terms
+            .filter((row) => source == null || row.source === source)
+            .map((row) => row.discount_pct)
+        : source == null || (u.sources ?? [u.source ?? '']).includes(source)
+          ? [u.discount_pct]
+          : []
+    )
+  const known = prices.filter((pct): pct is number => pct != null)
+  const missing = known.length !== prices.length || !prices.length
+  const highest = known.length ? Math.max(...known) : 0
+  return { highest, missing, base: missing ? Math.max(100, highest) : highest }
+}
+
+// Preserve hidden rows and never collapse a multi-source selection to one.
+export function cheapestChannels(
+  visible: Pick<ResellerModelCatalogItem, 'model_name' | 'upstreams'>[],
+  selected: Record<string, boolean>,
+  previous: Record<string, number[]>,
+  source: string
+) {
+  const next = { ...previous }
+  if (source === 'mixed') return next
+  for (const item of visible) {
+    if (!selected[item.model_name]) continue
+    const candidates = item.upstreams.filter(
+      (u) =>
+        u.channel_status === 1 &&
+        !u.model_missing &&
+        matchesSource(source, u.sources)
+    )
+    let best: number | undefined
+    let minimum = Infinity
+    for (const candidate of candidates) {
+      const cost = supplierCost([candidate], [candidate.channel_id])
+      if (!cost.missing && cost.highest < minimum) {
+        minimum = cost.highest
+        best = candidate.channel_id
+      }
+    }
+    if (best != null) next[item.model_name] = [best]
+  }
+  return next
 }
 
 export function offerSources(
@@ -117,6 +174,14 @@ export function applyModelRates(
       delete inherited[key]
       next[exact] = ratioForModel(name, inherited)
     }
+  }
+  for (const [key, value] of Object.entries(rates)) {
+    if (!key.startsWith('~source/')) continue
+    const model = key.slice(key.lastIndexOf('/') + 1)
+    if (!selected.some((name) => name.toLowerCase() === model)) continue
+    const exact = '=' + key
+    if (value === 0) delete next[exact]
+    else next[exact] = value
   }
   return next
 }

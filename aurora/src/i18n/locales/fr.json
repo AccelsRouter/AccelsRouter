@@ -1,5 +1,8 @@
 {
   "translation": {
+    "Missing supplier discount": "Remise fournisseur manquante",
+    "Below the highest supplier discount": "Tarif inférieur au taux d’achat le plus élevé",
+    "Supplier discount range": "Plage des remises fournisseur",
     "Multiple natures": "Plusieurs natures",
     "Apply one rate per listed model across all its sources": "Confirmer un taux unique pour toutes les sources de chaque modèle listé",
     "Models synced: {{added}} added, {{linked}} linked, {{removed}} removed.": "Modèles synchronisés : {{added}} ajoutés, {{linked}} liés, {{removed}} supprimés.",

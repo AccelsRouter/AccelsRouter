@@ -297,19 +297,30 @@ func ApplyChainQuota(reserve bool, deltas ...WalletDelta) (int, error) {
 // directID is the secondary paying from platform credit. All other rows
 // use their original wallets, including legacy asynchronous reservations.
 func ApplyDistributorQuota(reserve bool, directID int, deltas ...WalletDelta) (failedOrgID int, err error) {
-	return applyDistributorQuota(reserve, directID, false, deltas)
+	return applyDistributorQuota(reserve, directID, false, nil, deltas)
 }
 
 // CheckDistributorBalances checks a positive spendable balance without
 // writing a debit. A rounded zero delta on an existing hold is not a new call.
 func CheckDistributorBalances(directID int, deltas ...WalletDelta) (int, error) {
-	return applyDistributorQuota(true, directID, true, deltas)
+	return applyDistributorQuota(true, directID, true, nil, deltas)
 }
-func applyDistributorQuota(reserve bool, directID int, checkOnly bool, deltas []WalletDelta) (failedOrgID int, err error) {
+
+// A route change replaces an existing reservation. Wallet refunds, extra
+// debits and the reseller's own key budget adjustment commit together.
+var ErrRepriceMember = errors.New("member budget unavailable")
+var ErrRepriceWorkspace = errors.New("workspace budget unavailable")
+
+type RepriceBudget struct{ OrgID, UserID, WorkspaceID, Delta int }
+
+func RepriceDistributorQuota(directID int, budget RepriceBudget, deltas ...WalletDelta) (int, error) {
+	return applyDistributorQuota(true, directID, false, &budget, deltas)
+}
+func applyDistributorQuota(reserve bool, directID int, checkOnly bool, budget *RepriceBudget, deltas []WalletDelta) (failedOrgID int, err error) {
 	slices.SortFunc(deltas, func(a, b WalletDelta) int { return cmp.Compare(a.OrgID, b.OrgID) })
 	err = DB.Transaction(func(tx *gorm.DB) error {
 		for i, d := range deltas {
-			if d.OrgID <= 0 || (i > 0 && deltas[i-1].OrgID == d.OrgID) || (reserve && d.Amount < 0) {
+			if d.OrgID <= 0 || (i > 0 && deltas[i-1].OrgID == d.OrgID) || (reserve && budget == nil && d.Amount < 0) {
 				return ErrDistributor
 			}
 			if !reserve && d.Amount == 0 {
@@ -343,6 +354,34 @@ func applyDistributorQuota(reserve bool, directID int, checkOnly bool, deltas []
 			if result.RowsAffected != 1 {
 				failedOrgID = d.OrgID
 				return ErrDistributor
+			}
+		}
+		if budget != nil && budget.Delta != 0 {
+			// An existing nonzero reserve already initialized both period counters.
+			b := budget
+			period := currentPeriodKey()
+			member := tx.Model(&OrgAccount{}).Where("org_id = ? AND user_id = ?", b.OrgID, b.UserID)
+			var n int64
+			if err := member.Count(&n).Error; err != nil {
+				return err
+			}
+			if n > 0 {
+				result := tx.Model(&OrgAccount{}).Where("org_id = ? AND user_id = ? AND period_key = ?", b.OrgID, b.UserID, period).Where("monthly_budget = 0 OR period_spend + ? <= monthly_budget", b.Delta).Update("period_spend", gorm.Expr("CASE WHEN period_spend + ? < 0 THEN 0 ELSE period_spend + ? END", b.Delta, b.Delta))
+				if result.Error != nil {
+					return result.Error
+				}
+				if result.RowsAffected != 1 {
+					return ErrRepriceMember
+				}
+			}
+			if b.WorkspaceID > 0 {
+				result := tx.Model(&Workspace{}).Where("id = ? AND period_key = ? AND status <> ?", b.WorkspaceID, period, OrgStatusSuspended).Where("monthly_budget = 0 OR period_spend + ? <= monthly_budget", b.Delta).Update("period_spend", gorm.Expr("CASE WHEN period_spend + ? < 0 THEN 0 ELSE period_spend + ? END", b.Delta, b.Delta))
+				if result.Error != nil {
+					return result.Error
+				}
+				if result.RowsAffected != 1 {
+					return ErrRepriceWorkspace
+				}
 			}
 		}
 		return nil

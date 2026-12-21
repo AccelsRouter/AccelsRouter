@@ -188,6 +188,7 @@ func distributorRouting(org *model.Organization) *model.ResellerRouting {
 	}
 	return model.GetResellerRoutingCached(model.DistributorRouteID(org.Id, org.ParentResellerId))
 }
+
 func childQuoteCatalog(parent, child *model.Organization) ([]string, map[string][]string, error) {
 	groups, err := model.DistributorGroups(child.Id)
 	if err != nil {
@@ -218,14 +219,15 @@ func ManageDistributor(c *gin.Context) {
 		return
 	}
 	var req struct {
-		Child   int            `json:"child_id"`
-		Action  string         `json:"action"`
-		Percent int            `json:"percent"`
-		Models  map[string]int `json:"models"`
-		Version *int64         `json:"config_version"`
-		Reason  string         `json:"reason"`
-		Quota   int            `json:"quota"`
-		Request string         `json:"request_id"`
+		ConfirmedSources map[string][]string `json:"confirmed_sources"`
+		Child            int                 `json:"child_id"`
+		Action           string              `json:"action"`
+		Percent          int                 `json:"percent"`
+		Models           map[string]int      `json:"models"`
+		Version          *int64              `json:"config_version"`
+		Reason           string              `json:"reason"`
+		Quota            int                 `json:"quota"`
+		Request          string              `json:"request_id"`
 	}
 	if c.ShouldBindJSON(&req) != nil {
 		distributorFailure(c, model.ErrDistributor)
@@ -276,7 +278,11 @@ func ManageDistributor(c *gin.Context) {
 				distributorFailure(c, model.ErrDistributor)
 				return
 			}
-			quote.Catalog, _, err = childQuoteCatalog(p, sub)
+			quote.Catalog, quote.Sources, err = childQuoteCatalog(p, sub)
+			if err == nil && req.Action == model.DistributorActionModels && !sourcesConfirmed(slices.Collect(maps.Keys(req.Models)), quote.Sources, req.ConfirmedSources) {
+				common.ApiErrorT(c, "Settings changed. Reload before saving.")
+				return
+			}
 			if err != nil {
 				distributorFailure(c, err)
 				return

@@ -6,6 +6,7 @@ import (
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/pkg/billingexpr"
+	"github.com/QuantumNous/new-api/relaykit/dto"
 	"github.com/expr-lang/expr/ast"
 )
 
@@ -64,7 +65,9 @@ func distributorScenarios(input, output float64, exprs ...string) priceScenarios
 						}
 						switch id.Value {
 						case "len":
-							if point >= input {
+							// Only probe the adjacent tier at an estimated boundary.
+							// A distant tier is not a possible input size for this request.
+							if point >= input && point <= input+1 {
 								s.lengths = append(s.lengths, point)
 							}
 						case "c":
@@ -118,6 +121,9 @@ func (s priceScenarios) evaluate(input float64, used map[string]bool, visit func
 	} else if !s.complete && input > 1 {
 		hits = append(slices.Clone(hits), math.Floor(input/2))
 	}
+	if !s.complete && len(s.outputs) > 1 {
+		s.outputs = append(slices.Clone(s.outputs), math.Floor(s.outputs[len(s.outputs)-1]/2))
+	}
 	for _, length := range s.lengths {
 		tierHits := hits
 		if length > input && used["cr"] {
@@ -170,4 +176,26 @@ func (s priceScenarios) evaluate(input float64, used map[string]bool, visit func
 		}
 	}
 	return s.complete
+}
+
+// Reconstruct one physical usage sample so each tariff can independently
+// fold unpriced categories back into text, exactly as at settlement.
+func distributorSampleUsage(p billingexpr.TokenParams) dto.Usage {
+	count := common.QuotaFromFloat
+	usage := dto.Usage{PromptTokens: count(p.Len), CompletionTokens: count(p.C + p.ImgO + p.AO),
+		PromptTokensDetails:    dto.InputTokenDetails{CachedTokens: count(p.CR + p.ImgCR), CacheWriteTokens: count(p.CC + p.CC12h), ImageTokens: count(p.Img + p.ImgCR), AudioTokens: count(p.AI)},
+		CompletionTokenDetails: dto.OutputTokenDetails{ImageTokens: count(p.ImgO), AudioTokens: count(p.AO)}}
+	if p.ImgCR > 0 {
+		usage.PromptTokensDetails.CachedTokensDetails = &dto.CachedTokenDetails{ImageTokens: common.GetPointer(count(p.ImgCR))}
+	}
+	if p.CC12h > 0 {
+		usage.PromptTokensDetails.CacheWriteTokensDetails = &dto.CacheWriteTokenDetails{TTL12hTokens: count(p.CC12h)}
+	}
+	if p.CC1h > 0 {
+		usage.UsageSemantic = "anthropic"
+		usage.PromptTokens = count(p.P)
+		usage.ClaudeCacheCreation1hTokens = count(p.CC1h)
+		usage.PromptTokensDetails.CachedCreationTokens = count(p.CC1h)
+	}
+	return usage
 }

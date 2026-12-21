@@ -3,6 +3,8 @@ import { test } from 'node:test'
 import { matchesSource } from '../../lib/distributor-sources'
 import {
   initialChannels,
+  cheapestChannels,
+  supplierCost,
   defaultChannels,
   applyModelRates,
   offerSources,
@@ -101,4 +103,77 @@ test('batch rate changes do not overwrite defaults, sibling prefixes or hidden o
     applyModelRates({ ...rates, '=chat': 0.9 }, ['chat'], {}),
     rates
   )
+  assert.deepEqual(
+    applyModelRates(
+      {
+        '*': 0.7,
+        '=chat': 0.8,
+        '=~source/official/chat': 0.9,
+        '=~source/account_pool/chat': 0.75,
+      },
+      ['chat'],
+      {
+        chat: 0.8,
+        '~source/official/chat': 0.85,
+        '~source/account_pool/chat': 0,
+      }
+    ),
+    { '*': 0.7, '=chat': 0.8, '=~source/official/chat': 0.85 }
+  )
+})
+
+test('mixed selection stays visible and auto-pick respects both filters and pins outside the result', () => {
+  const offers = [
+    { ...live, bound: false, sources: ['official'], discount_pct: 90 },
+    {
+      ...live,
+      bound: false,
+      channel_id: 2,
+      sources: ['account_pool'],
+      discount_pct: 70,
+    },
+  ]
+  const ids = defaultChannels(offers, 'mixed')
+  assert.ok(matchesSource('mixed', offerSources(offers, ids)))
+  const previous = { chat: ids, hidden: [5] }
+  const selected = { chat: true, hidden: true }
+  const visible = [{ model_name: 'chat', upstreams: offers }]
+  assert.deepEqual(
+    cheapestChannels(visible, selected, previous, 'mixed'),
+    previous
+  )
+  assert.deepEqual(cheapestChannels(visible, selected, previous, 'official'), {
+    chat: [1],
+    hidden: [5],
+  })
+  assert.equal(supplierCost(offers, ids).base, 90)
+})
+test('markup covers expensive variants and flags incomplete supplier terms', () => {
+  const offer = {
+    ...live,
+    terms: [
+      { source: 'official', discount_pct: 90 },
+      { source: 'account_pool', discount_pct: 70 },
+    ],
+  }
+  assert.deepEqual(supplierCost([offer], [1]), {
+    highest: 90,
+    base: 90,
+    missing: false,
+  })
+  assert.deepEqual(supplierCost([offer], [1], 'official'), {
+    highest: 90,
+    base: 90,
+    missing: false,
+  })
+  assert.deepEqual(supplierCost([offer], [1], 'account_pool'), {
+    highest: 70,
+    base: 70,
+    missing: false,
+  })
+  assert.deepEqual(supplierCost([offer, { ...live, channel_id: 2 }], [1, 2]), {
+    highest: 90,
+    base: 100,
+    missing: true,
+  })
 })
