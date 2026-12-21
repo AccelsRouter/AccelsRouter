@@ -170,14 +170,23 @@ func SetSupplierChannels(supplierID int, channelIDs []int, operatorID int) error
 	})
 }
 
-// PullSupplierChannelModels adds the models of a bound channel that the
-// supplier does not list for that channel yet, and returns how many it
-// added. A row typed in by hand with the same model name is linked to the
-// channel instead of duplicated. Terms such as the discount stay to be
-// filled in, so the record shows them as missing.
-func PullSupplierChannelModels(supplierID, channelID, operatorID int) (int, error) {
-	added := 0
+// SupplierChannelModelSync summarizes a channel-scoped reconciliation.
+type SupplierChannelModelSync struct {
+	Added   int `json:"added"`
+	Linked  int `json:"linked"`
+	Removed int `json:"removed"`
+	Total   int `json:"total"`
+}
+
+// PullSupplierChannelModels reconciles the selected channel against its current
+// configured model list. Existing model IDs and manually edited terms survive.
+// Models no longer served by this channel are removed with their contract links;
+// rows belonging to other channels and unrelated manual rows are left alone.
+// An empty channel list intentionally removes all rows linked to this channel.
+func PullSupplierChannelModels(supplierID, channelID, operatorID int) (SupplierChannelModelSync, error) {
+	result := SupplierChannelModelSync{}
 	err := DB.Transaction(func(tx *gorm.DB) error {
+		// Touching the supplier serializes syncs with supplier saves and binds.
 		if err := touchSupplier(tx, supplierID, operatorID); err != nil {
 			return err
 		}
@@ -190,34 +199,70 @@ func PullSupplierChannelModels(supplierID, channelID, operatorID int) (int, erro
 			return err
 		}
 		var rows []SupplierModel
-		if err := tx.Where("supplier_id = ?", supplierID).Order("sort").Find(&rows).Error; err != nil {
+		if err := tx.Where("supplier_id = ?", supplierID).Order("sort asc, id asc").Find(&rows).Error; err != nil {
 			return err
 		}
-		sort := len(rows)
-		for _, name := range channelModelNames(channel.Models) {
-			linked := slices.IndexFunc(rows, func(m SupplierModel) bool { return m.ModelName == name && m.ChannelId == channelID })
-			if linked >= 0 {
-				continue
+		names := channelModelNames(channel.Models)
+		wanted := make(map[string]bool, len(names))
+		for _, name := range names {
+			wanted[name] = true
+		}
+		linkedNames := make(map[string]bool, len(names))
+		manualRows := make(map[string]int)
+		removedIDs := make([]int, 0)
+		nextSort := 0
+		for i, row := range rows {
+			if row.Sort >= nextSort {
+				nextSort = row.Sort + 1
 			}
-			typed := slices.IndexFunc(rows, func(m SupplierModel) bool { return m.ModelName == name && m.ChannelId == 0 })
-			if typed >= 0 {
-				if err := tx.Model(&SupplierModel{Id: rows[typed].Id}).Update("channel_id", channelID).Error; err != nil {
-					return err
+			switch {
+			case row.ChannelId == channelID:
+				if !wanted[row.ModelName] {
+					removedIDs = append(removedIDs, row.Id)
+					continue
 				}
-				rows[typed].ChannelId = channelID
-				continue
+				linkedNames[row.ModelName] = true
+				result.Total++
+			case row.ChannelId == 0:
+				if _, exists := manualRows[row.ModelName]; !exists {
+					manualRows[row.ModelName] = i
+				}
 			}
-			row := SupplierModel{SupplierId: supplierID, ModelName: name, Enabled: true, Sort: sort, ChannelId: channelID}
-			if err := tx.Create(&row).Error; err != nil {
+		}
+		if len(removedIDs) > 0 {
+			if err := tx.Where("supplier_model_id IN ?", removedIDs).Delete(&SupplierContractModel{}).Error; err != nil {
 				return err
 			}
-			rows = append(rows, row)
-			sort++
-			added++
+			if err := tx.Where("supplier_id = ? AND channel_id = ? AND id IN ?", supplierID, channelID, removedIDs).Delete(&SupplierModel{}).Error; err != nil {
+				return err
+			}
+			result.Removed = len(removedIDs)
+		}
+		for _, name := range names {
+			if linkedNames[name] {
+				continue
+			}
+			if i, exists := manualRows[name]; exists {
+				if err := tx.Model(&SupplierModel{}).Where("id = ? AND supplier_id = ? AND channel_id = ?", rows[i].Id, supplierID, 0).Update("channel_id", channelID).Error; err != nil {
+					return err
+				}
+				result.Linked++
+			} else {
+				row := SupplierModel{SupplierId: supplierID, ModelName: name, Enabled: true, Sort: nextSort, ChannelId: channelID}
+				if err := tx.Create(&row).Error; err != nil {
+					return err
+				}
+				nextSort++
+				result.Added++
+			}
+			result.Total++
 		}
 		return nil
 	})
-	return added, err
+	if err != nil {
+		return SupplierChannelModelSync{}, err
+	}
+	return result, nil
 }
 
 // SupplierChannelOffers returns, for the given channels, the terms of the

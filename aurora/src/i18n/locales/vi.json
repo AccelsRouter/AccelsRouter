@@ -1,5 +1,8 @@
 {
   "translation": {
+    "Models synced: {{added}} added, {{linked}} linked, {{removed}} removed.": "Đã đồng bộ mô hình: thêm {{added}}, liên kết {{linked}}, xóa {{removed}}.",
+    "Sync with the channel model list. Removed channel models are deleted; existing terms and other channels are preserved.": "Đồng bộ với danh sách mô hình của kênh. Xóa mô hình không còn trong kênh; giữ thông tin hiện có và các kênh khác.",
+    "Sync channel {{name}}? Models no longer in this channel will be deleted, including their contract links. Existing discounts and tested status will be kept. Other channels and unrelated manual models are unchanged. An empty channel list removes all models linked to it.": "Đồng bộ kênh {{name}}? Mô hình không còn trong kênh và liên kết hợp đồng của chúng sẽ bị xóa. Giữ mức chiết khấu và trạng thái kiểm tra hiện có. Không thay đổi các kênh khác và mô hình nhập tay không liên quan. Danh sách trống sẽ xóa tất cả mô hình liên kết với kênh này.",
     "360": "360",
     "1000": "1000",
     "10000": "10000",

@@ -38,7 +38,7 @@ func init() {
 		"supplier.attachment.upload":    "Uploaded supplier attachment ${file_name}",
 		"supplier.attachment.delete":    "Deleted supplier attachment ${file_name}",
 		"supplier.channels.update":      "Changed the channels of supplier ${id}",
-		"supplier.channels.pull_models": "Pulled ${count} models from channel ${channel_id} into supplier ${id}",
+		"supplier.channels.pull_models": "Synced channel ${channel_id} for supplier ${id}: ${added} added, ${linked} linked, ${removed} removed, ${total} total",
 	})
 }
 
@@ -581,19 +581,21 @@ func PullSupplierChannelModels(c *gin.Context) {
 	if !ok {
 		return
 	}
-	// A pull adds models without touching prices; the card still tells the
-	// group which ones arrived.
+	// Sync preserves existing terms and also reports models removed by the channel.
 	beforeModels, modelsReadErr := model.GetSupplierModels(supplierID)
-	added, err := model.PullSupplierChannelModels(supplierID, channelID, c.GetInt("id"))
+	result, err := model.PullSupplierChannelModels(supplierID, channelID, c.GetInt("id"))
 	if err != nil {
 		supplierAPIError(c, err, "Supplier not found")
 		return
 	}
-	recordManageAudit(c, "supplier.channels.pull_models", map[string]any{"id": supplierID, "channel_id": channelID, "count": added})
-	if added > 0 && modelsReadErr == nil {
+	recordManageAudit(c, "supplier.channels.pull_models", map[string]any{
+		"id": supplierID, "channel_id": channelID,
+		"added": result.Added, "linked": result.Linked, "removed": result.Removed, "total": result.Total,
+	})
+	if (result.Added > 0 || result.Removed > 0) && modelsReadErr == nil {
 		if detail, err := model.GetSupplierDetail(supplierID); err == nil {
 			notifySupplierModelChanges(detail.Models, beforeModels, detail.Supplier, c)
 		}
 	}
-	common.ApiSuccess(c, gin.H{"added": added})
+	common.ApiSuccess(c, result)
 }

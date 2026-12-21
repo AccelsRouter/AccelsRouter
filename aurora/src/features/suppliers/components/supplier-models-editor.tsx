@@ -144,7 +144,9 @@ export function SupplierModelsEditor(props: {
                 render={({ field }) => (
                   <FormItem
                     className={
-                      column.key === 'model_name' ? 'col-span-2' : undefined
+                      column.key === 'model_name'
+                        ? 'col-span-2 min-w-0 md:col-span-4 xl:col-span-5'
+                        : 'min-w-0'
                     }
                   >
                     <FormLabel className='text-xs'>

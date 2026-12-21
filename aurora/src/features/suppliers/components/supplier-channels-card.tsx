@@ -18,13 +18,14 @@ For commercial licensing, please contact support@quantumnous.com
 */
 import { useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { Download, Link2 } from 'lucide-react'
+import { Link2, RefreshCw } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import { handleServerError } from '@/lib/handle-server-error'
 import { requireServerSuccess } from '@/lib/server-error-message'
 import { Button } from '@/components/ui/button'
 import { TitledCard } from '@/components/ui/titled-card'
+import { ConfirmDialog } from '@/components/confirm-dialog'
 import { StaticDataTable } from '@/components/data-table'
 import { Dialog } from '@/components/dialog'
 import { MultiSelect } from '@/components/multi-select'
@@ -35,9 +36,8 @@ import { useSupplierPermissions } from '../hooks/use-supplier-permissions'
 import type { SupplierChannelView, SupplierDetail } from '../types'
 
 /**
- * Gateway channels bound to the supplier. Pulling a channel adds the models
- * it serves to the supplier's model list (terms to be filled in); a channel
- * belongs to one supplier at a time.
+ * Gateway channels bound to the supplier. Syncing reconciles one channel's
+ * configured model list while retaining the terms of models it still serves.
  */
 export function SupplierChannelsCard(props: { supplier: SupplierDetail }) {
   const { t } = useTranslation()
@@ -46,6 +46,9 @@ export function SupplierChannelsCard(props: { supplier: SupplierDetail }) {
   const { meta } = useSupplierMeta()
   const [editing, setEditing] = useState(false)
   const [selected, setSelected] = useState<string[]>([])
+  const [syncChannel, setSyncChannel] = useState<SupplierChannelView | null>(
+    null
+  )
   const supplier = props.supplier
 
   const refresh = () =>
@@ -69,10 +72,16 @@ export function SupplierChannelsCard(props: { supplier: SupplierDetail }) {
       ).data,
     onSuccess: (data) => {
       toast.success(
-        t('{{count}} models added from the channel', {
-          count: data?.added ?? 0,
-        })
+        t(
+          'Models synced: {{added}} added, {{linked}} linked, {{removed}} removed.',
+          {
+            added: data?.added ?? 0,
+            linked: data?.linked ?? 0,
+            removed: data?.removed ?? 0,
+          }
+        )
       )
+      setSyncChannel(null)
       void refresh()
     },
     onError: (err) => handleServerError(err),
@@ -93,13 +102,14 @@ export function SupplierChannelsCard(props: { supplier: SupplierDetail }) {
     <TitledCard
       title={t('Bound channels')}
       description={t(
-        'Pull a channel to add the models it serves to the model list below; fill in the discount and nature afterwards.'
+        'Sync with the channel model list. Removed channel models are deleted; existing terms and other channels are preserved.'
       )}
       action={
         canWrite ? (
           <Button
             size='sm'
             variant='outline'
+            disabled={pull.isPending || save.isPending}
             onClick={() => {
               setSelected(supplier.channels.map((c) => String(c.channel_id)))
               setEditing(true)
@@ -147,11 +157,11 @@ export function SupplierChannelsCard(props: { supplier: SupplierDetail }) {
                 <Button
                   size='sm'
                   variant='ghost'
-                  disabled={pull.isPending}
-                  onClick={() => pull.mutate(row.channel_id)}
+                  disabled={pull.isPending || save.isPending}
+                  onClick={() => setSyncChannel(row)}
                 >
-                  <Download aria-hidden='true' />
-                  {t('Pull models')}
+                  <RefreshCw aria-hidden='true' />
+                  {t('Sync models')}
                 </Button>
               ) : null,
           },
@@ -159,6 +169,26 @@ export function SupplierChannelsCard(props: { supplier: SupplierDetail }) {
         data={supplier.channels}
         getRowKey={(row) => row.channel_id}
         emptyContent={t('No channel bound yet')}
+      />
+      <ConfirmDialog
+        open={syncChannel !== null}
+        onOpenChange={(open) => {
+          if (!open && !pull.isPending) setSyncChannel(null)
+        }}
+        title={t('Sync models')}
+        desc={t(
+          'Sync channel {{name}}? Models no longer in this channel will be deleted, including their contract links. Existing discounts and tested status will be kept. Other channels and unrelated manual models are unchanged. An empty channel list removes all models linked to it.',
+          { name: syncChannel?.name ?? '' }
+        )}
+        destructive
+        confirmText={pull.isPending ? t('Syncing...') : t('Sync models')}
+        isLoading={pull.isPending}
+        disabled={!canWrite || save.isPending || syncChannel === null}
+        handleConfirm={() => {
+          if (syncChannel && canWrite && !pull.isPending && !save.isPending) {
+            pull.mutate(syncChannel.channel_id)
+          }
+        }}
       />
       <Dialog
         open={editing}

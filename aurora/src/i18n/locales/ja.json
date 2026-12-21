@@ -1,5 +1,8 @@
 {
   "translation": {
+    "Models synced: {{added}} added, {{linked}} linked, {{removed}} removed.": "モデルの同期完了：{{added}} 件追加、{{linked}} 件関連付け、{{removed}} 件削除。",
+    "Sync with the channel model list. Removed channel models are deleted; existing terms and other channels are preserved.": "チャネルの現在のモデル一覧と同期します。削除されたモデルを取り除き、既存の設定と他のチャネルは保持します。",
+    "Sync channel {{name}}? Models no longer in this channel will be deleted, including their contract links. Existing discounts and tested status will be kept. Other channels and unrelated manual models are unchanged. An empty channel list removes all models linked to it.": "チャネル {{name}} を同期しますか？チャネルに存在しないモデルと契約の関連付けを削除します。既存の割引とテスト状態は保持します。他のチャネルと未関連の手動モデルは変更しません。一覧が空の場合、このチャネルに関連するすべてのモデルを削除します。",
     "360": "360",
     "1000": "1000",
     "10000": "10000",
