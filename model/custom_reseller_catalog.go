@@ -51,17 +51,12 @@ type ResellerModelCatalogItem struct {
 // ResellerModelCatalogResponse is the admin-only payload for model-first
 // reseller configuration.
 type ResellerModelCatalogResponse struct {
-	ParentName      string                     `json:"parent_name,omitempty"`
-	EffectiveModels []string                   `json:"effective_models"`
-	InheritedModels []string                   `json:"inherited_models"`
-	RouteModels     []string                   `json:"route_models"`
-	BelowCost       int                        `json:"below_cost"`
-	ResellerOrgId   int                        `json:"reseller_org_id"`
-	BoundChannels   []int                      `json:"bound_channels"`
-	Fallback        bool                       `json:"fallback"`
-	AffinityOff     bool                       `json:"affinity_off"`
-	Vendors         []string                   `json:"vendors"`
-	Models          []ResellerModelCatalogItem `json:"models"`
+	ResellerOrgId int                        `json:"reseller_org_id"`
+	BoundChannels []int                      `json:"bound_channels"`
+	Fallback      bool                       `json:"fallback"`
+	AffinityOff   bool                       `json:"affinity_off"`
+	Vendors       []string                   `json:"vendors"`
+	Models        []ResellerModelCatalogItem `json:"models"`
 }
 
 // BuildResellerModelCatalog aggregates every model served by enabled platform
@@ -198,12 +193,6 @@ func BuildResellerModelCatalog(org *Organization) (*ResellerModelCatalogResponse
 		}
 	}
 	for modelName := range wholesaleMap {
-		if strings.HasPrefix(modelName, "=") {
-			continue
-		}
-		if modelName == "*" {
-			continue
-		}
 		if _, exists := byModel[modelName]; !exists {
 			byModel[modelName] = newCatalogItem(modelName, allowedSet, wholesaleMap, pricingByName, vendorByID, sortedPatterns)
 		}
@@ -495,9 +484,7 @@ func newCatalogItem(
 		Allowed:   allowedSet[modelName],
 		Upstreams: make([]ResellerUpstreamOffer, 0),
 	}
-	if ratio, ok := wholesaleMap["="+strings.ToLower(modelName)]; ok {
-		item.WholesaleRatio = &ratio
-	} else if ratio, ok := wholesaleMap[modelName]; ok {
+	if ratio, ok := wholesaleMap[modelName]; ok {
 		r := ratio
 		item.WholesaleRatio = &r
 	}

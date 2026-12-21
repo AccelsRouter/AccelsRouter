@@ -7,13 +7,8 @@ what was paid, what is owed and what is still held.
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { Loader2 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
-import {
-  usdFromQuota,
-  formatCurrencyFromUSD,
-  formatQuotaWithCurrency,
-} from '@/lib/currency'
+import { formatCurrencyFromUSD, formatQuotaWithCurrency } from '@/lib/currency'
 import { formatNumber } from '@/lib/format'
-import { ErrorState } from '@/components/error-state'
 import { getPaymentMethodName } from '@/features/wallet/lib/billing'
 import {
   getFinanceReport,
@@ -25,13 +20,6 @@ import { FinanceSettlement } from './finance-settlement'
 
 function quota(value: number): string {
   return formatQuotaWithCurrency(value, { digitsLarge: 2, digitsSmall: 4 })
-}
-
-function moneyRange(low: number, high: number) {
-  const options = { digitsSmall: 6, digitsLarge: 2, abbreviate: false }
-  const start = formatCurrencyFromUSD(low, options)
-  const end = formatCurrencyFromUSD(high, options)
-  return start === end ? start : `${start} – ${end}`
 }
 
 function Section(props: {
@@ -100,13 +88,9 @@ function Empty() {
   )
 }
 
-export function FinanceTab(props: {
-  from?: number
-  to?: number
-  settlements: boolean
-}) {
+export function FinanceTab(props: { from?: number; to?: number }) {
   const { t } = useTranslation()
-  const { data, isLoading, isError, refetch } = useQuery({
+  const { data, isLoading } = useQuery({
     queryKey: ['admin-finance-report', props.from, props.to],
     queryFn: () => getFinanceReport(props.from, props.to),
     placeholderData: keepPreviousData,
@@ -139,7 +123,6 @@ export function FinanceTab(props: {
     direct_customer: t('Self-funded organization wallets'),
   }
 
-  if (isError) return <ErrorState onRetry={() => void refetch()} />
   if (isLoading || !data) {
     return (
       <div className='flex h-40 items-center justify-center'>
@@ -148,7 +131,6 @@ export function FinanceTab(props: {
     )
   }
 
-  if (props.settlements) return <FinanceSettlement payables={data.payables} />
   const revenueTotal = data.revenue.reduce(
     (sum, row) => ({
       standard: sum.standard + row.standard_quota,
@@ -161,28 +143,6 @@ export function FinanceTab(props: {
 
   return (
     <div className='flex flex-col gap-6'>
-      <Section
-        title={t('Outstanding balances')}
-        note={t(
-          'After commissions are reversed, unpaid principal becomes a wallet debt and future credits repay it first.'
-        )}
-      >
-        <Table
-          head={
-            <>
-              <Th right>{t('Personal debt')}</Th>
-              <Th right>{t('Organization debt')}</Th>
-              <Th right>{t('New chargeback debt in period')}</Th>
-            </>
-          }
-        >
-          <tr>
-            <Td right>{quota(data.personal_debt)}</Td>
-            <Td right>{quota(data.org_debt)}</Td>
-            <Td right>{quota(data.reversal_debt)}</Td>
-          </tr>
-        </Table>
-      </Section>
       <Section
         title={t('Money received')}
         note={t(
@@ -264,60 +224,6 @@ export function FinanceTab(props: {
       </Section>
 
       <Section
-        title={t('Estimated gross profit')}
-        note={t(
-          'Gross profit uses hourly usage and channel prices. Incomplete data hides profit. Top-up discounts and payment fees are excluded.'
-        )}
-      >
-        {data.margins?.length ? (
-          <Table
-            head={
-              <>
-                <Th>{t('Model')}</Th>
-                <Th right>{t('Platform keeps')}</Th>
-                <Th right>{t('Channel cost')}</Th>
-                <Th right>{t('Estimated gross profit')}</Th>
-                <Th right>{t('Unpriced channels')}</Th>
-              </>
-            }
-          >
-            {data.margins.map((row) => {
-              const known = !row.incomplete && row.missing.length === 0
-              const net = usdFromQuota(row.net)
-              return (
-                <tr key={row.model}>
-                  <Td>{row.model}</Td>
-                  <Td right>{row.incomplete ? '—' : quota(row.net)}</Td>
-                  <Td right>
-                    {known ? moneyRange(row.low_usd, row.high_usd) : '—'}
-                  </Td>
-                  <Td right>
-                    {known ? (
-                      <span
-                        className={
-                          net < row.high_usd
-                            ? 'text-destructive font-medium'
-                            : undefined
-                        }
-                      >
-                        {moneyRange(net - row.high_usd, net - row.low_usd)}
-                      </span>
-                    ) : (
-                      '—'
-                    )}
-                  </Td>
-                  <Td right>
-                    {row.missing.map((id) => '#' + id).join(', ') || '—'}
-                  </Td>
-                </tr>
-              )
-            })}
-          </Table>
-        ) : (
-          <Empty />
-        )}
-      </Section>
-      <Section
         title={t('Revenue from consumption')}
         note={t(
           'What each kind of customer paid the platform for what it used in this period. For a distributor’s allocated customers that is the wholesale price the distributor paid; for its direct top-up customers it is what the customer paid, less the commission owed to the distributor.'
@@ -361,6 +267,8 @@ export function FinanceTab(props: {
           </tr>
         </Table>
       </Section>
+
+      <FinanceSettlement payables={data.payables} />
 
       <Section
         title={t('Balances customers hold')}

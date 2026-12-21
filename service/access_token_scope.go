@@ -239,7 +239,6 @@ var accessTokenVerificationScopes = map[string]string{
 	VerificationScopeAccessTokenUpdate:     "",
 	VerificationScopeAccessTokenRevoke:     "",
 	VerificationScopeLogin:                 "",
-	VerificationScopeDistributorTeam:       "", // Fork: personal access tokens cannot manage distributor teams.
 }
 
 // AccessTokenVerificationScope returns the token scope a PAT needs for a

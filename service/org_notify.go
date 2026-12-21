@@ -165,7 +165,7 @@ func checkOrgLowBalance(orgId int, now time.Time) {
 	}
 	st := getOrgLowBalanceState(orgId)
 	st.mu.Lock()
-	if org.SpendingBalance() >= threshold {
+	if org.WalletQuota >= threshold {
 		st.alerted = false
 		st.mu.Unlock()
 		return
@@ -178,7 +178,7 @@ func checkOrgLowBalance(orgId int, now time.Time) {
 	st.mu.Unlock()
 
 	thresholdStr := logger.FormatQuota(threshold)
-	remainingStr := logger.FormatQuota(max(org.SpendingBalance(), 0))
+	remainingStr := logger.FormatQuota(max(org.WalletQuota, 0))
 	fields := map[string]any{
 		"org":       org.Name,
 		"threshold": thresholdStr,

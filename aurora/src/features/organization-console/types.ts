@@ -25,23 +25,6 @@ export type OrgStatus = 'active' | 'suspended'
 export type AccountStatus = 'active' | 'suspended'
 
 export type OrgSelf = {
-  can_view_earnings?: boolean
-  month?: {
-    period: string
-    sales: number
-    cost: number
-    commission: number
-    fees: number
-  }
-  catalog?: string[]
-  parent_paused?: boolean
-  pending_percent?: number
-  pending_models?: Record<string, number>
-  paid_credit?: number
-  direct_wallet?: boolean
-  grant_quota?: number
-  config_version?: number
-  parent_reseller_id?: number
   id: number
   name: string
   type: OrgType

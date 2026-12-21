@@ -58,19 +58,7 @@ export function OrgRelationLines({
                 : t('Enterprise member')}
             {' · '}
           </span>
-          <Link
-            to='/organizations'
-            search={{
-              section:
-                r.kind === 'reseller_admin'
-                  ? 'distributors'
-                  : r.kind === 'customer'
-                    ? 'customer'
-                    : 'direct',
-              orgId: r.org_id,
-            }}
-            className='font-medium hover:underline'
-          >
+          <Link to='/organizations' className='font-medium hover:underline'>
             {r.org_name || `#${r.org_id}`}
           </Link>
           {r.kind !== 'reseller_admin' && r.role && (

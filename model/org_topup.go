@@ -139,7 +139,9 @@ func orgOrderBeingCredited(tx *gorm.DB, orgId, userId int) (string, error) {
 
 // reverseOrgTopUp takes a reversed payment back out of the organization's
 // wallet when that is where it went, and names that organization (0: the
-// payment was a personal one). Keep cash recovery distinct from receivables.
+// payment was a personal one). The wallet gives back what it still holds of
+// the amount and never goes below zero; the part already spent is returned as
+// shortfall for the caller to account for.
 func reverseOrgTopUp(tx *gorm.DB, tradeNo string) (orgId int, shortfall int, err error) {
 	var credit CreditLedger
 	if err := tx.Where("trade_no = ? AND type = ?", tradeNo, LedgerTypeTopUp).Limit(1).Find(&credit).Error; err != nil {
@@ -175,21 +177,7 @@ func reverseOrgTopUp(tx *gorm.DB, tradeNo string) (orgId int, shortfall int, err
 			return 0, 0, err
 		}
 	}
-	shortfall = quota - recovered
-	principal, err := chargebackPrincipal(tx, org.Id, tradeNo, shortfall)
-	if err != nil {
-		return 0, 0, err
-	}
-	if principal > 0 {
-		// Future credits pay down this balance before funding new requests.
-		if err := tx.Model(&org).Updates(map[string]any{"wallet_quota": gorm.Expr("wallet_quota - ?", principal), "updated_time": common.GetTimestamp()}).Error; err != nil {
-			return 0, 0, err
-		}
-		if err := insertLedger(tx, org.Id, 0, principal, credit.OperatorId, LedgerTypeReversalDebt, tradeNo, ""); err != nil {
-			return 0, 0, err
-		}
-	}
-	return org.Id, shortfall, nil
+	return org.Id, quota - recovered, nil
 }
 
 // RecordOrgTopUpOrders notes every payment order the user placed since the
@@ -278,6 +266,11 @@ func ReverseOrgTopUpOrder(tradeNo string) (orgId, shortfall int, err error) {
 	})
 	if err != nil {
 		return 0, 0, err
+	}
+	if shortfall > 0 {
+		if err := RecordChargebackAdjustment(orgId, tradeNo, shortfall); err != nil {
+			common.SysError("failed to record the chargeback against the reseller's commission: " + err.Error())
+		}
 	}
 	return orgId, shortfall, nil
 }

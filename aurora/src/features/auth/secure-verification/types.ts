@@ -25,7 +25,6 @@ export type VerificationMethod =
   | 'oauth'
   | 'session'
 export type SecurityProofScope =
-  | 'distributor.team'
   | 'channel.key.read'
   | 'passkey.register'
   | 'passkey.delete'
@@ -51,14 +50,7 @@ export type SecurityProofScope =
 /** ManageUser actions that change a user's status or role and need step-up. */
 export type AdminUserManageAction = 'disable' | 'enable' | 'promote' | 'demote'
 
-export type DistributorTeamAction = {
-  action: 'invite' | 'cancel' | 'accept' | 'decline' | 'remove'
-  org_id: number
-  target: number
-}
-
 export type VerificationOperation =
-  | { scope: 'distributor.team'; context: DistributorTeamAction }
   | { scope: 'channel.key.read'; context: { channel_id: number } }
   | {
       scope: 'account.binding.bind'
@@ -99,7 +91,6 @@ export type VerificationOperation =
   | {
       scope: Exclude<
         SecurityProofScope,
-        | 'distributor.team'
         | 'channel.key.read'
         | 'account.binding.bind'
         | 'account.binding.unbind'

@@ -155,21 +155,3 @@ func backfillResellerAdmins() error {
 	}
 	return nil
 }
-
-// DistributorMember is the read-only roster visible to peers. It excludes
-// billing details, login credentials and private contact information.
-type DistributorMember struct {
-	UserID      int    `json:"user_id"`
-	Username    string `json:"username"`
-	Status      string `json:"status"`
-	CreatedTime int64  `json:"created_time"`
-}
-
-func DistributorTeam(orgID int) ([]DistributorMember, error) {
-	if orgID <= 0 {
-		return nil, ErrDistributor
-	}
-	members := []DistributorMember{}
-	err := DB.Model(&ResellerAdmin{}).Select("reseller_admins.user_id, users.username, reseller_admins.status, reseller_admins.created_time").Joins("JOIN users ON users.id = reseller_admins.user_id AND users.deleted_at IS NULL").Where("reseller_admins.reseller_org_id = ?", orgID).Order("reseller_admins.id ASC").Scan(&members).Error
-	return members, err
-}

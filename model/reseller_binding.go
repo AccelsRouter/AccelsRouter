@@ -193,7 +193,7 @@ func bindableReseller(tx *gorm.DB, resellerOrgId int) (*Organization, error) {
 	if err != nil {
 		return nil, err
 	}
-	if reseller.Type != OrgTypeReseller || reseller.Status != OrgStatusActive || reseller.ParentPaused {
+	if reseller.Type != OrgTypeReseller || reseller.Status != OrgStatusActive {
 		return nil, ErrBindNotOffered
 	}
 	return &reseller, nil

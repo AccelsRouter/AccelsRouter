@@ -1,11 +1,9 @@
 package model
 
 import (
-	"cmp"
 	"errors"
 	"fmt"
 	"os"
-	"slices"
 	"strings"
 	"time"
 
@@ -40,10 +38,6 @@ const LedgerTypeClawback = "clawback"
 // when the month is closed. It is paid by the payout named in PayoutId, and
 // may be paid from ReleaseAt on (a negative one nets at once).
 type ResellerSettlementItem struct {
-	PartySnapshot   string `json:"-" gorm:"type:text"`
-	HeldQuota       int64  `json:"held_quota" gorm:"-"`
-	PayableQuota    int64  `json:"payable_quota" gorm:"-"`
-	PaidQuota       int64  `json:"paid_quota" gorm:"-"`
 	Id              int    `json:"id" gorm:"primarykey"`
 	Period          string `json:"period" gorm:"type:varchar(7);uniqueIndex:idx_rsi_key,priority:1;not null"`
 	ResellerOrgId   int    `json:"reseller_org_id" gorm:"uniqueIndex:idx_rsi_key,priority:2;index;not null"`
@@ -67,7 +61,6 @@ type ResellerSettlementItem struct {
 // changed after its month was closed, or an administrator's correction.
 // (Type, Ref) is unique, so the same event is never counted twice.
 type ResellerSettlementAdjustment struct {
-	PartySnapshot string `json:"-" gorm:"type:text"`
 	Id            int    `json:"id" gorm:"primarykey"`
 	ResellerOrgId int    `json:"reseller_org_id" gorm:"index;not null"`
 	CustomerOrgId int    `json:"customer_org_id"`
@@ -164,8 +157,6 @@ func commissionReleaseAt(customerOrgId int, periodEnd int64) (int64, error) {
 
 // CommissionSums is the usage of one self-funded customer under one reseller.
 type CommissionSums struct {
-	PartyID       int              `json:"party_id,omitempty"`
-	Parts         []CommissionSums `gorm:"-" json:"-"`
 	ResellerOrgId int
 	OrgId         int
 	Standard      int64
@@ -178,52 +169,11 @@ type CommissionSums struct {
 // commissionSums totals the usage rollup of self-funded customers over
 // [start, end), per reseller and customer. A zero bound is open.
 func commissionSums(start, end int64, resellerOrgId int) ([]CommissionSums, error) {
-	direct, err := tierCommissionSums(start, end, resellerOrgId, false)
-	if err != nil {
-		return nil, err
-	}
-	upstream, err := tierCommissionSums(start, end, resellerOrgId, true)
-	if err != nil {
-		return nil, err
-	}
-	// The same customer can buy directly and through a child in one month.
-	// Combine both sources before looking up the single monthly settlement.
-	type party struct{ reseller, customer int }
-	positions := make(map[party]int)
-	combined := make([]CommissionSums, 0, len(direct))
-	for _, row := range append(direct, upstream...) {
-		key := party{row.ResellerOrgId, row.OrgId}
-		i, ok := positions[key]
-		if !ok {
-			i = len(combined)
-			positions[key] = i
-			combined = append(combined, CommissionSums{ResellerOrgId: row.ResellerOrgId, OrgId: row.OrgId})
-		}
-		total := &combined[i]
-		total.Parts = append(total.Parts, row)
-		total.Standard += row.Standard
-		total.Charged += row.Charged
-		total.Cost += row.Cost
-		total.Commission += row.Commission
-		total.Requests += row.Requests
-	}
-	return combined, nil
-}
-
-func tierCommissionSums(start, end int64, resellerOrgId int, parent bool) ([]CommissionSums, error) {
-	owner := "reseller_org_id"
-	party := "org_id"
-	amounts := "COALESCE(SUM(charged_quota),0) AS charged, COALESCE(SUM(cost_quota),0) AS cost, COALESCE(SUM(commission_quota),0) AS commission"
-	if parent {
-		owner = "parent_reseller_id"
-		party = "reseller_org_id"
-		amounts = "COALESCE(SUM(cost_quota),0) AS charged, COALESCE(SUM(parent_cost_quota),0) AS cost, COALESCE(SUM(parent_commission_quota),0) AS commission"
-	}
 	query := DB.Model(&OrgUsageDaily{}).
-		Select(owner+" AS reseller_org_id, "+party+" AS party_id, org_id, COALESCE(SUM(standard_quota),0) AS standard, "+amounts+", COALESCE(SUM(requests),0) AS requests").
-		Where(owner+" > 0 AND org_id <> reseller_org_id").
+		Select("reseller_org_id, org_id, COALESCE(SUM(standard_quota), 0) AS standard, COALESCE(SUM(charged_quota), 0) AS charged, COALESCE(SUM(cost_quota), 0) AS cost, COALESCE(SUM(commission_quota), 0) AS commission, COALESCE(SUM(requests), 0) AS requests").
+		Where("reseller_org_id > 0 AND org_id <> reseller_org_id").
 		Where("org_id IN (?)", DB.Model(&Organization{}).Select("id").Where("funding_mode = ?", OrgFundingDirect)).
-		Group(owner + ", org_id, " + party)
+		Group("reseller_org_id, org_id")
 	if start > 0 {
 		query = query.Where("day_bucket >= ?", start)
 	}
@@ -231,7 +181,7 @@ func tierCommissionSums(start, end int64, resellerOrgId int, parent bool) ([]Com
 		query = query.Where("day_bucket < ?", end)
 	}
 	if resellerOrgId > 0 {
-		query = query.Where(owner+" = ?", resellerOrgId)
+		query = query.Where("reseller_org_id = ?", resellerOrgId)
 	}
 	var sums []CommissionSums
 	err := query.Scan(&sums).Error
@@ -267,12 +217,8 @@ func CloseSettlementPeriod(period string, now int64) (items, adjustments int, er
 			if err != nil {
 				return items, adjustments, err
 			}
-			snapshot, err := common.Marshal(sum.Parts)
-			if err != nil {
-				return items, adjustments, err
-			}
 			created := DB.Clauses(clause.OnConflict{DoNothing: true}).Create(&ResellerSettlementItem{
-				PartySnapshot: string(snapshot), Period: period, ResellerOrgId: sum.ResellerOrgId, CustomerOrgId: sum.OrgId,
+				Period: period, ResellerOrgId: sum.ResellerOrgId, CustomerOrgId: sum.OrgId,
 				StandardQuota: sum.Standard, ChargedQuota: sum.Charged, CostQuota: sum.Cost,
 				CommissionQuota: sum.Commission, Requests: sum.Requests,
 				ReleaseAt: releaseAt, CreatedTime: now,
@@ -283,49 +229,23 @@ func CloseSettlementPeriod(period string, now int64) (items, adjustments int, er
 			items += int(created.RowsAffected)
 			continue
 		}
-		// Serialize concurrent closes on the immutable item before reading
-		// past adjustments. Two late changes may arrive in the same second.
-		changed := false
-		err = DB.Transaction(func(tx *gorm.DB) error {
-			if err := lockForUpdate(tx).First(&item, item.Id).Error; err != nil {
-				return err
-			}
-			var prior []ResellerSettlementAdjustment
-			if err := tx.Where("type = ? AND period = ? AND reseller_org_id = ? AND customer_org_id = ?", SettlementAdjustLateUsage, period, sum.ResellerOrgId, sum.OrgId).Find(&prior).Error; err != nil {
-				return err
-			}
-			drift := sum.Commission - item.CommissionQuota
-			splits := map[int]int64{}
-			for _, part := range sum.Parts {
-				splits[part.PartyID] += part.Commission
-			}
-			for _, part := range settlementParts(&item) {
-				splits[part.PartyID] -= part.Commission
-			}
-			for _, a := range prior {
-				drift -= a.Quota
-				for _, part := range adjustmentParts(&a) {
-					splits[part.PartyID] -= part.Commission
-				}
-			}
-			if drift == 0 {
-				return nil
-			}
-			snapshot, err := common.Marshal(splits)
-			if err != nil {
-				return err
-			}
-			changed = true
-			return tx.Create(&ResellerSettlementAdjustment{
-				PartySnapshot: string(snapshot), ResellerOrgId: sum.ResellerOrgId, CustomerOrgId: sum.OrgId, Type: SettlementAdjustLateUsage,
-				Ref: fmt.Sprintf("%s:%d:%d:%s", period, sum.ResellerOrgId, sum.OrgId, common.GetUUID()), Period: period, Quota: drift, CreatedTime: now,
-			}).Error
-		})
-		if err != nil {
+		var adjusted struct{ Total int64 }
+		if err := DB.Model(&ResellerSettlementAdjustment{}).
+			Select("COALESCE(SUM(quota), 0) AS total").
+			Where("type = ? AND period = ? AND reseller_org_id = ? AND customer_org_id = ?", SettlementAdjustLateUsage, period, sum.ResellerOrgId, sum.OrgId).
+			Scan(&adjusted).Error; err != nil {
 			return items, adjustments, err
 		}
-		if !changed {
+		drift := sum.Commission - item.CommissionQuota - adjusted.Total
+		if drift == 0 {
 			continue
+		}
+		if err := DB.Create(&ResellerSettlementAdjustment{
+			ResellerOrgId: sum.ResellerOrgId, CustomerOrgId: sum.OrgId,
+			Type: SettlementAdjustLateUsage, Ref: fmt.Sprintf("%s:%d:%d", period, sum.OrgId, now),
+			Period: period, Quota: drift, CreatedTime: now,
+		}).Error; err != nil {
+			return items, adjustments, err
 		}
 		adjustments++
 	}
@@ -540,15 +460,10 @@ func ClawbackResellerDebt(resellerOrgId, operatorId int, now int64) (*ResellerPa
 		if debt > int64(common.MaxWalletQuota) {
 			return ErrWalletCannotCoverDebt
 		}
-		column := "wallet_quota"
-		// A child's allowance belongs to its parent, even in credit mode.
-		if reseller.ParentResellerId > 0 {
-			column = "direct_quota"
-		}
 		taken := tx.Model(&Organization{}).
-			Where("id = ? AND "+column+" >= ?", resellerOrgId, debt).
+			Where("id = ? AND wallet_quota >= ?", resellerOrgId, debt).
 			Updates(map[string]any{
-				column:         gorm.Expr(column+" - ?", debt),
+				"wallet_quota": gorm.Expr("wallet_quota - ?", debt),
 				"updated_time": now,
 			})
 		if taken.Error != nil {
@@ -599,8 +514,8 @@ func AddManualSettlementAdjustment(resellerOrgId, customerOrgId int, quota int64
 // RecordChargebackAdjustment takes back the commission resellers earned on
 // money a reversed payment had brought in and the customer had already spent
 // (shortfall, in quota). Only the commission is taken back, at the rate the
-// customer has earned each reseller so far; the paying organization owes
-// the remaining principal. The same payment is never counted twice.
+// customer has earned each reseller so far; the wholesale part of the loss is
+// the platform's. The same payment is never counted twice.
 //
 // The resellers are the ones the customer's usage earned commission for, not
 // the one it is linked to today: a customer that has since left, or been
@@ -609,81 +524,41 @@ func AddManualSettlementAdjustment(resellerOrgId, customerOrgId int, quota int64
 // and each gives back its own share. What the customer spent under no
 // reseller earned no commission and lowers every rate accordingly.
 func RecordChargebackAdjustment(customerOrgId int, tradeNo string, shortfall int) error {
-	return DB.Transaction(func(tx *gorm.DB) error {
-		_, err := chargebackPrincipal(tx, customerOrgId, tradeNo, shortfall)
-		return err
-	})
-}
-
-// chargebackPrincipal returns the unpaid principal net of commission reversals.
-func chargebackPrincipal(tx *gorm.DB, customerOrgId int, tradeNo string, shortfall int) (int, error) {
 	if shortfall <= 0 || tradeNo == "" {
-		return shortfall, nil
+		return nil
 	}
-	// Existing adjustments may predate atomic order reversals. Deduct them
-	// from principal once. Trade numbers can contain SQL wildcard characters.
-	escaped := strings.NewReplacer("!", "!!", "%", "!%", "_", "!_").Replace(tradeNo)
-	var prior int64
-	if err := tx.Model(&ResellerSettlementAdjustment{}).Select("COALESCE(SUM(quota),0)").
-		Where("customer_org_id = ? AND type = ? AND (ref = ? OR ref LIKE ? ESCAPE '!')", customerOrgId, SettlementAdjustChargeback, tradeNo, escaped+"#r%").
-		Scan(&prior).Error; err != nil {
-		return 0, err
+	var counted int64
+	if err := DB.Model(&ResellerSettlementAdjustment{}).
+		Where("type = ? AND (ref = ? OR ref LIKE ?)", SettlementAdjustChargeback, tradeNo, tradeNo+"#r%").
+		Count(&counted).Error; err != nil {
+		return err
 	}
-	if prior < 0 {
-		return max(0, shortfall+int(prior)), nil
+	if counted > 0 {
+		return nil
 	}
-	type earner struct {
-		PartyID       int
+	var earners []struct {
 		ResellerOrgId int
 		Commission    int64
 	}
-	var earners, parents []earner
-	if err := tx.Model(&OrgUsageDaily{}).
+	if err := DB.Model(&OrgUsageDaily{}).
 		Select("reseller_org_id, COALESCE(SUM(commission_quota), 0) AS commission").
 		Where("org_id = ? AND reseller_org_id > 0", customerOrgId).
 		Group("reseller_org_id").Order("commission DESC, reseller_org_id ASC").
 		Scan(&earners).Error; err != nil {
-		return 0, err
+		return err
 	}
-	if err := tx.Model(&OrgUsageDaily{}).Select("parent_reseller_id AS reseller_org_id, reseller_org_id AS party_id, COALESCE(SUM(parent_commission_quota),0) AS commission").Where("org_id = ? AND parent_reseller_id > 0", customerOrgId).Group("parent_reseller_id, reseller_org_id").Scan(&parents).Error; err != nil {
-		return 0, err
-	}
-	// Attribute chargebacks using the earnings that funded them, never today's binding.
-	shares := map[int][]earner{}
-	for _, e := range earners {
-		if e.Commission > 0 {
-			e.PartyID = customerOrgId
-			shares[e.ResellerOrgId] = append(shares[e.ResellerOrgId], e)
-		}
-	}
-	for _, p := range parents {
-		if p.Commission > 0 {
-			shares[p.ResellerOrgId] = append(shares[p.ResellerOrgId], p)
-		}
-		if i := slices.IndexFunc(earners, func(e earner) bool { return e.ResellerOrgId == p.ResellerOrgId }); i >= 0 {
-			earners[i].Commission += p.Commission
-		} else {
-			earners = append(earners, p)
-		}
-	}
-	slices.SortFunc(earners, func(a, b earner) int {
-		if a.Commission == b.Commission {
-			return cmp.Compare(a.ResellerOrgId, b.ResellerOrgId)
-		}
-		return cmp.Compare(b.Commission, a.Commission)
-	})
 	if len(earners) == 0 || earners[0].Commission <= 0 {
-		return shortfall, nil
+		return nil
 	}
 	var spent struct{ Charged int64 }
-	if err := tx.Model(&OrgUsageDaily{}).
+	if err := DB.Model(&OrgUsageDaily{}).
 		Select("COALESCE(SUM(charged_quota), 0) AS charged").
 		Where("org_id = ?", customerOrgId).
 		Scan(&spent).Error; err != nil {
-		return 0, err
+		return err
 	}
 	if spent.Charged <= 0 {
-		return shortfall, nil
+		return nil
 	}
 	now := common.GetTimestamp()
 	remaining := int64(shortfall)
@@ -696,16 +571,16 @@ func chargebackPrincipal(tx *gorm.DB, customerOrgId int, tradeNo string, shortfa
 		share := decimal.NewFromInt(int64(shortfall)).Mul(decimal.NewFromInt(earned.Commission)).Div(decimal.NewFromInt(spent.Charged))
 		rounded, err := common.WalletQuotaFromDecimalStrict(share)
 		if err != nil {
-			return 0, err
+			return err
 		}
 		// Several reversed payments together never take back more than the
 		// customer has earned the reseller.
 		var taken struct{ Total int64 }
-		if err := tx.Model(&ResellerSettlementAdjustment{}).
+		if err := DB.Model(&ResellerSettlementAdjustment{}).
 			Select("COALESCE(SUM(quota), 0) AS total").
 			Where("type = ? AND reseller_org_id = ? AND customer_org_id = ?", SettlementAdjustChargeback, earned.ResellerOrgId, customerOrgId).
 			Scan(&taken).Error; err != nil {
-			return 0, err
+			return err
 		}
 		takenBack := min(int64(rounded), remaining, earned.Commission+taken.Total)
 		if takenBack <= 0 {
@@ -718,38 +593,21 @@ func chargebackPrincipal(tx *gorm.DB, customerOrgId int, tradeNo string, shortfa
 		if i > 0 {
 			ref = fmt.Sprintf("%s#r%d", tradeNo, earned.ResellerOrgId)
 		}
-		parts := shares[earned.ResellerOrgId]
-		slices.SortFunc(parts, func(a, b earner) int { return cmp.Compare(a.PartyID, b.PartyID) })
-		split := map[int]int64{}
-		var total int64
-		for _, part := range parts {
-			total += part.Commission
-		}
-		var allocated, cumulative int64
-		for _, part := range parts {
-			cumulative += part.Commission
-			amount := decimal.NewFromInt(takenBack).Mul(decimal.NewFromInt(cumulative)).DivRound(decimal.NewFromInt(total), 0).IntPart()
-			split[part.PartyID] -= amount - allocated
-			allocated = amount
-		}
-		snapshot, err := common.Marshal(split)
-		if err != nil {
-			return 0, err
-		}
-		if err := tx.Create(&ResellerSettlementAdjustment{
-			PartySnapshot: string(snapshot), ResellerOrgId: earned.ResellerOrgId, CustomerOrgId: customerOrgId,
+		if err := DB.Clauses(clause.OnConflict{DoNothing: true}).Create(&ResellerSettlementAdjustment{
+			ResellerOrgId: earned.ResellerOrgId, CustomerOrgId: customerOrgId,
 			Type: SettlementAdjustChargeback, Ref: ref,
 			Period: SettlementPeriodOf(now), Quota: -takenBack, CreatedTime: now,
 		}).Error; err != nil {
-			return 0, err
+			return err
 		}
 		remaining -= takenBack
 	}
-	return int(remaining), nil
+	return nil
 }
 
-// Platform finance retains the underlying customer rows.
-func ListAdminSettlementItems(resellerOrgId int, period string, startIdx, num int, now int64) ([]*ResellerSettlementItem, int64, error) {
+// ListSettlementItems returns settlement items, newest month first, for one
+// reseller (0: all) and one month ("": all), with names and status filled in.
+func ListSettlementItems(resellerOrgId int, period string, startIdx, num int, now int64) ([]*ResellerSettlementItem, int64, error) {
 	query := DB.Model(&ResellerSettlementItem{})
 	if resellerOrgId > 0 {
 		query = query.Where("reseller_org_id = ?", resellerOrgId)
@@ -781,7 +639,7 @@ func ListAdminSettlementItems(resellerOrgId int, period string, startIdx, num in
 
 // ListSettlementAdjustments returns adjustments, newest first, for one
 // reseller (0: all).
-func ListAdminSettlementAdjustments(resellerOrgId, startIdx, num int) ([]*ResellerSettlementAdjustment, int64, error) {
+func ListSettlementAdjustments(resellerOrgId, startIdx, num int) ([]*ResellerSettlementAdjustment, int64, error) {
 	query := DB.Model(&ResellerSettlementAdjustment{})
 	if resellerOrgId > 0 {
 		query = query.Where("reseller_org_id = ?", resellerOrgId)

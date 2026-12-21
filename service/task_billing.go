@@ -105,9 +105,6 @@ func LogTaskConsumption(c *gin.Context, info *relaycommon.RelayInfo, task *model
 	// Fork: the ratios the org wallets were charged at, for the call records.
 	if info.OrgId > 0 {
 		clamp := attachOrgCharge(other, info.PriceData.Quota, info.OrgDiscountRatio, orgCustomerWholesaleRatio(info), true, nil)
-		if clamp == nil && info.ParentResellerId > 0 {
-			_, clamp = orgChargeAtRatio(info.PriceData.Quota, info.ParentRatio)
-		}
 		if info.QuotaClamp == nil {
 			info.QuotaClamp = clamp
 		}
@@ -234,10 +231,8 @@ func taskAdjustFunding(task *model.Task, delta int) error {
 		if task.IsMock() {
 			return nil
 		}
-		// Fork: keep the original parent price even after a rate change.
-		parent := parentUsage(funding.parentID, funding.parentRatio, stdBefore, stdBefore+delta, cost, snapshot.DirectPay, funding.legacyRounding)
 		if err := model.AdjustOrgUsageDaily(bucketAt, snapshot.OrgId, snapshot.WorkspaceId, resellerOrgId, snapshot.UserId,
-			taskModelName(task), int64(delta), charged, cost, commission, parent); err != nil {
+			taskModelName(task), int64(delta), charged, cost, commission); err != nil {
 			common.SysError("adjust org usage daily failed: " + err.Error())
 		}
 		return nil
@@ -287,9 +282,6 @@ func attachTaskOrgCharge(task *model.Task, other *model.LogOther, before, delta 
 		wholesale = funding.wholesaleRatio
 	}
 	clamp := attachOrgCharge(other, before+delta, funding.discountRatio, wholesale, true, funding)
-	if clamp == nil && funding.parentID > 0 {
-		_, clamp = orgChargeAtRatio(before+delta, funding.parentRatio)
-	}
 	attachQuotaSaturationToOther(other, clamp)
 }
 

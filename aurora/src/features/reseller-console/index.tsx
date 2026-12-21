@@ -22,17 +22,16 @@ console: it manages the reseller's downstream customers and shows the wallet
 ledger. Only reachable by owners/admins of a reseller organization; anyone else
 sees a short placeholder.
 */
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { useNavigate, Link } from '@tanstack/react-router'
-import { Loader2 } from 'lucide-react'
+import { Loader2, Search } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
-import { useAuthStore } from '@/stores/auth-store'
 import { formatQuotaWithCurrency } from '@/lib/currency'
-import { formatPercent } from '@/lib/format'
-import { ROLE } from '@/lib/roles'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import { Dialog } from '@/components/dialog'
 import { SectionPageLayout } from '@/components/layout'
 import { OrgLowBalanceSetting } from '@/components/org-low-balance-setting'
 import { OrgKeysPanel } from '@/features/org-keys'
@@ -41,9 +40,7 @@ import {
   type AllocationMode,
 } from '@/features/organization-console/allocation-dialog'
 import {
-  getOrgContext,
   getResellerSelf,
-  getResellerWallet,
   listResellerAudit,
   listResellerLedger,
   resellerKeysApi,
@@ -53,111 +50,84 @@ import { AuditPanel } from '@/features/organization-console/audit-panel'
 import { CallableModelsTab } from '@/features/organization-console/callable-models-tab'
 import { CustomersTab } from '@/features/organization-console/customers-tab'
 import { LedgerTab } from '@/features/organization-console/ledger-tab'
+import { usePricingData } from '@/features/pricing/hooks'
 import { ResellerBindingsSection } from '@/features/reseller-binding/reseller-bindings-tab'
 import { CustomerPayments } from './customer-payments'
-import { PendingRate, WalletSource } from './distributor-actions'
-import { EarningsRange } from './earnings-range'
-import { EarningsTab, SettlementTab } from './earnings-tab'
-import { distributorNavigation } from './navigation'
-import { DistributorNetwork } from './network'
-import { PurchasePricing } from './purchase-pricing'
+import { EarningsTab } from './earnings-tab'
 import { ResellerRecordsTab } from './records-tab'
 import { ResellerTopUpDialog } from './reseller-topup-dialog'
-import { DistributorTeam } from './team'
 import { ResellerUsageTab } from './usage-tab'
 
 export function ResellerConsole({ initialTab }: { initialTab?: string }) {
   const { t } = useTranslation()
-  const navigate = useNavigate()
-  const user = useAuthStore((s) => s.auth.user)
-  const requested = initialTab || 'customers'
+  const [tab, setTab] = useState(initialTab || 'customers')
   const [auditPage, setAuditPage] = useState(1)
   const [topUpOpen, setTopUpOpen] = useState(false)
+  const [wholesaleOpen, setWholesaleOpen] = useState(false)
+  const [wholesaleSearch, setWholesaleSearch] = useState('')
+  const [wholesaleVendor, setWholesaleVendor] = useState('ALL')
   const [inviteExistingOpen, setInviteExistingOpen] = useState(false)
   const [allocationMode, setAllocationMode] = useState<AllocationMode | null>(
     null
   )
 
   const { data: self, isLoading } = useQuery({
-    queryKey: ['reseller-self', user?.id],
+    queryKey: ['reseller-self'],
     queryFn: getResellerSelf,
     staleTime: 60_000,
   })
 
   const isReseller = self?.type === 'reseller'
-  const paused =
-    self?.status === 'suspended' ||
-    (self?.parent_paused && !self?.direct_wallet)
-  const earnings =
-    !!self?.can_view_earnings ||
-    !!self?.direct_pay_enabled ||
-    !self?.parent_reseller_id
+  const pricing = usePricingData(isReseller)
 
-  const pages = distributorNavigation(t, self, false)
-    .flatMap((group) => group.items)
-    .flatMap((item) =>
-      'orgSearch' in item && item.orgSearch?.tab
-        ? [{ key: item.orgSearch.tab, title: item.title }]
-        : []
+  const wholesaleItems = useMemo(() => {
+    const entries = Object.entries(self?.wholesale_ratios ?? {})
+    if (entries.length === 0) return []
+    const vendorMap = new Map(
+      pricing.models.map((m) => [m.model_name, m.vendor_name ?? ''])
     )
-  const current = pages.find((item) => item.key === requested) ?? pages[0]
-  const tab = current?.key
-  const wallet = tab === 'wallet'
-  const customers = tab === 'customers'
-  const context = useQuery({
-    queryKey: ['org-context', user?.id],
-    queryFn: getOrgContext,
-    enabled: wallet,
-  })
-  const personalTopUp =
-    context.data &&
-    !context.data.is_reseller_customer &&
-    context.data.org_funding_mode !== 'direct'
-  const balances = useQuery({
-    queryKey: ['reseller-wallet', user?.id],
-    queryFn: getResellerWallet,
-    enabled: wallet && !paused,
-  })
+    return entries
+      .map(([model, ratio]) => ({
+        model,
+        ratio,
+        vendor: vendorMap.get(model) || t('Other'),
+      }))
+      .sort((a, b) => a.model.localeCompare(b.model))
+  }, [self?.wholesale_ratios, pricing.models, t])
+
+  const wholesaleByVendor = useMemo(() => {
+    const counts = new Map<string, number>()
+    for (const item of wholesaleItems) {
+      counts.set(item.vendor, (counts.get(item.vendor) ?? 0) + 1)
+    }
+    return Array.from(counts.entries()).sort((a, b) => b[1] - a[1])
+  }, [wholesaleItems])
+
+  const filteredWholesale = useMemo(() => {
+    const q = wholesaleSearch.trim().toLowerCase()
+    return wholesaleItems.filter((item) => {
+      if (wholesaleVendor !== 'ALL' && item.vendor !== wholesaleVendor)
+        return false
+      if (q && !item.model.toLowerCase().includes(q)) return false
+      return true
+    })
+  }, [wholesaleItems, wholesaleSearch, wholesaleVendor])
+
   return (
     <SectionPageLayout>
-      <SectionPageLayout.Title>
-        {current?.title ?? t('Distributor workspace')}
-      </SectionPageLayout.Title>
+      <SectionPageLayout.Title>{t('Distributor')}</SectionPageLayout.Title>
       {self && isReseller && (
         <SectionPageLayout.Actions>
-          {(user?.role ?? 0) >= ROLE.ADMIN && (
-            <select
-              className='bg-background h-9 max-w-48 rounded-lg border px-2 text-sm'
-              aria-label={t('Distributor workspace')}
-              value={tab}
-              onChange={(e) =>
-                void navigate({
-                  to: '/organization',
-                  search: { view: 'reseller', tab: e.target.value },
-                })
-              }
-            >
-              {pages.map((p) => (
-                <option key={p.key} value={p.key}>
-                  {p.title}
-                </option>
-              ))}
-            </select>
-          )}
-          {customers && (
-            <Button
-              variant='outline'
-              size='sm'
-              onClick={() => setAllocationMode('allocate')}
-            >
-              {t('Adjust customer balance')}
-            </Button>
-          )}
-          {wallet && self.status === 'active' && (
-            <Button size='sm' onClick={() => setTopUpOpen(true)}>
-              {t('Transfer to business wallet')}
-            </Button>
-          )}
+          <Button size='sm' onClick={() => setTopUpOpen(true)}>
+            {t('Buy credit')}
+          </Button>
+          <Button
+            variant='outline'
+            size='sm'
+            onClick={() => setAllocationMode('allocate')}
+          >
+            {t('Adjust customer balance')}
+          </Button>
         </SectionPageLayout.Actions>
       )}
       <SectionPageLayout.Content>
@@ -171,163 +141,138 @@ export function ResellerConsole({ initialTab }: { initialTab?: string }) {
           <ApplyPanel fixedType='reseller' />
         ) : (
           <div className='flex flex-col gap-5'>
-            <div className='flex flex-wrap items-center gap-2 text-sm'>
-              <span className='font-medium'>{self.name}</span>
-              <Badge variant={paused ? 'destructive' : 'outline'}>
-                {paused ? t('Suspended') : t('Active')}
-              </Badge>
-              {tab === 'pricing' && (
-                <Badge variant='outline'>
-                  {t('Purchase rate')} ·{' '}
-                  {formatPercent((self.wholesale_ratios?.['*'] ?? 1) * 100)}
-                </Badge>
-              )}
-              {!wallet && (
-                <Button
-                  variant='ghost'
-                  size='sm'
-                  className='ml-auto tabular-nums'
-                  render={
-                    <Link
-                      to='/organization'
-                      search={{ view: 'reseller', tab: 'wallet' }}
-                    />
-                  }
-                >
-                  {t('Business wallet')} ·{' '}
-                  {formatQuotaWithCurrency(self.wallet_quota)}
-                </Button>
-              )}
-            </div>
-            {wallet && (
-              <section className='from-primary/5 to-card flex flex-wrap items-center justify-between gap-4 rounded-xl border bg-gradient-to-br p-5'>
-                <div className='space-y-2'>
-                  <h2 className='text-muted-foreground text-sm'>
-                    {self.parent_reseller_id
-                      ? self.direct_wallet
-                        ? t('Platform balance')
-                        : t('Credit allowance')
-                      : t('Business wallet')}
-                  </h2>
-                  <div className='text-3xl font-semibold tabular-nums'>
-                    {formatQuotaWithCurrency(self.wallet_quota)}
-                  </div>
-                  <p className='text-muted-foreground max-w-lg text-sm'>
-                    {t(
-                      'Shared by this distributor. Transfers use your personal balance at 1:1. Model discounts apply when you make calls.'
-                    )}
-                  </p>
-                  <div className='flex flex-wrap items-center gap-3 border-t pt-3'>
-                    <span className='text-sm'>
-                      {t('Personal balance')} ·{' '}
-                      {balances.data
-                        ? formatQuotaWithCurrency(balances.data.personal_quota)
-                        : '—'}
-                    </span>
-                    <Button
-                      render={<Link to='/wallet' />}
-                      variant='outline'
-                      size='sm'
+            <div className='border-border/60 bg-muted/30 flex flex-wrap items-center justify-between gap-3 rounded-lg border p-4'>
+              <div className='flex flex-col gap-1'>
+                <div className='flex flex-wrap items-center gap-2'>
+                  <span className='text-base font-semibold'>{self.name}</span>
+                  <Badge variant='default'>{t('Reseller')}</Badge>
+                  <Badge
+                    variant={
+                      self.status === 'active' ? 'outline' : 'destructive'
+                    }
+                  >
+                    {self.status === 'active' ? t('Active') : t('Suspended')}
+                  </Badge>
+                  {wholesaleItems.length > 0 && (
+                    <button
+                      type='button'
+                      onClick={() => setWholesaleOpen(true)}
+                      className='inline-flex flex-wrap items-center gap-1.5 rounded-md bg-amber-500/15 px-2.5 py-1 text-left text-xs font-medium text-amber-700 ring-1 ring-amber-500/30 transition-colors hover:bg-amber-500/20 dark:text-amber-300'
                     >
-                      {personalTopUp
-                        ? t('Top up personal balance')
-                        : t('Wallet')}
-                    </Button>
-                  </div>
-                </div>
-                <div className='flex flex-col items-start gap-2 sm:items-end'>
-                  {!!self.parent_reseller_id && <WalletSource org={self} />}
-                  {!paused && (
-                    <OrgLowBalanceSetting
-                      scope='reseller'
-                      threshold={self.low_balance_threshold ?? 0}
-                      effectiveThreshold={
-                        self.effective_low_balance_threshold ?? 0
-                      }
-                    />
+                      <span className='font-semibold'>
+                        {t('Per-model wholesale')} ({wholesaleItems.length})
+                      </span>
+                      {wholesaleByVendor.slice(0, 6).map(([vendor, count]) => (
+                        <span
+                          key={vendor}
+                          className='bg-background/70 rounded px-1.5 py-0.5 text-[11px] tabular-nums'
+                        >
+                          {vendor} ({count})
+                        </span>
+                      ))}
+                      {wholesaleByVendor.length > 6 && (
+                        <span className='text-[11px] opacity-75'>
+                          +{wholesaleByVendor.length - 6}
+                        </span>
+                      )}
+                    </button>
                   )}
                 </div>
-              </section>
-            )}
-            <PendingRate org={self} />
-            {paused && (
-              <p role='status' className='rounded-xl border p-3 text-sm'>
-                {t('Suspended')} ·{' '}
-                {t('Direct-pay customers keep access to their own balance.')}
-              </p>
-            )}
-            {requested !== tab && initialTab && (
-              <p role='status'>
-                {t('This page is unavailable for your current role.')}
-              </p>
-            )}
+              </div>
+              <div className='flex flex-col items-end'>
+                <span className='text-muted-foreground text-xs'>
+                  {t('Wallet Balance')}
+                </span>
+                <span className='text-lg font-bold tabular-nums'>
+                  {formatQuotaWithCurrency(self.wallet_quota)}
+                </span>
+                <OrgLowBalanceSetting
+                  scope='reseller'
+                  threshold={self.low_balance_threshold ?? 0}
+                  effectiveThreshold={self.effective_low_balance_threshold ?? 0}
+                />
+              </div>
+            </div>
 
-            {tab === 'pricing' && <PurchasePricing self={self} />}
-            {tab === 'team' && (
-              <DistributorTeam id={self.id} owner={self.is_owner} />
-            )}
-            {tab === 'earnings' && (
-              <>
-                <EarningsRange id={self.id} />
-                {earnings && <EarningsTab />}
-              </>
-            )}
-            {tab === 'settlements' && earnings && <SettlementTab />}
-            {tab === 'customers' && (
-              <div className='flex flex-col gap-6'>
-                <CustomersTab
-                  walletQuota={self.wallet_quota}
-                  directPayEnabled={self.direct_pay_enabled ?? false}
-                  onInviteExisting={() => setInviteExistingOpen(true)}
-                />
-                <ResellerBindingsSection
-                  inviteOpen={inviteExistingOpen}
-                  onInviteOpenChange={setInviteExistingOpen}
-                  directPayEnabled={self.direct_pay_enabled ?? false}
-                />
-              </div>
-            )}
-            {tab === 'network' && <DistributorNetwork id={self.id} />}
-            {tab === 'keys' && (
-              <OrgKeysPanel
-                api={resellerKeysApi}
-                queryKey='reseller-keys'
-                showCreatedBy
-                description={t(
-                  'Keys here draw on the distributor wallet at your wholesale price and route through your assigned upstreams, exactly like your customers’ calls. Distributors have no personal keys.'
+            <Tabs value={tab} onValueChange={setTab}>
+              <TabsList className='max-w-full flex-wrap justify-start group-data-horizontal/tabs:h-auto'>
+                <TabsTrigger value='customers'>{t('Customers')}</TabsTrigger>
+                <TabsTrigger value='keys'>{t('API Keys')}</TabsTrigger>
+                <TabsTrigger value='models'>
+                  {t('Available models')}
+                </TabsTrigger>
+                <TabsTrigger value='usage'>{t('Usage')}</TabsTrigger>
+                <TabsTrigger value='records'>{t('Call Records')}</TabsTrigger>
+                {self.direct_pay_enabled && (
+                  <TabsTrigger value='earnings'>{t('Earnings')}</TabsTrigger>
                 )}
-              />
-            )}
-            {tab === 'models' && (
-              <CallableModelsTab
-                api={resellerKeysApi}
-                queryKey='reseller-keys'
-                description={t(
-                  'Models the platform lets you offer: the catalog your own keys can call and the widest set you can assign to a customer.'
-                )}
-              />
-            )}
-            {tab === 'usage' && <ResellerUsageTab />}
-            {tab === 'records' && <ResellerRecordsTab />}
-            {tab === 'ledger' && (
-              <div className='flex flex-col gap-6'>
-                <LedgerTab
-                  fetchLedger={listResellerLedger}
-                  queryKey='reseller-ledger'
-                  selfOrgId={self.id}
+                <TabsTrigger value='ledger'>{t('Ledger')}</TabsTrigger>
+                <TabsTrigger value='audit'>{t('Audit')}</TabsTrigger>
+              </TabsList>
+              <TabsContent value='customers' className='pt-4'>
+                <div className='flex flex-col gap-6'>
+                  <CustomersTab
+                    walletQuota={self.wallet_quota}
+                    directPayEnabled={self.direct_pay_enabled ?? false}
+                    onInviteExisting={() => setInviteExistingOpen(true)}
+                  />
+                  <ResellerBindingsSection
+                    inviteOpen={inviteExistingOpen}
+                    onInviteOpenChange={setInviteExistingOpen}
+                    directPayEnabled={self.direct_pay_enabled ?? false}
+                  />
+                </div>
+              </TabsContent>
+              <TabsContent value='keys' className='pt-4'>
+                <OrgKeysPanel
+                  api={resellerKeysApi}
+                  queryKey='reseller-keys'
+                  showCreatedBy
+                  description={t(
+                    'Keys here draw on the distributor wallet at your wholesale price and route through your assigned upstreams, exactly like your customers’ calls. Distributors have no personal keys.'
+                  )}
                 />
-                {self.direct_pay_enabled && !paused && <CustomerPayments />}
-              </div>
-            )}
-            {tab === 'audit' && (
-              <AuditPanel
-                queryKey={['reseller-audit']}
-                queryFn={listResellerAudit}
-                page={auditPage}
-                onPageChange={setAuditPage}
-                enabled={tab === 'audit'}
-              />
-            )}
+              </TabsContent>
+              <TabsContent value='models' className='pt-4'>
+                <CallableModelsTab
+                  api={resellerKeysApi}
+                  queryKey='reseller-keys'
+                  description={t(
+                    'Models the platform lets you offer: the catalog your own keys can call and the widest set you can assign to a customer.'
+                  )}
+                />
+              </TabsContent>
+              <TabsContent value='usage' className='pt-4'>
+                <ResellerUsageTab />
+              </TabsContent>
+              <TabsContent value='records' className='pt-4'>
+                <ResellerRecordsTab />
+              </TabsContent>
+              {self.direct_pay_enabled && (
+                <TabsContent value='earnings' className='pt-4'>
+                  <EarningsTab />
+                </TabsContent>
+              )}
+              <TabsContent value='ledger' className='pt-4'>
+                <div className='flex flex-col gap-6'>
+                  <LedgerTab
+                    fetchLedger={listResellerLedger}
+                    queryKey='reseller-ledger'
+                    selfOrgId={self.id}
+                  />
+                  {self.direct_pay_enabled && <CustomerPayments />}
+                </div>
+              </TabsContent>
+              <TabsContent value='audit' className='pt-4'>
+                <AuditPanel
+                  queryKey={['reseller-audit']}
+                  queryFn={listResellerAudit}
+                  page={auditPage}
+                  onPageChange={setAuditPage}
+                  enabled={tab === 'audit'}
+                />
+              </TabsContent>
+            </Tabs>
           </div>
         )}
 
@@ -336,10 +281,96 @@ export function ResellerConsole({ initialTab }: { initialTab?: string }) {
           onClose={() => setAllocationMode(null)}
         />
         <ResellerTopUpDialog
-          userId={user?.id}
           open={topUpOpen}
           onClose={() => setTopUpOpen(false)}
         />
+        <Dialog
+          open={wholesaleOpen}
+          onOpenChange={(open) => {
+            if (!open) {
+              setWholesaleOpen(false)
+              setWholesaleSearch('')
+              setWholesaleVendor('ALL')
+            }
+          }}
+          title={`${t('Per-model wholesale')} (${wholesaleItems.length})`}
+          contentClassName='flex max-h-[85vh] w-[95vw] flex-col sm:max-w-3xl'
+          bodyClassName='flex min-h-0 flex-1 flex-col gap-3 overflow-hidden'
+          footer={
+            <div className='flex w-full items-center justify-between gap-2'>
+              <span className='text-muted-foreground text-xs'>
+                {t('Showing {{shown}} of {{total}} models', {
+                  shown: filteredWholesale.length,
+                  total: wholesaleItems.length,
+                })}
+              </span>
+              <Button size='sm' onClick={() => setWholesaleOpen(false)}>
+                {t('Close')}
+              </Button>
+            </div>
+          }
+        >
+          <div className='flex flex-col gap-2'>
+            <div className='relative'>
+              <Search className='text-muted-foreground absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2' />
+              <Input
+                value={wholesaleSearch}
+                onChange={(e) => setWholesaleSearch(e.target.value)}
+                placeholder={t('Search models...')}
+                className='h-8 pl-8 text-xs'
+              />
+            </div>
+            <div className='flex flex-wrap gap-1.5'>
+              <Button
+                type='button'
+                size='xs'
+                variant={wholesaleVendor === 'ALL' ? 'default' : 'outline'}
+                onClick={() => setWholesaleVendor('ALL')}
+              >
+                {t('All')} ({wholesaleItems.length})
+              </Button>
+              {wholesaleByVendor.map(([vendor, count]) => (
+                <Button
+                  key={vendor}
+                  type='button'
+                  size='xs'
+                  variant={wholesaleVendor === vendor ? 'default' : 'outline'}
+                  onClick={() => setWholesaleVendor(vendor)}
+                >
+                  {vendor} ({count})
+                </Button>
+              ))}
+            </div>
+          </div>
+          <div className='min-h-0 flex-1 overflow-y-auto rounded-md border'>
+            <div className='divide-y'>
+              {filteredWholesale.map((item) => (
+                <div
+                  key={item.model}
+                  className='flex items-center justify-between gap-3 px-3 py-2'
+                >
+                  <div className='flex min-w-0 items-center gap-2'>
+                    <span className='font-mono text-xs font-medium break-all sm:text-sm'>
+                      {item.model}
+                    </span>
+                    <Badge variant='secondary' className='shrink-0 text-[10px]'>
+                      {item.vendor}
+                    </Badge>
+                  </div>
+                  <span
+                    className={`shrink-0 rounded px-2 py-0.5 text-xs font-semibold tabular-nums ${
+                      item.ratio > 1
+                        ? 'bg-amber-500 text-white'
+                        : 'bg-amber-500/15 text-amber-700 dark:text-amber-300'
+                    }`}
+                  >
+                    {Number(item.ratio.toFixed(4))}
+                  </span>
+                </div>
+              ))}
+            </div>
+          </div>
+        </Dialog>
       </SectionPageLayout.Content>
     </SectionPageLayout>
   )

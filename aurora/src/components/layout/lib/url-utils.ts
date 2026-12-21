@@ -17,6 +17,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import type { LinkProps } from '@tanstack/react-router'
+
 import type { NavItem, NavCollapsible } from '../types'
 
 /**
@@ -58,23 +59,6 @@ export function checkIsActive(
   item: NavItem,
   mainNav = false
 ): boolean {
-  if ('customerSection' in item || 'financeSection' in item) {
-    if (normalizeHref(href) !== item.url) return false
-    const section = new URLSearchParams(href.split('?')[1]?.split('#')[0]).get(
-      'section'
-    )
-    if (item.customerSection) return section === item.customerSection
-    return (section || 'channels') === item.financeSection
-  }
-  if ('orgSearch' in item && item.orgSearch) {
-    if (normalizeHref(href) !== '/organization') return false
-    const params = new URLSearchParams(href.split('?')[1])
-    if (item.orgSearch.view === 'org') return params.get('view') === 'org'
-    return (
-      params.get('view') !== 'org' &&
-      (params.get('tab') || 'customers') === item.orgSearch.tab
-    )
-  }
   const hrefWithoutQuery = href.split('?')[0]
 
   if (item.activeUrls?.some((url) => urlToString(url) === hrefWithoutQuery)) {
@@ -90,8 +74,6 @@ export function checkIsActive(
     if (
       items.some((i) => {
         if (!i?.url) return false
-        if (i.customerSection || i.financeSection || i.orgSearch)
-          return checkIsActive(href, i)
         const subItemUrl = urlToString(i.url)
         if (!subItemUrl) return false
         if (href === subItemUrl) return true

@@ -94,13 +94,13 @@ func Distribute() func(c *gin.Context) {
 					defer service.GuardOrgAutoModels(c, payer)()
 				}
 			}
-			if payer != nil && (payer.AllowedModels != nil || payer.ResellerAllowedModels != nil || payer.ParentAllowedModels != nil) {
+			if payer != nil && (payer.AllowedModels != nil || payer.ResellerAllowedModels != nil) {
 				matchName := ratio_setting.FormatMatchingModelName(modelRequest.Model)
 				// A reseller customer must satisfy BOTH its own allow-list AND its
 				// reseller's offerable models (the reseller's set caps everything it
 				// may offer, even when the customer's own list is empty).
 				if !model.ModelAllowedBy(payer.AllowedModels, modelRequest.Model, matchName) ||
-					!model.ModelAllowedBy(payer.ResellerAllowedModels, modelRequest.Model, matchName) || !model.ModelAllowedBy(payer.ParentAllowedModels, modelRequest.Model, matchName) {
+					!model.ModelAllowedBy(payer.ResellerAllowedModels, modelRequest.Model, matchName) {
 					msg := i18n.T(c, i18n.MsgDistributorTokenModelForbidden, map[string]any{"Model": modelRequest.Model})
 					// Record the rejection so a reseller/customer can see the
 					// blocked model in the org call records (this org gate aborts
@@ -117,7 +117,7 @@ func Distribute() func(c *gin.Context) {
 			}
 
 			// Fork: per-model org/reseller spend, concurrency, RPM, and TPM limits.
-			if payer != nil && (len(payer.ModelLimits) > 0 || len(payer.ResellerModelLimits) > 0 || len(payer.ParentModelLimits) > 0) {
+			if payer != nil && (len(payer.ModelLimits) > 0 || len(payer.ResellerModelLimits) > 0) {
 				releaseLimits, limitErr := service.AcquireOrgModelLimits(c.Request.Context(), payer, modelRequest.Model)
 				if limitErr != nil {
 					model.RecordErrorLog(c, c.GetInt("id"), 0, modelRequest.Model,
@@ -381,13 +381,11 @@ func applyResellerRoutingGroup(c *gin.Context, modelName string) string {
 	if err != nil || payer == nil || payer.ResellerOrgId <= 0 {
 		return usingGroup
 	}
-	// Fork: inherit the parent route until the platform assigns a child route.
-	routeID := model.DistributorRouteID(payer.ResellerOrgId, payer.ParentResellerId)
-	cfg := model.GetResellerRoutingCached(routeID)
+	cfg := model.GetResellerRoutingCached(payer.ResellerOrgId)
 	if cfg == nil || len(cfg.ChannelIdList) == 0 {
 		return usingGroup
 	}
-	resellerGroup := model.ResellerRoutingGroup(routeID)
+	resellerGroup := model.ResellerRoutingGroup(payer.ResellerOrgId)
 	common.SetContextKey(c, constant.ContextKeyResellerOriginGroup, usingGroup)
 	common.SetContextKey(c, constant.ContextKeyUsingGroup, resellerGroup)
 	common.SetContextKey(c, constant.ContextKeyTokenGroup, resellerGroup)

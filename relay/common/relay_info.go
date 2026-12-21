@@ -156,9 +156,6 @@ type RelayInfo struct {
 	OrgWorkspaceId    int
 	ResellerOrgId     int
 	OrgWholesaleRatio float64
-	// Fork: upstream cost of a second-tier sale.
-	ParentResellerId int
-	ParentRatio      float64
 	// OrgDirectPay: the paying org is a reseller's customer that pays the
 	// platform itself, so the margin over wholesale is the reseller's commission.
 	OrgDirectPay bool

@@ -16,7 +16,6 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { useId, useMemo, useRef, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 import {
@@ -38,31 +37,29 @@ import {
   type LucideIcon,
 } from 'lucide-react'
 import { motion, useReducedMotion } from 'motion/react'
+import { useId, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
-import { useAuthStore } from '@/stores/auth-store'
+
+import { SectionPageLayout } from '@/components/layout'
+import {
+  CardStaggerContainer,
+  CardStaggerItem,
+} from '@/components/page-transition'
+import { Button } from '@/components/ui/button'
+import { IconBadge, type IconBadgeTone } from '@/components/ui/icon-badge'
+import { fetchTokenKey, getApiKeys } from '@/features/keys/api'
+import type { ApiKey } from '@/features/keys/types'
+import { getOrgContext } from '@/features/organization-console/api'
+import { useCopyToClipboard } from '@/hooks/use-copy-to-clipboard'
 import { getUserModels } from '@/lib/api'
 import { handleServerError } from '@/lib/handle-server-error'
 import { MOTION_TRANSITION } from '@/lib/motion'
 import { ROLE } from '@/lib/roles'
 import { requireServerSuccess } from '@/lib/server-error-message'
 import { cn } from '@/lib/utils'
-import { useCopyToClipboard } from '@/hooks/use-copy-to-clipboard'
-import { Button } from '@/components/ui/button'
-import { IconBadge, type IconBadgeTone } from '@/components/ui/icon-badge'
-import { SectionPageLayout } from '@/components/layout'
-import {
-  CardStaggerContainer,
-  CardStaggerItem,
-} from '@/components/page-transition'
-import { fetchTokenKey, getApiKeys } from '@/features/keys/api'
-import type { ApiKey } from '@/features/keys/types'
-import {
-  getOrgContext,
-  getResellerSelf,
-  getOrgSelf,
-} from '@/features/organization-console/api'
-import { DistributorInvitations } from '@/features/reseller-console/distributor-invitations'
+import { useAuthStore } from '@/stores/auth-store'
+
 import {
   useApiInfo,
   useDashboardContentVisibility,
@@ -71,7 +68,6 @@ import { AnnouncementsPanel } from './announcements-panel'
 import { ApiInfoPanel } from './api-info-panel'
 import { FAQPanel } from './faq-panel'
 import { PerformanceHealthPanel } from './performance-health-panel'
-import { RoleWorkspace } from './role-workspace'
 import { SummaryCards } from './summary-cards'
 import { UptimePanel } from './uptime-panel'
 
@@ -551,22 +547,7 @@ export function OverviewDashboard() {
   const usedQuota = Number(user?.used_quota ?? 0)
   const isAdmin = Boolean(user?.role && user.role >= ROLE.ADMIN)
 
-  const orgContextQuery = useQuery({
-    queryKey: ['org-context', user?.id],
-    queryFn: getOrgContext,
-    staleTime: 60_000,
-  })
-  const context = orgContextQuery.data
-  const distributor = context?.is_reseller_admin
-  const member = context?.is_org_member
-  const personal = !!context && !distributor && !member && !isAdmin
-  const business = useQuery({
-    queryKey: [distributor ? 'reseller-self' : 'org-self', user?.id],
-    queryFn: distributor ? getResellerSelf : getOrgSelf,
-    enabled: !!(distributor || member),
-  })
   const apiKeysQuery = useQuery({
-    enabled: personal,
     queryKey: ['dashboard', 'overview', 'api-keys'],
     queryFn: async () => {
       const result = requireServerSuccess(await getApiKeys({ p: 1, size: 10 }))
@@ -576,7 +557,6 @@ export function OverviewDashboard() {
   })
 
   const modelsQuery = useQuery({
-    enabled: personal,
     queryKey: ['dashboard', 'overview', 'user-models'],
     queryFn: async () => {
       const result = requireServerSuccess(await getUserModels())
@@ -590,6 +570,11 @@ export function OverviewDashboard() {
     [apiKeysQuery.data]
   )
 
+  const orgContextQuery = useQuery({
+    queryKey: ['org-context'],
+    queryFn: getOrgContext,
+    staleTime: 60_000,
+  })
   const keysTarget = useMemo<KeysTarget>(() => {
     const ctx = orgContextQuery.data
     if (!ctx?.is_reseller_party) return { to: '/keys' }
@@ -710,8 +695,7 @@ export function OverviewDashboard() {
   const setupComplete = completedStepCount === startSteps.length
   const setupStatusReady = apiKeysQuery.isFetched && Boolean(user)
   const setupGuideExpanded =
-    personal &&
-    (manualSetupGuideExpanded ?? (setupStatusReady && !setupComplete))
+    manualSetupGuideExpanded ?? (setupStatusReady && !setupComplete)
   const showLeftContentPanels =
     isAdmin || showApiInfoPanel || showAnnouncementsPanel || showFAQPanel
   const showContentPanels = showLeftContentPanels || showUptimePanel
@@ -729,7 +713,7 @@ export function OverviewDashboard() {
     <SectionPageLayout>
       <SectionPageLayout.Title>{t('Overview')}</SectionPageLayout.Title>
       <SectionPageLayout.Actions>
-        {personal && setupStatusReady && setupComplete && (
+        {setupStatusReady && setupComplete && (
           <Button
             ref={setupGuideToggleRef}
             variant='ghost'
@@ -745,13 +729,6 @@ export function OverviewDashboard() {
       </SectionPageLayout.Actions>
       <SectionPageLayout.Content>
         <div className='flex flex-col gap-4'>
-          {context && !distributor && <DistributorInvitations />}
-          <RoleWorkspace
-            isAdmin={isAdmin}
-            context={context}
-            org={business.data}
-            username={user?.username}
-          />
           <div id={setupGuideId} hidden={!setupGuideExpanded}>
             {setupGuideExpanded && (
               <CardStaggerContainer className='grid items-stretch gap-4 xl:grid-cols-[minmax(0,1fr)_22rem]'>
@@ -840,7 +817,7 @@ export function OverviewDashboard() {
               </CardStaggerContainer>
             )}
           </div>
-          {personal && !setupGuideExpanded && !setupComplete && (
+          {!setupGuideExpanded && !setupComplete && (
             <CardStaggerContainer>
               <CardStaggerItem className='bg-card overflow-hidden rounded-2xl border shadow-xs'>
                 <div className='relative overflow-hidden px-4 py-3 sm:px-5'>
@@ -896,7 +873,7 @@ export function OverviewDashboard() {
             </CardStaggerContainer>
           )}
 
-          {(isAdmin || personal) && <SummaryCards />}
+          <SummaryCards />
 
           {showContentPanels && (
             <CardStaggerContainer

@@ -9,7 +9,6 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Loader2, RefreshCw, UserPlus } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
-import { seriesFloor } from '@/lib/wholesale-ratio'
 import { Button } from '@/components/ui/button'
 import {
   Dialog,
@@ -23,7 +22,7 @@ import { Input } from '@/components/ui/input'
 import { Switch } from '@/components/ui/switch'
 import { ConfirmDialog } from '@/components/confirm-dialog'
 import { CopyButton } from '@/components/copy-button'
-import { ModelRatioRows } from '@/components/model-ratio-rows'
+import { ModelRatioRows, ratioForModel } from '@/components/model-ratio-rows'
 import { getResellerSelf } from '@/features/organization-console/api'
 import { Field, Td, Th, fmtTime } from '@/features/organization-console/shared'
 import {
@@ -394,9 +393,7 @@ function OfferDialog(props: {
               <ModelRatioRows
                 key={seededFor ?? 'closed'}
                 initial={{}}
-                floorFor={(token) =>
-                  seriesFloor(token, self?.catalog ?? [], wholesale)
-                }
+                floorFor={(token) => ratioForModel(token, wholesale)}
                 onChange={(map, ok) => {
                   setDiscounts(map)
                   setValid(ok)

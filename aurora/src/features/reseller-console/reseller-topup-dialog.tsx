@@ -1,15 +1,15 @@
 /*
-The acting administrator transfers personal funds into the distributor wallet 1:1.
+Reseller self-service wallet top-up. Buys wallet credit at the reseller's
+wholesale ratio, paid from the caller's personal balance — the flow that
+unblocks a $0 reseller wallet. Amounts are raw quota units (matching the
+allocate/revoke dialog); the dollar equivalents are shown for context.
 */
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { toIntlLocale } from '@/i18n/languages'
 import { Loader2 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
-import { v4 as uuid } from 'uuid'
-import { formatQuotaWithCurrency, quotaFromUSD } from '@/lib/currency'
-import { formatNumber } from '@/lib/format'
+
 import { Button } from '@/components/ui/button'
 import {
   Dialog,
@@ -25,23 +25,21 @@ import {
   purchaseResellerCredit,
 } from '@/features/organization-console/api'
 import { Field } from '@/features/organization-console/shared'
+import { formatQuotaWithCurrency, quotaFromUSD } from '@/lib/currency'
 
 export function ResellerTopUpDialog({
   open,
-  userId,
   onClose,
 }: {
-  userId?: number
   open: boolean
   onClose: () => void
 }) {
-  const { t, i18n } = useTranslation()
+  const { t } = useTranslation()
   const queryClient = useQueryClient()
-  const [request, setRequest] = useState(() => uuid())
   const [dollars, setDollars] = useState('')
 
   const { data: wallet } = useQuery({
-    queryKey: ['reseller-wallet', userId],
+    queryKey: ['reseller-wallet'],
     queryFn: getResellerWallet,
     enabled: open,
   })
@@ -54,20 +52,15 @@ export function ResellerTopUpDialog({
   const cost = credit
   const personal = wallet?.personal_quota ?? 0
   const insufficient = cost > personal
-  const canSubmit =
-    Number.isSafeInteger(credit) &&
-    Number.isFinite(Number(dollars)) &&
-    credit > 0 &&
-    !insufficient
+  const canSubmit = credit > 0 && !insufficient
 
   const mutation = useMutation({
-    mutationFn: () => purchaseResellerCredit(credit, request),
+    mutationFn: () => purchaseResellerCredit(credit),
     onSuccess: (res) => {
-      toast.success(t('Transfer complete'))
+      toast.success(t('Credit purchased'))
       queryClient.invalidateQueries({ queryKey: ['reseller-self'] })
       queryClient.invalidateQueries({ queryKey: ['reseller-wallet'] })
       queryClient.invalidateQueries({ queryKey: ['reseller-ledger'] })
-      setRequest(uuid())
       setDollars('')
       onClose()
       void res
@@ -76,21 +69,18 @@ export function ResellerTopUpDialog({
   })
 
   return (
-    <Dialog
-      open={open}
-      onOpenChange={(o) => !o && !mutation.isPending && onClose()}
-    >
+    <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
       <DialogContent className='sm:max-w-md'>
         <DialogHeader>
-          <DialogTitle>{t('Transfer to business wallet')}</DialogTitle>
+          <DialogTitle>{t('Buy wallet credit')}</DialogTitle>
           <DialogDescription>
             {t(
-              'Move personal funds 1:1 to your business wallet. New requests will use only this balance.'
+              'Top up your wallet 1:1 from your personal balance. It is your cost balance: each customer call debits it at your per-model wholesale ratio.'
             )}
           </DialogDescription>
         </DialogHeader>
         <div className='flex flex-col gap-3'>
-          <Field label={t('Transfer amount (USD)')}>
+          <Field label={t('Amount to buy (USD)')}>
             <div className='relative'>
               <span className='text-muted-foreground pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-sm'>
                 $
@@ -100,22 +90,13 @@ export function ResellerTopUpDialog({
                 min={0}
                 step='0.01'
                 value={dollars}
-                disabled={mutation.isPending}
-                onChange={(e) => {
-                  setRequest(uuid())
-                  setDollars(e.target.value)
-                }}
+                onChange={(e) => setDollars(e.target.value)}
                 className='pl-6'
               />
             </div>
             {credit > 0 && (
               <span className='text-muted-foreground text-xs'>
-                ={' '}
-                {formatNumber(
-                  credit,
-                  toIntlLocale(i18n.resolvedLanguage || i18n.language)
-                )}{' '}
-                {t('credit units')}
+                = {credit.toLocaleString()} {t('credit units')}
               </span>
             )}
           </Field>
@@ -133,7 +114,7 @@ export function ResellerTopUpDialog({
           {insufficient && (
             <p className='text-destructive text-xs'>
               {t(
-                'Top up your personal balance first, then transfer funds here.'
+                'Insufficient personal balance. Top up your personal balance first, then buy wallet credit here.'
               )}
             </p>
           )}
@@ -152,7 +133,7 @@ export function ResellerTopUpDialog({
             className='gap-1.5'
           >
             {mutation.isPending && <Loader2 className='h-4 w-4 animate-spin' />}
-            {t('Transfer to business wallet')}
+            {t('Buy credit')}
           </Button>
         </DialogFooter>
       </DialogContent>

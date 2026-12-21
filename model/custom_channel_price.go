@@ -263,16 +263,3 @@ func customChannelCost(pricing map[string]any, usage customChannelUsage, name st
 	}
 	return slices.Min(costs), slices.Max(costs), true
 }
-
-// ChannelPurchasePrice never backfills a missing cost with a future quote.
-func ChannelPurchasePrice(channel int, name string, at int64) (map[string]any, error) {
-	var row CustomChannelPrice
-	if err := DB.Where("channel_id = ? AND model_name = ? AND effective_at <= ?", channel, name, at).Order("effective_at DESC, id DESC").Limit(1).Find(&row).Error; err != nil {
-		return nil, err
-	}
-	var price map[string]any
-	if row.Pricing == "" || common.UnmarshalJsonStr(row.Pricing, &price) != nil {
-		return nil, nil
-	}
-	return price, nil
-}

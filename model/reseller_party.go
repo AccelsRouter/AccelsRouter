@@ -2,7 +2,6 @@ package model
 
 import (
 	"fmt"
-	"gorm.io/gorm"
 
 	"github.com/QuantumNous/new-api/common"
 )
@@ -49,34 +48,27 @@ func DisablePersonalTokens(userId int) (int, error) {
 	if userId <= 0 {
 		return 0, nil
 	}
-	tokens, err := disablePersonalTokensTx(DB, userId)
-	if err != nil {
+	var tokens []Token
+	if err := DB.Where("user_id = ? AND status = ?", userId, common.TokenStatusEnabled).
+		Where("id NOT IN (?)", DB.Table("workspace_tokens").Select("token_id")).
+		Find(&tokens).Error; err != nil {
+		return 0, err
+	}
+	if len(tokens) == 0 {
+		return 0, nil
+	}
+	ids := make([]int, 0, len(tokens))
+	for _, t := range tokens {
+		ids = append(ids, t.Id)
+	}
+	if err := DB.Model(&Token{}).Where("id IN ?", ids).
+		Update("status", common.TokenStatusDisabled).Error; err != nil {
 		return 0, err
 	}
 	if err := invalidateTokensCache(tokens); err != nil {
 		common.SysError("failed to invalidate disabled personal token cache: " + err.Error())
 	}
 	return len(tokens), nil
-}
-func disablePersonalTokensTx(tx *gorm.DB, userId int) ([]Token, error) {
-	var tokens []Token
-	if err := tx.Where("user_id = ? AND status = ?", userId, common.TokenStatusEnabled).
-		Where("id NOT IN (?)", tx.Table("workspace_tokens").Select("token_id")).
-		Find(&tokens).Error; err != nil {
-		return nil, err
-	}
-	if len(tokens) == 0 {
-		return nil, nil
-	}
-	ids := make([]int, 0, len(tokens))
-	for _, t := range tokens {
-		ids = append(ids, t.Id)
-	}
-	if err := tx.Model(&Token{}).Where("id IN ?", ids).
-		Update("status", common.TokenStatusDisabled).Error; err != nil {
-		return nil, err
-	}
-	return tokens, nil
 }
 
 // DisableResellerPartiesPersonalTokens is the startup sweep for the rule

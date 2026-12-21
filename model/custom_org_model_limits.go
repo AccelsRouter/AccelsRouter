@@ -96,11 +96,11 @@ func QueryOrgModelSpend(orgID int, isReseller bool, modelName string, now time.T
 	var amountExpr string
 	q := DB.Model(&OrgUsageDaily{}).Where("LOWER(model_name) = LOWER(?) AND day_bucket >= ?", modelName, monthStart)
 	if isReseller {
-		q = q.Where("org_id = ? OR reseller_org_id = ? OR parent_reseller_id = ?", orgID, orgID, orgID)
-		amountExpr = "CASE WHEN parent_reseller_id = ? THEN parent_cost_quota WHEN reseller_org_id = ? THEN cost_quota ELSE charged_quota END"
+		q = q.Where("org_id = ? OR reseller_org_id = ?", orgID, orgID)
+		amountExpr = "CASE WHEN reseller_org_id = ? THEN cost_quota ELSE charged_quota END"
 		err = q.Select(
 			fmt.Sprintf("COALESCE(SUM(CASE WHEN day_bucket >= ? THEN (%s) ELSE 0 END), 0) AS daily, COALESCE(SUM(%s), 0) AS monthly", amountExpr, amountExpr),
-			dayStart, orgID, orgID, orgID, orgID,
+			dayStart, orgID, orgID,
 		).Scan(&row).Error
 	} else {
 		q = q.Where("org_id = ?", orgID)

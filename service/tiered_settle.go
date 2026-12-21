@@ -227,9 +227,7 @@ func PrepareTieredBillingForSelectedGroup(c *gin.Context, relayInfo *relaycommon
 	// initial group was free so downstream state stays consistent.
 	relayInfo.PriceData.FreeModel = false
 
-	// Fork: the selected group's higher price must fit distributor wallets
-	// before dispatch, even when a previous attempt created a session.
-	if relayInfo.Billing == nil || relayInfo.ResellerOrgId > 0 {
+	if relayInfo.Billing == nil {
 		return PreConsumeBilling(c, snap.EstimatedQuotaAfterGroup, relayInfo)
 	}
 	if err := relayInfo.Billing.Reserve(snap.EstimatedQuotaAfterGroup); err != nil {

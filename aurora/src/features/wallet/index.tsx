@@ -17,24 +17,24 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react'
-import { useQuery } from '@tanstack/react-query'
-import { Link } from '@tanstack/react-router'
 import { useTranslation } from 'react-i18next'
-import { toast } from 'sonner'
-import { useAuthStore } from '@/stores/auth-store'
-import { getSelf } from '@/lib/api'
-import { useStatus } from '@/hooks/use-status'
-import { useSystemConfig } from '@/hooks/use-system-config'
+
 import { SectionPageLayout } from '@/components/layout'
+import { useStatus } from '@/hooks/use-status'
+import { useQuery } from '@tanstack/react-query'
+import { useSystemConfig } from '@/hooks/use-system-config'
+import { toast } from 'sonner'
 import { getOrgContext } from '@/features/organization-console/api'
+import { getSelf } from '@/lib/api'
 import { requestWonderGatePayment } from './api'
+import { useTopupGuard } from './hooks/use-topup-guard'
 import { AffiliateRewardsCard } from './components/affiliate-rewards-card'
 import { BillingHistoryDialog } from './components/dialogs/billing-history-dialog'
 import { CreemConfirmDialog } from './components/dialogs/creem-confirm-dialog'
 import { InviteesDialog } from './components/dialogs/invitees-dialog'
+import { OrgWalletNotice } from './components/org-wallet-notice'
 import { PaymentConfirmDialog } from './components/dialogs/payment-confirm-dialog'
 import { TransferDialog } from './components/dialogs/transfer-dialog'
-import { OrgWalletNotice } from './components/org-wallet-notice'
 import { RechargeFormCard } from './components/recharge-form-card'
 import { SubscriptionPlansCard } from './components/subscription-plans-card'
 import { WalletStatsCard } from './components/wallet-stats-card'
@@ -48,7 +48,6 @@ import {
   useWaffoPayment,
   useWaffoPancakePayment,
 } from './hooks'
-import { useTopupGuard } from './hooks/use-topup-guard'
 import {
   getDefaultPaymentType,
   getMinTopupAmount,
@@ -69,9 +68,8 @@ export function Wallet(props: WalletProps) {
   const { t } = useTranslation()
   // A reseller-provisioned customer cannot self-top-up (its credit comes from
   // the reseller); show a read-only balance and hide the platform top-up.
-  const userId = useAuthStore((s) => s.auth.user?.id)
   const { data: orgContext } = useQuery({
-    queryKey: ['org-context', userId],
+    queryKey: ['org-context'],
     queryFn: getOrgContext,
     staleTime: 60_000,
   })
@@ -84,27 +82,8 @@ export function Wallet(props: WalletProps) {
   const canTopUp =
     !isResellerCustomer &&
     (!orgFundsItself || (orgContext?.can_top_up_org ?? false))
-  const distributorPersonal =
-    orgContext?.is_reseller_admin && !orgFundsItself && !isResellerCustomer
-  const {
-    data: user = null,
-    isFetching: userLoading,
-    refetch: refreshWallet,
-  } = useQuery({
-    queryKey: ['personal-wallet', userId],
-    queryFn: async () => {
-      const response = await getSelf()
-      return response.success && response.data
-        ? (response.data as UserWalletData)
-        : null
-    },
-    gcTime: 0,
-    refetchOnWindowFocus: false,
-    retry: false,
-  })
-  const fetchUser = useCallback(async () => {
-    await refreshWallet()
-  }, [refreshWallet])
+  const [user, setUser] = useState<UserWalletData | null>(null)
+  const [userLoading, setUserLoading] = useState(true)
   const [topupAmount, setTopupAmount] = useState(0)
   const topupAmountInitializedRef = useRef(false)
   const [selectedPreset, setSelectedPreset] = useState<number | null>(null)
@@ -115,16 +94,7 @@ export function Wallet(props: WalletProps) {
   const [transferDialogOpen, setTransferDialogOpen] = useState(false)
   const [inviteesOpen, setInviteesOpen] = useState(false)
   const { ensureSecondFactor, guardDialog } = useTopupGuard()
-  const [billingDialogOpen, setBillingDialogOpen] = useState(
-    !!props.initialShowHistory
-  )
-  const [previousHistory, setPreviousHistory] = useState(
-    props.initialShowHistory
-  )
-  if (previousHistory !== props.initialShowHistory) {
-    setPreviousHistory(props.initialShowHistory)
-    if (props.initialShowHistory) setBillingDialogOpen(true)
-  }
+  const [billingDialogOpen, setBillingDialogOpen] = useState(false)
   const [redemptionCode, setRedemptionCode] = useState('')
   const [creemDialogOpen, setCreemDialogOpen] = useState(false)
   const [selectedCreemProduct, setSelectedCreemProduct] =
@@ -160,8 +130,29 @@ export function Wallet(props: WalletProps) {
   const { processing: pancakeProcessing, processWaffoPancakePayment } =
     useWaffoPancakePayment()
 
+  // Fetch and refresh user data
+  const fetchUser = useCallback(async () => {
+    try {
+      setUserLoading(true)
+      const response = await getSelf()
+      if (response.success && response.data) {
+        setUser(response.data as UserWalletData)
+      }
+    } catch (error) {
+      // eslint-disable-next-line no-console
+      console.error('Failed to fetch user data:', error)
+    } finally {
+      setUserLoading(false)
+    }
+  }, [])
+
+  useEffect(() => {
+    fetchUser()
+  }, [fetchUser])
+
   useEffect(() => {
     if (props.initialShowHistory) {
+      setBillingDialogOpen(true)
       window.history.replaceState({}, '', window.location.pathname)
     }
   }, [props.initialShowHistory])
@@ -327,26 +318,10 @@ export function Wallet(props: WalletProps) {
   return (
     <>
       <SectionPageLayout>
-        <SectionPageLayout.Title>
-          {distributorPersonal ? t('Personal balance') : t('Wallet')}
-        </SectionPageLayout.Title>
+        <SectionPageLayout.Title>{t('Wallet')}</SectionPageLayout.Title>
         <SectionPageLayout.Content>
           <div className='mx-auto flex w-full max-w-7xl flex-col gap-4 sm:gap-5'>
             <WalletStatsCard user={user} loading={userLoading} />
-            {distributorPersonal && (
-              <div className='bg-muted/30 flex flex-wrap items-center justify-between gap-3 rounded-lg border p-4 text-sm'>
-                {t(
-                  'Top-ups here add to your personal balance. Transfer funds separately to pay for distributor usage.'
-                )}
-                <Link
-                  className='text-primary underline'
-                  to='/organization'
-                  search={{ view: 'reseller', tab: 'wallet' }}
-                >
-                  {t('Business wallet')}
-                </Link>
-              </div>
-            )}
 
             {isResellerCustomer && (
               <div className='border-border/60 bg-muted/30 text-muted-foreground rounded-lg border p-4 text-sm'>
@@ -368,60 +343,60 @@ export function Wallet(props: WalletProps) {
             )}
 
             {canTopUp && (
-              <div
-                className={
-                  showSubscriptionPanel && !orgFundsItself
-                    ? 'grid gap-4 xl:grid-cols-[minmax(0,1.05fr)_minmax(360px,0.95fr)] xl:items-start'
-                    : 'grid gap-4'
-                }
-              >
-                <div id='wallet-add-funds' className='scroll-mt-4'>
-                  <RechargeFormCard
-                    topupInfo={topupInfo}
-                    hideRedemption={orgFundsItself}
-                    presetAmounts={presetAmounts}
-                    selectedPreset={selectedPreset}
-                    onSelectPreset={handleSelectPreset}
-                    topupAmount={topupAmount}
-                    onTopupAmountChange={handleTopupAmountChange}
-                    paymentAmount={paymentAmount}
-                    calculating={calculating}
-                    onPaymentMethodSelect={handlePaymentMethodSelect}
-                    paymentLoading={paymentLoading}
-                    redemptionCode={redemptionCode}
-                    onRedemptionCodeChange={setRedemptionCode}
-                    onRedeem={handleRedeem}
-                    redeeming={redeeming}
-                    topupLink={topupInfo?.topup_link}
-                    loading={topupLoading}
-                    priceRatio={(status?.price as number) || 1}
-                    usdExchangeRate={effectiveUsdExchangeRate}
-                    onOpenBilling={() => setBillingDialogOpen(true)}
-                    creemProducts={topupInfo?.creem_products}
-                    enableCreemTopup={topupInfo?.enable_creem_topup}
-                    onCreemProductSelect={handleCreemProductSelect}
-                    enableWaffoTopup={topupInfo?.enable_waffo_topup}
-                    waffoPayMethods={topupInfo?.waffo_pay_methods}
-                    waffoMinTopup={topupInfo?.waffo_min_topup}
-                    onWaffoMethodSelect={handleWaffoMethodSelect}
-                    enableWaffoPancakeTopup={
-                      topupInfo?.enable_waffo_pancake_topup
-                    }
-                    enableWonderGateTopup={topupInfo?.enable_wondergate_topup}
-                    wondergateMinTopup={topupInfo?.wondergate_min_topup}
-                    onWonderGatePay={handleWonderGatePay}
-                  />
-                </div>
-
-                {!orgFundsItself && (
-                  <SubscriptionPlansCard
-                    topupInfo={topupInfo}
-                    onAvailabilityChange={handleSubscriptionAvailabilityChange}
-                    userQuota={user?.quota}
-                    onPurchaseSuccess={fetchUser}
-                  />
-                )}
+            <div
+              className={
+                showSubscriptionPanel && !orgFundsItself
+                  ? 'grid gap-4 xl:grid-cols-[minmax(0,1.05fr)_minmax(360px,0.95fr)] xl:items-start'
+                  : 'grid gap-4'
+              }
+            >
+              <div id='wallet-add-funds' className='scroll-mt-4'>
+                <RechargeFormCard
+                  topupInfo={topupInfo}
+                  hideRedemption={orgFundsItself}
+                  presetAmounts={presetAmounts}
+                  selectedPreset={selectedPreset}
+                  onSelectPreset={handleSelectPreset}
+                  topupAmount={topupAmount}
+                  onTopupAmountChange={handleTopupAmountChange}
+                  paymentAmount={paymentAmount}
+                  calculating={calculating}
+                  onPaymentMethodSelect={handlePaymentMethodSelect}
+                  paymentLoading={paymentLoading}
+                  redemptionCode={redemptionCode}
+                  onRedemptionCodeChange={setRedemptionCode}
+                  onRedeem={handleRedeem}
+                  redeeming={redeeming}
+                  topupLink={topupInfo?.topup_link}
+                  loading={topupLoading}
+                  priceRatio={(status?.price as number) || 1}
+                  usdExchangeRate={effectiveUsdExchangeRate}
+                  onOpenBilling={() => setBillingDialogOpen(true)}
+                  creemProducts={topupInfo?.creem_products}
+                  enableCreemTopup={topupInfo?.enable_creem_topup}
+                  onCreemProductSelect={handleCreemProductSelect}
+                  enableWaffoTopup={topupInfo?.enable_waffo_topup}
+                  waffoPayMethods={topupInfo?.waffo_pay_methods}
+                  waffoMinTopup={topupInfo?.waffo_min_topup}
+                  onWaffoMethodSelect={handleWaffoMethodSelect}
+                  enableWaffoPancakeTopup={
+                    topupInfo?.enable_waffo_pancake_topup
+                  }
+                  enableWonderGateTopup={topupInfo?.enable_wondergate_topup}
+                  wondergateMinTopup={topupInfo?.wondergate_min_topup}
+                  onWonderGatePay={handleWonderGatePay}
+                />
               </div>
+
+              {!orgFundsItself && (
+                <SubscriptionPlansCard
+                  topupInfo={topupInfo}
+                  onAvailabilityChange={handleSubscriptionAvailabilityChange}
+                  userQuota={user?.quota}
+                  onPurchaseSuccess={fetchUser}
+                />
+              )}
+            </div>
             )}
 
             {!isResellerCustomer && !orgFundsItself && (

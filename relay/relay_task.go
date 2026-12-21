@@ -421,10 +421,6 @@ func RelayTaskSubmit(c *gin.Context, info *relaycommon.RelayInfo) (*TaskSubmitRe
 		}
 	}
 
-	// Fork: recheck the actual task price and channel after each retry.
-	if apiErr := CheckDistributorRisk(c, info, true); apiErr != nil {
-		return nil, service.TaskErrorFromAPIError(apiErr)
-	}
 	// 8. 构建请求体
 	requestBody, err := adaptor.BuildRequestBody(c, info)
 	if err != nil {

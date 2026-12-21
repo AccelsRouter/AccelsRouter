@@ -43,7 +43,6 @@ import { createOrganization } from './api'
 import type { OrgType } from './types'
 
 export function CreateOrgDialog(props: {
-  initialType?: OrgType
   open: boolean
   onOpenChange: (open: boolean) => void
   onSaved: () => void
@@ -53,7 +52,7 @@ export function CreateOrgDialog(props: {
 }) {
   const { t } = useTranslation()
   const [name, setName] = useState('')
-  const [type, setType] = useState<OrgType>(props.initialType ?? 'enterprise')
+  const [type, setType] = useState<OrgType>('enterprise')
   const [priceGroup, setPriceGroup] = useState('')
   const [ownerUserId, setOwnerUserId] = useState('')
   const [remark, setRemark] = useState('')
@@ -79,7 +78,7 @@ export function CreateOrgDialog(props: {
 
   const reset = () => {
     setName('')
-    setType(props.initialType ?? 'enterprise')
+    setType('enterprise')
     setPriceGroup('')
     setOwnerUserId('')
     setRemark('')
@@ -112,7 +111,6 @@ export function CreateOrgDialog(props: {
             <NativeSelect
               className='w-full'
               value={type}
-              disabled={!!props.initialType}
               onChange={(e) => setType(e.target.value as OrgType)}
             >
               <NativeSelectOption value='enterprise'>

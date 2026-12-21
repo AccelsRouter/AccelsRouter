@@ -54,12 +54,11 @@ func autoResellerTarget(c *gin.Context, usingGroup string) (group string, cfg *m
 	if err != nil || payer == nil || payer.ResellerOrgId <= 0 {
 		return "", nil, false
 	}
-	routeID := model.DistributorRouteID(payer.ResellerOrgId, payer.ParentResellerId)
-	matrix := resellerConfigLookup(routeID)
+	matrix := resellerConfigLookup(payer.ResellerOrgId)
 	if matrix == nil || len(matrix.ChannelIdList) == 0 {
 		return "", nil, false
 	}
-	return model.ResellerRoutingGroup(routeID), matrix, true
+	return model.ResellerRoutingGroup(payer.ResellerOrgId), matrix, true
 }
 
 // autoRouting is what an auto model needs to know about how the requesting
@@ -114,7 +113,7 @@ func GuardOrgAutoModels(c *gin.Context, payer *model.OrgPayerInfo) func() {
 	}
 	c.Set("fork.orgAutoCandidate", func(candidate string) bool {
 		match := ratio_setting.FormatMatchingModelName(candidate)
-		if !model.ModelAllowedBy(payer.AllowedModels, candidate, match) || !model.ModelAllowedBy(payer.ResellerAllowedModels, candidate, match) || !model.ModelAllowedBy(payer.ParentAllowedModels, candidate, match) {
+		if !model.ModelAllowedBy(payer.AllowedModels, candidate, match) || !model.ModelAllowedBy(payer.ResellerAllowedModels, candidate, match) {
 			return false
 		}
 		next, err := AcquireOrgModelLimits(c.Request.Context(), payer, candidate)

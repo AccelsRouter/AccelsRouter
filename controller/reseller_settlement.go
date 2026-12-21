@@ -22,15 +22,6 @@ func GetMyResellerEarnings(c *gin.Context) {
 	if !ok {
 		return
 	}
-	if c.Query("from") != "" || c.Query("to") != "" {
-		summary, err := model.DistributorRangeSummary(reseller.Id, c.Query("from"), c.Query("to"), common.GetTimestamp())
-		if err != nil {
-			distributorFailure(c, err)
-			return
-		}
-		common.ApiSuccess(c, summary)
-		return
-	}
 	summary, err := model.GetResellerSettlementSummary(reseller.Id, common.GetTimestamp())
 	if err != nil {
 		common.ApiError(c, err)
@@ -141,7 +132,7 @@ func ListMyResellerPayouts(c *gin.Context) {
 func AdminListResellerSettlements(c *gin.Context) {
 	resellerOrgId, _ := strconv.Atoi(c.Query("reseller_org_id"))
 	page := common.GetPageQuery(c)
-	items, total, err := model.ListAdminSettlementItems(resellerOrgId, c.Query("period"), page.GetStartIdx(), page.GetPageSize(), common.GetTimestamp())
+	items, total, err := model.ListSettlementItems(resellerOrgId, c.Query("period"), page.GetStartIdx(), page.GetPageSize(), common.GetTimestamp())
 	if err != nil {
 		common.ApiError(c, err)
 		return
@@ -155,7 +146,7 @@ func AdminListResellerSettlements(c *gin.Context) {
 func AdminExportResellerSettlements(c *gin.Context) {
 	resellerOrgId, _ := strconv.Atoi(c.Query("reseller_org_id"))
 	period := c.Query("period")
-	items, _, err := model.ListAdminSettlementItems(resellerOrgId, period, 0, 5000, common.GetTimestamp())
+	items, _, err := model.ListSettlementItems(resellerOrgId, period, 0, 5000, common.GetTimestamp())
 	if err != nil {
 		common.ApiError(c, err)
 		return
@@ -206,7 +197,7 @@ func AdminCloseResellerSettlements(c *gin.Context) {
 func AdminListResellerSettlementAdjustments(c *gin.Context) {
 	resellerOrgId, _ := strconv.Atoi(c.Query("reseller_org_id"))
 	page := common.GetPageQuery(c)
-	rows, total, err := model.ListAdminSettlementAdjustments(resellerOrgId, page.GetStartIdx(), page.GetPageSize())
+	rows, total, err := model.ListSettlementAdjustments(resellerOrgId, page.GetStartIdx(), page.GetPageSize())
 	if err != nil {
 		common.ApiError(c, err)
 		return

@@ -40,9 +40,6 @@ type BaseNavItem = {
  * Navigation link type - single link item
  */
 export type NavLink = BaseNavItem & {
-  customerSection?: import('./config/admin-workspace').CustomerSection
-  financeSection?: import('./config/admin-workspace').FinanceSection
-  orgSearch?: { view: 'org' | 'reseller'; tab?: string }
   url: LinkProps['to'] | (string & {})
   items?: never
   type?: never
@@ -52,7 +49,7 @@ export type NavLink = BaseNavItem & {
  * Navigation collapsible type - collapsible navigation with sub-items
  */
 export type NavCollapsible = BaseNavItem & {
-  items: NavLink[]
+  items: (BaseNavItem & { url: LinkProps['to'] | (string & {}) })[]
   url?: never
   type?: never
 }
