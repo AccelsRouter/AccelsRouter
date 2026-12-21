@@ -2,6 +2,7 @@ package model
 
 import (
 	"os"
+	"strings"
 	"testing"
 	"time"
 
@@ -65,11 +66,21 @@ func TestResellerHierarchy(t *testing.T) {
 			// TIER_* must point to dedicated, disposable databases only.
 			schemas := []any{&Organization{}, &OrgUsageDaily{}, &User{}, &Token{}, &WorkspaceToken{}, &ResellerAdmin{}, &CreditLedger{}, &OrgAuditLog{}}
 
-			schemas = append(schemas, &OrgAccount{}, &ResellerCustomerLink{}, &DistributorTeamInvite{}, &SubResellerOffer{}, &UserSession{}, &ResellerSettlementItem{}, &ResellerSettlementAdjustment{}, &TopUp{}, &OrgTopUp{}, &CustomChannelPrice{}, &QuotaData{}, &Channel{}, &ResellerPayout{})
+			schemas = append(schemas, &OrgAccount{}, &ResellerCustomerLink{}, &DistributorTeamInvite{}, &SubResellerOffer{}, &UserSession{}, &ResellerSettlementItem{}, &ResellerSettlementAdjustment{}, &TopUp{}, &OrgTopUp{}, &CustomChannelPrice{}, &QuotaData{}, &Channel{}, &ResellerPayout{}, &Ability{}, &ResellerRouting{})
+			var changes []string
+			require.NoError(t, db.Callback().Raw().Before("gorm:raw").Register("test:distributor_ddl", func(tx *gorm.DB) {
+				sql := strings.ToLower(tx.Statement.SQL.String())
+				if strings.Contains(sql, "alter table") && strings.Contains(sql, "organizations") && (strings.Contains(sql, "parent_paused") || strings.Contains(sql, "manage_children") || strings.Contains(sql, "direct_wallet")) {
+					changes = append(changes, sql)
+				}
+			}))
 			for range 2 {
+				changes = nil
+				require.NoError(t, migrateDistributorFlags(db))
 				require.NoError(t, db.AutoMigrate(schemas...))
 				require.NoError(t, migrateDistributorUsageIndex(db))
 			}
+			assert.Empty(t, changes, "repeated migration altered distributor flags")
 			if os.Getenv("TIER_UPGRADE") != "1" {
 
 				require.NoError(t, db.Create(&Organization{Name: "Primary", Type: OrgTypeReseller, Status: OrgStatusActive, WalletQuota: 1000}).Error)
@@ -101,6 +112,10 @@ func TestResellerHierarchy(t *testing.T) {
 			id := offers[0].Id
 			require.Error(t, ResolveSubResellerOffer(id, 12, true))
 			require.NoError(t, db.Create(&UserSession{SID: "prior", UserID: 11, UserAuthVersion: 1, Status: UserSessionStatusActive, ExpiresAt: common.GetTimestamp() + 3600}).Error)
+			require.NoError(t, db.Create(&Ability{Group: "default", ChannelId: 1001, Model: "chat", Enabled: true}).Error)
+			require.NoError(t, db.Model(&Organization{}).Where("id = ?", 1).Update("wholesale_ratios", `{"*":0.9}`).Error)
+			require.ErrorIs(t, ResolveSubResellerOffer(id, 11, true), ErrDistributor)
+			require.NoError(t, db.Model(&Organization{}).Where("id = ?", 1).Update("wholesale_ratios", `{"*":0.6}`).Error)
 			require.NoError(t, ResolveSubResellerOffer(id, 11, true))
 			active, err := CountActiveUserSessions(11, common.GetTimestamp())
 			require.NoError(t, err)
@@ -505,6 +520,8 @@ func TestResellerHierarchy(t *testing.T) {
 			teamKey := Token{UserId: 41, Key: "team-test-workspace", Status: common.TokenStatusEnabled}
 			require.NoError(t, db.Create(&teamKey).Error)
 			require.NoError(t, db.Create(&WorkspaceToken{TokenId: teamKey.Id, OrgId: child.Id}).Error)
+			require.NoError(t, db.Model(&ResellerAdmin{}).Where("user_id = ?", 41).Update("status", OrgStatusSuspended).Error)
+			require.Error(t, ManageDistributorTeam(stranger, DistributorTeamAction{child.Id, "remove", 41}))
 			require.NoError(t, ManageDistributorTeam(owner, DistributorTeamAction{child.Id, "remove", 41}))
 			require.NoError(t, db.First(&teamKey, teamKey.Id).Error)
 			assert.Equal(t, common.TokenStatusDisabled, teamKey.Status)
@@ -565,7 +582,7 @@ func TestResellerHierarchy(t *testing.T) {
 			missing, err := ChannelPurchasePrice(route.Id, "upstream", hour-1)
 			require.NoError(t, err)
 			assert.Nil(t, missing)
-			margins, err := financeMargins(hour, hour+3599)
+			margins, err := financeMargins(hour+1, hour+3599)
 			require.NoError(t, err)
 			require.Len(t, margins, 1)
 			assert.Equal(t, FinanceMargin{Model: "alias", Net: 55, LowUSD: 0.0001, HighUSD: 0.0001, Missing: []int{}}, margins[0])

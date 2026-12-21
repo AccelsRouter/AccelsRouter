@@ -436,6 +436,8 @@ func TestTwoTierFunding(t *testing.T) {
 	own := &OrgWalletFunding{orgId: 2, parentID: 1, parentRatio: 0.6, discountRatio: 0.8, userId: 42}
 	for _, id := range []int{1, 2} {
 		require.NoError(t, db.Model(&model.Organization{}).Where("id = ?", id).Update("wallet_quota", 0).Error)
+		require.Error(t, own.PreConsume(0))
+		assert.Equal(t, id, own.failedOrgID)
 		err := own.PreConsume(100)
 		if id == 1 {
 			require.ErrorIs(t, err, errResellerBalanceInsufficient)
@@ -458,9 +460,9 @@ func TestTwoTierWorkspacePricing(t *testing.T) {
 	require.NoError(t, i18n.Init())
 	require.NoError(t, db.AutoMigrate(&model.WorkspaceToken{}, &model.ResellerCustomerLink{}))
 	require.NoError(t, db.Create(&[]model.Organization{
-		{Id: 1, Name: "Primary", Type: model.OrgTypeReseller, Status: model.OrgStatusActive, WholesaleRatios: `{"chat":0.6}`},
-		{Id: 2, Name: "Secondary", Type: model.OrgTypeReseller, Status: model.OrgStatusActive, ParentResellerId: 1, WholesaleRatios: `{"*":0.8}`},
-		{Id: 3, Name: "Customer", Type: model.OrgTypeEnterprise, Status: model.OrgStatusActive, RetailDiscounts: `{"chat":0.9}`},
+		{Id: 1, Name: "Primary", WalletQuota: 1000, Type: model.OrgTypeReseller, Status: model.OrgStatusActive, WholesaleRatios: `{"chat":0.6}`},
+		{Id: 2, Name: "Secondary", WalletQuota: 1000, Type: model.OrgTypeReseller, Status: model.OrgStatusActive, ParentResellerId: 1, WholesaleRatios: `{"*":0.8}`},
+		{Id: 3, Name: "Customer", WalletQuota: 1000, Type: model.OrgTypeEnterprise, Status: model.OrgStatusActive, RetailDiscounts: `{"chat":0.9}`},
 	}).Error)
 	require.NoError(t, db.Create(&model.ResellerCustomerLink{ResellerOrgId: 2, CustomerOrgId: 3}).Error)
 	require.NoError(t, db.Create(&model.Workspace{Id: 4, OrgId: 3, Status: model.OrgStatusActive}).Error)
@@ -527,6 +529,12 @@ func TestTwoTierWorkspacePricing(t *testing.T) {
 		}
 	}
 
+	// A primary price increase must not silently invert its direct customer's margin.
+	require.NoError(t, db.Model(&model.Organization{}).Where("id = ?", 2).Updates(map[string]any{"parent_reseller_id": 0, "wholesale_ratios": `{"*":0.95}`}).Error)
+	_, apiErr = tryOrgBillingSession(c, info, 0)
+	require.NotNil(t, apiErr)
+	assert.Equal(t, 403, apiErr.StatusCode)
+	require.NoError(t, db.Model(&model.Organization{}).Where("id = ?", 2).Update("parent_reseller_id", 1).Error)
 	// A direct-funded secondary has no dependency on the primary wallet, even if
 	// the primary is suspended. Its model quote and route limits still apply.
 	require.NoError(t, db.Model(&model.Organization{}).Where("id = ?", 2).Updates(map[string]any{"direct_wallet": true, "direct_quota": 100, "wallet_quota": 400, "wholesale_ratios": `{"*":0.8,"=chat-pro":0.75}`}).Error)
@@ -553,7 +561,7 @@ func TestTwoTierWorkspacePricing(t *testing.T) {
 	var all []model.Organization
 	require.NoError(t, db.Order("id").Find(&all).Error)
 	require.Len(t, all, 3)
-	assert.Zero(t, all[0].WalletQuota)
+	assert.Equal(t, 1000, all[0].WalletQuota)
 	assert.Equal(t, 400, all[1].WalletQuota)
 	assert.Equal(t, 100, all[1].DirectQuota)
 	assert.Equal(t, 200, all[2].WalletQuota)

@@ -8541,7 +8541,16 @@
     "Personal debt": "Nợ cá nhân",
     "Organization debt": "Nợ tổ chức",
     "New chargeback debt in period": "Nợ do hoàn trả mới trong kỳ",
-    "After commissions are reversed, unpaid principal becomes a wallet debt and future credits repay it first.": "Sau khi thu hồi hoa hồng, phần gốc còn thiếu trở thành nợ ví và được ưu tiên trừ vào lần nạp sau."
+    "After commissions are reversed, unpaid principal becomes a wallet debt and future credits repay it first.": "Sau khi thu hồi hoa hồng, phần gốc còn thiếu trở thành nợ ví và được ưu tiên trừ vào lần nạp sau.",
+    "Blocked by parent": "Cấp trên chưa cho phép",
+    "Gross margin does not cover processing fees. Estimated loss is {{amount}}.": "Lợi nhuận gộp không đủ trả phí thanh toán. Ước lỗ {{amount}}.",
+    "No available channel": "Không có kênh khả dụng",
+    "Not selected": "Chưa chọn",
+    "Only exceptions and changes": "Chỉ hiện bất thường và thay đổi",
+    "Parent limits: {{limits}}": "Hạn mức cấp trên {{limits}}",
+    "Potentially affected distributors and customers: {{children}} / {{customers}}": "Có thể ảnh hưởng đến {{children}} nhà phân phối cấp dưới và {{customers}} khách hàng",
+    "Price changes": "Thay đổi giá",
+    "Review distribution changes": "Xem lại thay đổi phân phối"
   },
   "Only an account or organization with zero balance and no prior platform payments can join a prepaid distributor": "Chỉ tài khoản hoặc tổ chức có số dư bằng 0 và chưa từng thanh toán cho nền tảng mới có thể tham gia nhà phân phối trả trước",
   "Let new or zero-balance accounts with no prior platform payments join as your prepaid customers, by email invitation or with your join link.": "Cho phép tài khoản mới hoặc số dư bằng 0 chưa từng thanh toán tham gia làm khách hàng trả trước qua lời mời email hoặc liên kết tham gia.",

@@ -66,11 +66,11 @@ import { ResellerTopUpDialog } from './reseller-topup-dialog'
 import { DistributorTeam } from './team'
 import { ResellerUsageTab } from './usage-tab'
 
-export function ResellerConsole({ initialTab }: { initialTab?: string }) {
+export function ResellerConsole(props: { initialTab?: string }) {
   const { t } = useTranslation()
   const navigate = useNavigate()
   const user = useAuthStore((s) => s.auth.user)
-  const requested = initialTab || 'customers'
+  const requested = props.initialTab || 'customers'
   const [auditPage, setAuditPage] = useState(1)
   const [topUpOpen, setTopUpOpen] = useState(false)
   const [inviteExistingOpen, setInviteExistingOpen] = useState(false)
@@ -256,7 +256,7 @@ export function ResellerConsole({ initialTab }: { initialTab?: string }) {
                 {t('Direct-pay customers keep access to their own balance.')}
               </p>
             )}
-            {requested !== tab && initialTab && (
+            {requested !== tab && props.initialTab && (
               <p role='status'>
                 {t('This page is unavailable for your current role.')}
               </p>

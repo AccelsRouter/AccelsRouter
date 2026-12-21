@@ -9,9 +9,28 @@ import (
 	"strings"
 
 	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/setting"
+	"github.com/QuantumNous/new-api/setting/ratio_setting"
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 )
+
+// Backfill existing rows when adding NOT NULL flags. GORM owns the final
+// column definitions, with no business defaults on its boolean fields.
+func migrateDistributorFlags(db *gorm.DB) error {
+	if !db.Migrator().HasTable(&Organization{}) {
+		return nil
+	}
+	for _, name := range []string{"parent_paused", "manage_children", "direct_wallet"} {
+		if db.Migrator().HasColumn(&Organization{}, name) {
+			continue
+		}
+		if err := db.Exec("ALTER TABLE organizations ADD COLUMN " + name + " BOOLEAN NOT NULL DEFAULT " + commonFalseVal).Error; err != nil {
+			return err
+		}
+	}
+	return nil
+}
 
 // An offer is addressed to an existing account. No role or key changes until
 // that account accepts; the parent cannot attach an existing distributor.
@@ -148,6 +167,9 @@ func ResolveSubResellerOffer(id, user int, accept bool) error {
 		if err := lockForUpdate(tx).Where("id = ? AND type = ? AND status = ? AND parent_reseller_id = 0", o.ParentId, OrgTypeReseller, OrgStatusActive).First(&p).Error; err != nil {
 			return err
 		}
+		if err := validateOfferCatalog(tx, &p, o.Percent); err != nil {
+			return err
+		}
 		org, err := openOrganizationFor(tx, user, o.Name, OrgTypeReseller, "default", "")
 		if err != nil {
 			return err
@@ -180,6 +202,37 @@ func ResolveSubResellerOffer(id, user int, accept bool) error {
 		}
 	}
 	return err
+}
+
+// Use the locked parent's current terms and the transaction's route data,
+// never a cached catalog captured when the invitation was sent.
+func validateOfferCatalog(tx *gorm.DB, parent *Organization, percent int) error {
+	var route ResellerRouting
+	if setting.ResellerRoutingEnabled {
+		if err := lockForUpdate(tx).Where("reseller_org_id = ?", parent.Id).Limit(1).Find(&route).Error; err != nil {
+			return err
+		}
+		route.parseColumns()
+	}
+	var names []string
+	if len(route.ChannelIdList) > 0 && !route.Fallback {
+		var channels []Channel
+		if err := lockForUpdate(tx).Select("id", "status", "models").Where("id IN ?", route.ChannelIdList).Order("id").Find(&channels).Error; err != nil {
+			return err
+		}
+		for name := range resellerServedModels(channels, route.RuleList) {
+			names = append(names, name)
+		}
+	} else if err := lockForUpdate(tx).Model(&Ability{}).Where(commonGroupCol+" = ? AND enabled = ?", "default", true).Pluck("model", &names).Error; err != nil {
+		return err
+	}
+	costs, allowed := ParseWholesaleRatios(parent.WholesaleRatios), parent.AllowedModelSet()
+	for _, name := range names {
+		if ModelAllowedBy(allowed, name, ratio_setting.FormatMatchingModelName(name)) && float64(percent)/100 >= WholesaleRatioFor(name, costs) {
+			return nil
+		}
+	}
+	return ErrDistributor
 }
 
 func (o *Organization) SpendingBalance() int {
@@ -251,6 +304,15 @@ func ApplyChainQuota(reserve bool, deltas ...WalletDelta) (int, error) {
 // directID is the secondary paying from platform credit. All other rows
 // use their original wallets, including legacy asynchronous reservations.
 func ApplyDistributorQuota(reserve bool, directID int, deltas ...WalletDelta) (failedOrgID int, err error) {
+	return applyDistributorQuota(reserve, directID, false, deltas)
+}
+
+// CheckDistributorBalances checks a positive spendable balance without
+// writing a debit. A rounded zero delta on an existing hold is not a new call.
+func CheckDistributorBalances(directID int, deltas ...WalletDelta) (int, error) {
+	return applyDistributorQuota(true, directID, true, deltas)
+}
+func applyDistributorQuota(reserve bool, directID int, checkOnly bool, deltas []WalletDelta) (failedOrgID int, err error) {
 	slices.SortFunc(deltas, func(a, b WalletDelta) int { return cmp.Compare(a.OrgID, b.OrgID) })
 	err = DB.Transaction(func(tx *gorm.DB) error {
 		for i, d := range deltas {
@@ -261,15 +323,19 @@ func ApplyDistributorQuota(reserve bool, directID int, deltas ...WalletDelta) (f
 				continue
 			}
 			q := tx.Model(&Organization{}).Where("id = ?", d.OrgID)
+			required := d.Amount
+			if checkOnly {
+				required = 1
+			}
 			column := "wallet_quota"
 			if d.OrgID == directID {
 				column = "direct_quota"
 				q = q.Where("parent_reseller_id > 0 AND type = ?", OrgTypeReseller)
 				if reserve {
-					q = q.Where("status = ? AND direct_wallet = ? AND direct_quota >= ?", OrgStatusActive, true, d.Amount)
+					q = q.Where("status = ? AND direct_wallet = ? AND direct_quota >= ?", OrgStatusActive, true, required)
 				}
 			} else if reserve {
-				q = q.Where("status = ? AND parent_paused = ? AND direct_wallet = ? AND wallet_quota >= ?", OrgStatusActive, false, false, d.Amount)
+				q = q.Where("status = ? AND parent_paused = ? AND direct_wallet = ? AND wallet_quota >= ?", OrgStatusActive, false, false, required)
 			}
 			var result *gorm.DB
 			if d.Amount == 0 {

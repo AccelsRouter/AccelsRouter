@@ -10,6 +10,19 @@ import (
 
 // ChangeDistributorTerms locks the primary before the child. A quote can
 // only be accepted by an active administrator of the receiving distributor.
+const (
+	DistributorActionWalletDirect  = "wallet_direct"
+	DistributorActionWalletGrant   = "wallet_grant"
+	DistributorActionAccept        = "accept"
+	DistributorActionDecline       = "decline"
+	DistributorActionAcceptModels  = "accept_models"
+	DistributorActionDeclineModels = "decline_models"
+	DistributorActionModels        = "models"
+	DistributorActionPrice         = "price"
+	DistributorActionPause         = "pause"
+	DistributorActionResume        = "resume"
+)
+
 func ChangeDistributorTerms(parent, child, actor int, action string, percent int, version int64, reason string, quotes ...DistributorQuote) error {
 	reason = strings.TrimSpace(reason)
 	if parent <= 0 || child <= 0 || actor <= 0 || len([]rune(reason)) > 200 {
@@ -17,14 +30,14 @@ func ChangeDistributorTerms(parent, child, actor int, action string, percent int
 	}
 	err := DB.Transaction(func(tx *gorm.DB) error {
 		var primary *Organization
-		wallet := action == "wallet_direct" || action == "wallet_grant"
-		decision := wallet || action == "accept" || action == "decline" || action == "accept_models" || action == "decline_models"
+		wallet := action == DistributorActionWalletDirect || action == DistributorActionWalletGrant
+		decision := wallet || action == DistributorActionAccept || action == DistributorActionDecline || action == DistributorActionAcceptModels || action == DistributorActionDeclineModels
 		if decision {
 			var p Organization
 			if err := lockForUpdate(tx).Where("id = ? AND type = ? AND parent_reseller_id = 0", parent, OrgTypeReseller).First(&p).Error; err != nil {
 				return err
 			}
-			if action != "wallet_direct" && p.Status != OrgStatusActive {
+			if action != DistributorActionWalletDirect && p.Status != OrgStatusActive {
 				return ErrDistributor
 			}
 			primary = &p
@@ -52,23 +65,23 @@ func ChangeDistributorTerms(parent, child, actor int, action string, percent int
 		updates := map[string]any{"config_version": gorm.Expr("config_version + 1"), "updated_time": common.GetTimestamp()}
 		detail := reason
 		switch action {
-		case "wallet_direct", "wallet_grant":
-			direct := action == "wallet_direct"
+		case DistributorActionWalletDirect, DistributorActionWalletGrant:
+			direct := action == DistributorActionWalletDirect
 			if org.Status != OrgStatusActive || org.DirectWallet == direct || org.SpendingBalance() < 0 || (direct && org.DirectQuota <= 0) || (!direct && (org.WalletQuota <= 0 || org.ParentPaused)) {
 				return ErrDistributor
 			}
 			updates["direct_wallet"] = direct
-		case "pause", "resume":
-			if reason == "" || org.ParentPaused == (action == "pause") {
+		case DistributorActionPause, DistributorActionResume:
+			if reason == "" || org.ParentPaused == (action == DistributorActionPause) {
 				return ErrDistributor
 			}
-			updates["parent_paused"] = action == "pause"
-		case "models", "accept_models", "decline_models":
+			updates["parent_paused"] = action == DistributorActionPause
+		case DistributorActionModels, DistributorActionAcceptModels, DistributorActionDeclineModels:
 			if org.Status != OrgStatusActive || org.ParentPaused || org.PendingPercent != 0 {
 				return ErrDistributor
 			}
 			patch := org.PendingModelRates()
-			if action == "models" {
+			if action == DistributorActionModels {
 				if len(patch) > 0 || len(quotes) != 1 {
 					return ErrDistributor
 				}
@@ -78,7 +91,7 @@ func ChangeDistributorTerms(parent, child, actor int, action string, percent int
 				return ErrDistributor
 			}
 			updates["pending_models"] = ""
-			if action != "decline_models" {
+			if action != DistributorActionDeclineModels {
 				if len(quotes) != 1 {
 					return ErrDistributor
 				}
@@ -97,7 +110,7 @@ func ChangeDistributorTerms(parent, child, actor int, action string, percent int
 			if len(detail) > 512 {
 				detail = fmt.Sprintf("models=%d", len(patch))
 			}
-		case "price", "accept", "decline":
+		case DistributorActionPrice, DistributorActionAccept, DistributorActionDecline:
 			if org.PendingModels != "" {
 				return ErrDistributor
 			}
@@ -115,9 +128,9 @@ func ChangeDistributorTerms(parent, child, actor int, action string, percent int
 			detail = fmt.Sprintf("previous=%g proposed=%d%%", old, percent)
 			updates["pending_percent"] = 0
 			next := float64(percent) / 100
-			if action == "price" && next > old {
+			if action == DistributorActionPrice && next > old {
 				updates["pending_percent"] = percent
-			} else if action != "decline" {
+			} else if action != DistributorActionDecline {
 				rates["*"] = next
 				stored, err := MarshalWholesaleRatios(rates)
 				if err != nil {

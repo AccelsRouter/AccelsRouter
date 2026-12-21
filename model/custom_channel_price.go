@@ -270,9 +270,13 @@ func ChannelPurchasePrice(channel int, name string, at int64) (map[string]any, e
 	if err := DB.Where("channel_id = ? AND model_name = ? AND effective_at <= ?", channel, name, at).Order("effective_at DESC, id DESC").Limit(1).Find(&row).Error; err != nil {
 		return nil, err
 	}
+	return row.decodePricing(), nil
+}
+
+func (row CustomChannelPrice) decodePricing() map[string]any {
 	var price map[string]any
 	if row.Pricing == "" || common.UnmarshalJsonStr(row.Pricing, &price) != nil {
-		return nil, nil
+		return nil
 	}
-	return price, nil
+	return price
 }

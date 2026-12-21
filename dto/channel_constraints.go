@@ -36,6 +36,8 @@ type ChannelPin struct {
 type ChannelFilterKind string
 
 const (
+	// Fork: exclude an uneconomic route only for this request and model.
+	FilterDistributorCost    ChannelFilterKind = "distributor_cost"
 	FilterRequestPath        ChannelFilterKind = "request_path"
 	FilterTaskPluginEndpoint ChannelFilterKind = "task_plugin_endpoint"
 	FilterTaskPluginIdentity ChannelFilterKind = "task_plugin_identity"
@@ -43,6 +45,9 @@ const (
 )
 
 type ChannelFilter struct {
+	// Fork: cost exclusions never affect other requests.
+	CostChannel            int
+	CostModel              string
 	Kind                   ChannelFilterKind
 	RequestPath            string
 	TaskPluginKey          string

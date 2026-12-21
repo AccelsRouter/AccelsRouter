@@ -41,22 +41,6 @@ func ResolveDistributorOffer(c *gin.Context) {
 		common.ApiErrorT(c, "Distributor operation unavailable")
 		return
 	}
-	if *req.Accept {
-		var offer model.SubResellerOffer
-		if err := model.DB.Where("id = ? AND user_id = ?", req.Id, c.GetInt("id")).First(&offer).Error; err != nil {
-			distributorFailure(c, err)
-			return
-		}
-		parent, err := model.GetOrganizationById(offer.ParentId)
-		if err != nil {
-			distributorFailure(c, err)
-			return
-		}
-		if !distributorQuoteAvailable(parent, nil, offer.Percent) {
-			distributorFailure(c, model.ErrDistributor)
-			return
-		}
-	}
 	if err := model.ResolveSubResellerOffer(req.Id, c.GetInt("id"), *req.Accept); err != nil {
 		distributorFailure(c, err)
 		return
@@ -226,7 +210,7 @@ func ManageDistributor(c *gin.Context) {
 		return
 	}
 	parent, child := org.Id, req.Child
-	if req.Action == "wallet_direct" || req.Action == "wallet_grant" || req.Action == "accept" || req.Action == "decline" || req.Action == "accept_models" || req.Action == "decline_models" {
+	if req.Action == model.DistributorActionWalletDirect || req.Action == model.DistributorActionWalletGrant || req.Action == model.DistributorActionAccept || req.Action == model.DistributorActionDecline || req.Action == model.DistributorActionAcceptModels || req.Action == model.DistributorActionDeclineModels {
 		parent, child = org.ParentResellerId, org.Id
 		if parent <= 0 {
 			distributorFailure(c, model.ErrDistributor)
@@ -246,7 +230,7 @@ func ManageDistributor(c *gin.Context) {
 			distributorFailure(c, model.ErrDistributor)
 			return
 		}
-		if req.Action == "price" || req.Action == "accept" {
+		if req.Action == model.DistributorActionPrice || req.Action == model.DistributorActionAccept {
 			p, err := model.GetOrganizationById(parent)
 			if err != nil {
 				distributorFailure(c, err)
@@ -263,7 +247,7 @@ func ManageDistributor(c *gin.Context) {
 			}
 		}
 		quote := model.DistributorQuote{Percent: req.Models}
-		if req.Action == "models" || req.Action == "accept_models" {
+		if req.Action == model.DistributorActionModels || req.Action == model.DistributorActionAcceptModels {
 			p, err := model.GetOrganizationById(parent)
 			sub, subErr := model.GetOrganizationById(child)
 			if err != nil || subErr != nil || p == nil || sub == nil || sub.ParentResellerId != parent {

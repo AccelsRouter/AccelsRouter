@@ -94,6 +94,13 @@ func TestWaiveEmptyStreamFailure(t *testing.T) {
 		rejected := CheckDistributorRisk(c, info, false)
 		require.NotNil(t, rejected)
 		assert.Equal(t, types.ErrorCodeModelPriceError, rejected.GetErrorCode())
+		assert.False(t, RetryDistributorCost(c, rejected.Err, 9, info.OriginModelName, 0))
+		require.True(t, RetryDistributorCost(c, rejected.Err, 9, info.OriginModelName, 1))
+		filters := service.GetChannelConstraints(c).Filters
+		allowed, _ := model.ChannelSatisfiesFilters(&model.Channel{Id: 9}, info.OriginModelName, filters)
+		assert.False(t, allowed)
+		allowed, _ = model.ChannelSatisfiesFilters(&model.Channel{Id: 10}, info.OriginModelName, filters)
+		assert.True(t, allowed)
 		check(150, 120, 100)
 		// Retry on a channel without a quote. The cost check allows it, but
 		// the output reservation still has to fit all wallets and budgets.
@@ -204,4 +211,27 @@ func TestDistributorFloorAndReservation(t *testing.T) {
 	below, known = belowPurchasePrice(info, map[string]any{"billing_mode": "tiered_expr", "billing_expr": `tier("base",u("seconds")*0.1)`})
 	assert.True(t, known)
 	assert.True(t, below)
+
+	_, known = belowPurchasePrice(info, map[string]any{"billing_mode": "tiered_expr", "billing_expr": `tier("base",u("images")*0.1)`})
+	assert.False(t, known)
+	info.TieredBillingSnapshot = nil
+	info.OrgWholesaleRatio = .7
+	info.PriceData.UsePrice = true
+	info.PriceData.ModelPrice = .1
+	for _, tc := range []struct {
+		price map[string]any
+		loss  bool
+	}{
+		{map[string]any{"model_price": .07}, false},
+		{map[string]any{"model_price": .071}, true},
+		{map[string]any{"model_ratio": 200.0}, true},
+		{map[string]any{"model_ratio": 100.0}, false},
+	} {
+		below, known = belowPurchasePrice(info, tc.price)
+		assert.True(t, known)
+		assert.Equal(t, tc.loss, below)
+	}
+	info.Request = &dto.GeneralOpenAIRequest{}
+	_, known = belowPurchasePrice(info, map[string]any{"model_ratio": 100.0})
+	assert.False(t, known)
 }

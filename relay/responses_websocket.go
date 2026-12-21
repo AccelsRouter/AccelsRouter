@@ -352,6 +352,9 @@ func (s *responsesWSSession) runCall(c *gin.Context, state *responsesWSCallState
 			info.RetryIndex = retry.GetRetry()
 			// Fork: each WebSocket turn has its own billing context.
 			if apiErr = CheckDistributorRisk(c, info, false); apiErr != nil {
+				if RetryDistributorCost(c, apiErr.Err, channel.Id, info.OriginModelName, common.RetryTimes-retry.GetRetry()) {
+					continue
+				}
 				return apiErr
 			}
 			policy.BeginAttempt(channel, info.UsingGroup)

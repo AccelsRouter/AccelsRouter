@@ -31,6 +31,7 @@ export function DistributorInvitations() {
     onSuccess: (_, v) => {
       if (v.accept) {
         useAuthStore.getState().auth.reset()
+        // Membership changes revoke this session. Drop the in-memory user cache.
         window.location.assign('/sign-in')
       } else {
         void client.invalidateQueries({

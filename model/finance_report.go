@@ -469,7 +469,7 @@ func GetFinanceReport(from, to, now int64) (*FinanceReport, error) {
 		return nil, err
 	}
 	report.RefundCount, report.RefundAmountUSD = refunds.Count, refunds.Amount
-	if report.Revenue, err = financeRevenue(from, to); err != nil {
+	if report.Revenue, err = financeRevenue(usageBucketOf(from), to); err != nil {
 		return nil, err
 	}
 	if report.Payables, err = financePayables(from, to, now); err != nil {
@@ -507,20 +507,8 @@ type FinanceMargin struct {
 }
 
 func financeMargins(from, to int64) ([]FinanceMargin, error) {
-	var hours []struct {
-		ChannelID        int
-		CreatedAt        int64
-		ModelName        string
-		UsageUnit        string
-		Requests         int64
-		Quota            int64
-		Tokens           int64
-		PromptTokens     int64
-		CompletionTokens int64
-		CacheReadTokens  int64
-		UsageAmount      int64
-		CacheWrites      int64
-	}
+	from = usageBucketOf(from)
+	var hours []marginHour
 	if err := DB.Table("quota_data").Select("channel_id, created_at, model_name, usage_unit, COALESCE(SUM(cache_creation_tokens),0) AS cache_writes, "+reconAggregates).
 		Where("created_at >= ? AND created_at <= ?", from, to).Group("channel_id, created_at, model_name, usage_unit").Order("channel_id, created_at").Scan(&hours).Error; err != nil {
 		return nil, err
@@ -559,41 +547,10 @@ func financeMargins(from, to int64) ([]FinanceMargin, error) {
 		}
 		r.Net += h.Quota
 		requests[h.ModelName] += h.Requests
-		name := h.ModelName
-		for range len(mapping) + 1 {
-			next := mapping[name]
-			if next == "" || next == name {
-				break
-			}
-			name = next
-		}
-		list := history[name]
-		price, later, found := customChannelPriceAt(list, h.CreatedAt)
-		end, _, _ := customChannelPriceAt(list, h.CreatedAt+3599)
-		var pricing map[string]any
-		if found && !later && end.ID == price.ID && common.UnmarshalJsonStr(price.Pricing, &pricing) == nil {
-			low, high, ok := customChannelCost(pricing, customChannelUsage{Requests: h.Requests, PromptTokens: h.PromptTokens, CompletionTokens: h.CompletionTokens, CacheReadTokens: h.CacheReadTokens, UsageAmount: h.UsageAmount, UsageUnit: h.UsageUnit}, name)
-			call, perCall := pricing["model_price"].(float64)
-			perCall = perCall && call >= 0
-			if expr, _ := pricing[billing_setting.BillingExprField].(string); expr != "" && pricing[billing_setting.BillingModeField] == billing_setting.BillingModeTieredExpr {
-				// Aggregated hours cannot reconstruct request-specific prices or
-				// cache write lifetimes. Do not present partial costs as gross profit.
-				vars := billingexpr.UsedVars(expr)
-				if vars["param"] || vars["header"] || vars["image_count"] || vars["ai"] || vars["ao"] || h.CacheWrites > 0 && (vars["cc"] || vars["cc1h"] || vars["cc12h"]) {
-					ok = false
-				}
-				perCall = billingexpr.UsesFixedPricing(expr)
-				if perCall {
-					low *= float64(h.Requests)
-					high *= float64(h.Requests)
-				}
-			}
-			tokens := h.PromptTokens + h.CompletionTokens
-			if ok && h.Requests > 0 && (perCall || h.UsageAmount > 0 || tokens > 0 && tokens >= h.Tokens) {
-				r.LowUSD += low
-				r.HighUSD += high
-				continue
-			}
+		if low, high, ok := h.purchaseCost(mapping, history); ok {
+			r.LowUSD += low
+			r.HighUSD += high
+			continue
 		}
 		if len(r.Missing) == 0 || r.Missing[len(r.Missing)-1] != h.ChannelID {
 			r.Missing = append(r.Missing, h.ChannelID)
@@ -616,4 +573,57 @@ func financeMargins(from, to int64) ([]FinanceMargin, error) {
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Model < out[j].Model })
 	return out, nil
+}
+
+type marginHour struct {
+	ChannelID        int
+	CreatedAt        int64
+	ModelName        string
+	UsageUnit        string
+	Requests         int64
+	Quota            int64
+	Tokens           int64
+	PromptTokens     int64
+	CompletionTokens int64
+	CacheReadTokens  int64
+	UsageAmount      int64
+	CacheWrites      int64
+}
+
+func (h marginHour) purchaseCost(mapping map[string]string, history map[string][]CustomChannelPrice) (float64, float64, bool) {
+	name := h.ModelName
+	for range len(mapping) + 1 {
+		next := mapping[name]
+		if next == "" || next == name {
+			break
+		}
+		name = next
+	}
+	list := history[name]
+	price, later, found := customChannelPriceAt(list, h.CreatedAt)
+	end, _, _ := customChannelPriceAt(list, h.CreatedAt+3599)
+	pricing := price.decodePricing()
+	if found && !later && end.ID == price.ID && pricing != nil {
+		low, high, ok := customChannelCost(pricing, customChannelUsage{Requests: h.Requests, PromptTokens: h.PromptTokens, CompletionTokens: h.CompletionTokens, CacheReadTokens: h.CacheReadTokens, UsageAmount: h.UsageAmount, UsageUnit: h.UsageUnit}, name)
+		call, perCall := pricing["model_price"].(float64)
+		perCall = perCall && call >= 0
+		if expr, _ := pricing[billing_setting.BillingExprField].(string); expr != "" && pricing[billing_setting.BillingModeField] == billing_setting.BillingModeTieredExpr {
+			// Aggregated hours cannot reconstruct request-specific prices or
+			// cache write lifetimes. Do not present partial costs as gross profit.
+			vars := billingexpr.UsedVars(expr)
+			if vars["param"] || vars["header"] || vars["image_count"] || vars["ai"] || vars["ao"] || h.CacheWrites > 0 && (vars["cc"] || vars["cc1h"] || vars["cc12h"]) {
+				ok = false
+			}
+			perCall = billingexpr.UsesFixedPricing(expr)
+			if perCall {
+				low *= float64(h.Requests)
+				high *= float64(h.Requests)
+			}
+		}
+		tokens := h.PromptTokens + h.CompletionTokens
+		if ok && h.Requests > 0 && (perCall || h.UsageAmount > 0 || tokens > 0 && tokens >= h.Tokens) {
+			return low, high, true
+		}
+	}
+	return 0, 0, false
 }

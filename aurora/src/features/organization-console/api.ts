@@ -854,6 +854,10 @@ async function downloadFile(
     responseType: 'blob',
     skipErrorHandler: true,
   })
+  if (res.data instanceof Blob && res.data.type.includes('json')) {
+    const response = JSON.parse(await res.data.text())
+    throw new Error(response.message || 'Export failed')
+  }
   const blob = new Blob([res.data as BlobPart], { type })
   const objUrl = window.URL.createObjectURL(blob)
   const a = document.createElement('a')
@@ -863,6 +867,17 @@ async function downloadFile(
   a.click()
   a.remove()
   window.URL.revokeObjectURL(objUrl)
+}
+
+export async function exportDistributorStatement(range?: {
+  from: string
+  to: string
+}) {
+  const query = range ? '?' + new URLSearchParams(range).toString() : ''
+  await downloadFile(
+    '/api/reseller/settlements/export' + query,
+    range ? 'earnings.csv' : 'settlements.csv'
+  )
 }
 
 // Every customer of the distributor in one spreadsheet: funding, owner,

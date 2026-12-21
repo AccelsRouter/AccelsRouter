@@ -254,7 +254,29 @@ func (o *OrgWalletFunding) moveChain(total int, amounts orgAmounts, reserve bool
 
 func (o *OrgWalletFunding) PreConsume(stdAmount int) error {
 	o.failedOrgID = 0
-	if stdAmount <= 0 {
+	if stdAmount < 0 {
+		return errOrgWalletInsufficient
+	}
+	if stdAmount == 0 {
+		// A zero estimate is not proof that the upstream call is free.
+		deltas := []model.WalletDelta{{OrgID: o.orgId}}
+		if o.debitsReseller() {
+			deltas = append(deltas, model.WalletDelta{OrgID: o.resellerOrgId})
+		}
+		if !o.directPay && o.parentID > 0 {
+			deltas = append(deltas, model.WalletDelta{OrgID: o.parentID})
+		}
+		failed, err := model.CheckDistributorBalances(o.directID, deltas...)
+		o.failedOrgID = failed
+		if err != nil {
+			return err
+		}
+		if failed == o.orgId {
+			return errOrgWalletInsufficient
+		}
+		if failed > 0 {
+			return errResellerBalanceInsufficient
+		}
 		return nil
 	}
 	// One request never costs more than a single-request quota; past it the
@@ -525,6 +547,9 @@ func tryOrgBillingSession(c *gin.Context, relayInfo *relaycommon.RelayInfo, preC
 			model.ParseWholesaleRatios(info.WholesaleRatios),
 		)
 	}
+	if info.ResellerOrgId > 0 && discountRatio < wholesaleRatio {
+		return nil, types.NewErrorWithStatusCode(errors.New(i18n.T(c, i18n.MsgDistributorPrice)), types.ErrorCodeInsufficientUserQuota, http.StatusForbidden, types.ErrOptionWithSkipRetry())
+	}
 	directID := 0
 	relayInfo.ParentResellerId, relayInfo.ParentRatio = 0, 0
 	if info.ParentResellerId > 0 {
@@ -581,24 +606,7 @@ func tryOrgBillingSession(c *gin.Context, relayInfo *relaycommon.RelayInfo, preC
 	}
 	session := &BillingSession{relayInfo: relayInfo, funding: funding}
 	if apiErr := session.preConsume(c, preConsumedQuota); apiErr != nil {
-		// Alert the org owner about the block (best-effort, rate-limited).
-		switch {
-		case errors.Is(apiErr.Err, errOrgWalletInsufficient):
-			notifyOrgOwnerBudget(info.OrgId, "wallet")
-		case errors.Is(apiErr.Err, errOrgBudgetExceeded):
-			notifyOrgOwnerBudget(info.OrgId, "member")
-		case errors.Is(apiErr.Err, errWorkspaceBudgetExceeded):
-			notifyOrgOwnerBudget(info.OrgId, "workspace")
-		case errors.Is(apiErr.Err, errResellerBalanceInsufficient):
-			// The reseller (upstream) is out of balance; alert the reseller owner.
-			target := info.ResellerOrgId
-			if failed := funding.failedOrgID; failed > 0 {
-				target = failed
-			}
-			if target > 0 {
-				notifyOrgOwnerBudget(target, "wallet")
-			}
-		}
+		funding.notifyBlocked(apiErr.Err)
 		return nil, orgFundingError(apiErr)
 	}
 	logger.LogInfo(c.Request.Context(), fmt.Sprintf("org billing: token %d (user %d) charged to org %d workspace %d", relayInfo.TokenId, relayInfo.UserId, info.OrgId, info.WorkspaceId))
@@ -641,4 +649,33 @@ func orgReserveError(err error) *types.NewAPIError {
 	default:
 		return types.NewError(err, types.ErrorCodeUpdateDataError, types.ErrOptionWithSkipRetry())
 	}
+}
+
+func (funding *OrgWalletFunding) notifyBlocked(err error) {
+	// Alert the org owner about the block (best-effort, rate-limited).
+	switch {
+	case errors.Is(err, errOrgWalletInsufficient):
+		notifyOrgOwnerBudget(funding.orgId, "wallet")
+	case errors.Is(err, errOrgBudgetExceeded):
+		notifyOrgOwnerBudget(funding.orgId, "member")
+	case errors.Is(err, errWorkspaceBudgetExceeded):
+		notifyOrgOwnerBudget(funding.orgId, "workspace")
+	case errors.Is(err, errResellerBalanceInsufficient):
+		// The reseller (upstream) is out of balance; alert the reseller owner.
+		target := funding.resellerOrgId
+		if failed := funding.failedOrgID; failed > 0 {
+			target = failed
+		}
+		if target > 0 {
+			notifyOrgOwnerBudget(target, "wallet")
+		}
+	}
+
+}
+
+// ValidateFreeOrgRequest runs the same status, price and wallet gates without
+// attaching a paid session or altering personal free-model billing.
+func ValidateFreeOrgRequest(c *gin.Context, info *relaycommon.RelayInfo) *types.NewAPIError {
+	_, apiErr := tryOrgBillingSession(c, info, 0)
+	return apiErr
 }

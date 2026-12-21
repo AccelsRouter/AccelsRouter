@@ -25,7 +25,7 @@ import type { Organization } from './types'
 
 type Branch = 'customer' | 'secondary'
 
-function BranchList({ owner, category }: { owner: number; category: Branch }) {
+function BranchList(props: { owner: number; category: Branch }) {
   const { t, i18n } = useTranslation()
   const locale = toIntlLocale(i18n.resolvedLanguage || i18n.language)
   const [page, setPage] = useState(1)
@@ -34,13 +34,18 @@ function BranchList({ owner, category }: { owner: number; category: Branch }) {
     queryKey: [
       'admin-organizations',
       'branch',
-      owner,
-      category,
+      props.owner,
+      props.category,
       page,
       pageSize,
     ],
     queryFn: () =>
-      listOrganizations({ parent: String(owner), category, page, pageSize }),
+      listOrganizations({
+        parent: String(props.owner),
+        category: props.category,
+        page,
+        pageSize,
+      }),
   })
   if (isError) return <ErrorState onRetry={() => void refetch()} />
   if (!data) return <Loader2 className='size-4 animate-spin' />
@@ -55,7 +60,8 @@ function BranchList({ owner, category }: { owner: number; category: Branch }) {
               className='text-primary break-all hover:underline'
               to='/organizations'
               search={{
-                section: category === 'customer' ? 'customer' : 'distributors',
+                section:
+                  props.category === 'customer' ? 'customer' : 'distributors',
                 orgId: item.id,
               }}
             >
@@ -66,7 +72,7 @@ function BranchList({ owner, category }: { owner: number; category: Branch }) {
           const count = item.distribution?.customers ?? 0
           return (
             <li key={item.id} className='py-1.5'>
-              {category === 'customer' ? (
+              {props.category === 'customer' ? (
                 link
               ) : (
                 <Collapsible>
@@ -123,10 +129,7 @@ function BranchList({ owner, category }: { owner: number; category: Branch }) {
   )
 }
 
-export function DistributionRow({
-  org,
-  children,
-}: {
+export function DistributionRow(props: {
   org: Organization
   children: ReactNode
 }) {
@@ -134,11 +137,11 @@ export function DistributionRow({
   const locale = toIntlLocale(i18n.resolvedLanguage || i18n.language)
   const [customers, setCustomers] = useState(false)
   const [secondary, setSecondary] = useState(false)
-  const scope = org.distribution
+  const scope = props.org.distribution
   const name = (
     <span className='font-medium'>
-      {org.name}{' '}
-      <span className='text-muted-foreground text-xs'>#{org.id}</span>
+      {props.org.name}{' '}
+      <span className='text-muted-foreground text-xs'>#{props.org.id}</span>
     </span>
   )
   const showCustomers = customers && !!scope?.customers
@@ -184,7 +187,7 @@ export function DistributionRow({
           ) : (
             name
           )}
-          {scope && org.type === 'reseller' && (
+          {scope && props.org.type === 'reseller' && (
             <div className='mt-1 flex flex-wrap gap-1'>
               <Button
                 size='sm'
@@ -196,7 +199,7 @@ export function DistributionRow({
                 <ChevronRight className={showCustomers ? 'rotate-90' : ''} />
                 {t('Direct customers')} {formatNumber(scope.customers, locale)}
               </Button>
-              {!org.parent_reseller_id && (
+              {!props.org.parent_reseller_id && (
                 <Button
                   size='sm'
                   variant={showSecondary ? 'secondary' : 'ghost'}
@@ -212,7 +215,7 @@ export function DistributionRow({
             </div>
           )}
         </td>
-        {children}
+        {props.children}
       </tr>
       {(showCustomers || showSecondary) && (
         <tr className='bg-muted/25'>
@@ -221,17 +224,17 @@ export function DistributionRow({
               {showCustomers && (
                 <section>
                   <h4 className='mb-1 font-medium'>
-                    {org.name} · {t('Direct customers')}
+                    {props.org.name} · {t('Direct customers')}
                   </h4>
-                  <BranchList category='customer' owner={org.id} />
+                  <BranchList category='customer' owner={props.org.id} />
                 </section>
               )}
               {showSecondary && (
                 <section>
                   <h4 className='mb-1 font-medium'>
-                    {org.name} · {t('Tier 2 distributors')}
+                    {props.org.name} · {t('Tier 2 distributors')}
                   </h4>
-                  <BranchList category='secondary' owner={org.id} />
+                  <BranchList category='secondary' owner={props.org.id} />
                 </section>
               )}
             </div>

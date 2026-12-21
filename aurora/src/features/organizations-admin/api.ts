@@ -373,3 +373,45 @@ export async function adminUserOrgRelations(
   )
   return res.data?.data ?? {}
 }
+
+export type DistributionImpact = {
+  models: string[]
+  allowed: string[] | null
+  selected: string[] | null
+  routed: string[] | null
+  below: string[] | null
+  added: string[] | null
+  removed: string[] | null
+  prices: Record<string, [number, number]>
+  repriced: string[] | null
+  customers: number
+  children: number
+  limits: NonNullable<UpdateOrgPayload['model_limits']>
+  parent_limits: UpdateOrgPayload['model_limits'] | null
+}
+
+export async function previewDistribution(
+  id: number,
+  body: UpdateOrgPayload & Partial<ResellerRouting> & { reset?: boolean }
+) {
+  const response = await api.post<ApiResp<DistributionImpact>>(
+    `/api/admin/organizations/${id}/distribution-preview`,
+    body
+  )
+  if (!response.data?.success || !response.data.data)
+    throw new Error(
+      response.data?.message || 'Distributor operation unavailable'
+    )
+  return response.data.data
+}
+
+export async function getDistributionAlerts() {
+  const response = await api.get<ApiResp<Record<string, number>>>(
+    '/api/admin/organizations/distribution-alerts'
+  )
+  if (!response.data?.success || !response.data.data)
+    throw new Error(
+      response.data?.message || 'Distributor operation unavailable'
+    )
+  return response.data.data
+}

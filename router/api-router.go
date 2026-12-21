@@ -290,6 +290,9 @@ func SetApiRouter(router *gin.Engine) {
 			orgAdminRoute.GET("/:id/routing", controller.AdminGetResellerRouting)
 			orgAdminRoute.PUT("/:id/routing", controller.AdminSetResellerRouting)
 			orgAdminRoute.GET("/:id/routing/channels", controller.AdminListResellerRoutingChannels)
+			// Fork: administrator-only pricing diagnostics, no changes to terms.
+			orgAdminRoute.GET("/distribution-alerts", controller.AdminDistributorAlerts)
+			orgAdminRoute.POST("/:id/distribution-preview", controller.AdminDistributionPreview)
 			orgAdminRoute.GET("/:id/model-upstreams", controller.AdminGetResellerModelUpstreams)  // Fork: model-first reseller catalog with supplier discounts & properties
 			orgAdminRoute.POST("/model-pricing-sheet/parse", controller.ParseModelPricingSheet)   // Fork: parse .xlsx/.csv model & discount sheet
 			orgAdminRoute.POST("/model-pricing-sheet/export", controller.ExportModelPricingSheet) // Fork: export .xlsx model & discount sheet
@@ -432,6 +435,7 @@ func SetApiRouter(router *gin.Engine) {
 			// Commission on customers that top up directly: what is accruing,
 			// held, payable and paid.
 			resellerRoute.GET("/earnings", controller.GetMyResellerEarnings)
+			resellerRoute.GET("/settlements/export", controller.ExportDistributorStatement) // Fork: grouped statement only
 			resellerRoute.GET("/settlements", controller.ListMyResellerSettlements)
 			resellerRoute.GET("/settlements/adjustments", controller.ListMyResellerSettlementAdjustments)
 			resellerRoute.GET("/payouts", controller.ListMyResellerPayouts)

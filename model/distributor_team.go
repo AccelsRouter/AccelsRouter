@@ -147,7 +147,7 @@ func ManageDistributorTeam(identity AuthSessionIdentity, req DistributorTeamActi
 			if target == actor {
 				return ErrDistributor
 			}
-			res := tx.Where("user_id = ? AND reseller_org_id = ? AND status IN ?", target, org.Id, []string{"", OrgStatusActive}).Delete(&ResellerAdmin{})
+			res := tx.Where("user_id = ? AND reseller_org_id = ? AND status IN ?", target, org.Id, []string{"", OrgStatusActive, OrgStatusSuspended}).Delete(&ResellerAdmin{})
 			if res.Error != nil {
 				return res.Error
 			}

@@ -10076,7 +10076,16 @@
     "Personal debt": "Personal debt",
     "Organization debt": "Organization debt",
     "New chargeback debt in period": "New chargeback debt in period",
-    "After commissions are reversed, unpaid principal becomes a wallet debt and future credits repay it first.": "After commissions are reversed, unpaid principal becomes a wallet debt and future credits repay it first."
+    "After commissions are reversed, unpaid principal becomes a wallet debt and future credits repay it first.": "After commissions are reversed, unpaid principal becomes a wallet debt and future credits repay it first.",
+    "Blocked by parent": "Blocked by parent",
+    "Gross margin does not cover processing fees. Estimated loss is {{amount}}.": "Gross margin does not cover processing fees. Estimated loss is {{amount}}.",
+    "No available channel": "No available channel",
+    "Not selected": "Not selected",
+    "Only exceptions and changes": "Only exceptions and changes",
+    "Parent limits: {{limits}}": "Parent limits: {{limits}}",
+    "Potentially affected distributors and customers: {{children}} / {{customers}}": "Potentially affected distributors and customers: {{children}} / {{customers}}",
+    "Price changes": "Price changes",
+    "Review distribution changes": "Review distribution changes"
   },
   "Only an account or organization with zero balance and no prior platform payments can join a prepaid distributor": "Only an account or organization with zero balance and no prior platform payments can join a prepaid distributor",
   "Let new or zero-balance accounts with no prior platform payments join as your prepaid customers, by email invitation or with your join link.": "Let new or zero-balance accounts with no prior platform payments join as your prepaid customers, by email invitation or with your join link.",

@@ -10144,7 +10144,16 @@
     "Personal debt": "個人欠款",
     "Organization debt": "組織欠款",
     "New chargeback debt in period": "期間新增拒付欠款",
-    "After commissions are reversed, unpaid principal becomes a wallet debt and future credits repay it first.": "佣金沖回後，未追回的本金記為錢包欠款，後續入帳優先抵扣。"
+    "After commissions are reversed, unpaid principal becomes a wallet debt and future credits repay it first.": "佣金沖回後，未追回的本金記為錢包欠款，後續入帳優先抵扣。",
+    "Blocked by parent": "上級未開放",
+    "Gross margin does not cover processing fees. Estimated loss is {{amount}}.": "毛利不足以支付收單手續費，預計虧損 {{amount}}。",
+    "No available channel": "無可用渠道",
+    "Not selected": "本級未選取",
+    "Only exceptions and changes": "僅看異常與變更",
+    "Parent limits: {{limits}}": "上級限額 {{limits}}",
+    "Potentially affected distributors and customers: {{children}} / {{customers}}": "可能影響 {{children}} 家下級分銷商、{{customers}} 家客戶",
+    "Price changes": "價格變更",
+    "Review distribution changes": "確認分銷設定變更"
   },
   "Only an account or organization with zero balance and no prior platform payments can join a prepaid distributor": "僅餘額為零且從未向平台儲值過的帳號或組織可加入預付分銷商",
   "Let new or zero-balance accounts with no prior platform payments join as your prepaid customers, by email invitation or with your join link.": "透過電子郵件邀請或加入連結，讓新註冊或零餘額且未向平台儲值過的帳號加入成為您的預付客戶。",

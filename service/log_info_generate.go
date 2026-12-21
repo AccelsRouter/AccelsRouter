@@ -42,6 +42,7 @@ func attachOrgRetailDiscount(relayInfo *relaycommon.RelayInfo, other *model.LogO
 		return
 	}
 	clamp := attachOrgCharge(other, quota, relayInfo.OrgDiscountRatio, orgCustomerWholesaleRatio(relayInfo), false, nil)
+	// Fork: include the upstream distributor in saturation audits.
 	if clamp == nil && relayInfo.ParentResellerId > 0 {
 		_, clamp = orgChargeAtRatio(quota, relayInfo.ParentRatio)
 	}

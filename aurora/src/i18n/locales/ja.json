@@ -8541,7 +8541,16 @@
     "Personal debt": "個人の未収金",
     "Organization debt": "組織の未収金",
     "New chargeback debt in period": "期間内のチャージバック新規債務",
-    "After commissions are reversed, unpaid principal becomes a wallet debt and future credits repay it first.": "手数料の取消後、未回収の元本はウォレットの債務となり、次回以降の入金から優先して返済されます。"
+    "After commissions are reversed, unpaid principal becomes a wallet debt and future credits repay it first.": "手数料の取消後、未回収の元本はウォレットの債務となり、次回以降の入金から優先して返済されます。",
+    "Blocked by parent": "上位で未許可",
+    "Gross margin does not cover processing fees. Estimated loss is {{amount}}.": "粗利益が決済手数料を下回っています。推定損失は {{amount}} です。",
+    "No available channel": "利用可能なチャネルなし",
+    "Not selected": "未選択",
+    "Only exceptions and changes": "例外と変更のみ",
+    "Parent limits: {{limits}}": "上位の制限 {{limits}}",
+    "Potentially affected distributors and customers: {{children}} / {{customers}}": "影響を受ける可能性のある下位販売店 {{children}} 社、顧客 {{customers}} 社",
+    "Price changes": "価格変更",
+    "Review distribution changes": "販売設定の変更を確認"
   },
   "Only an account or organization with zero balance and no prior platform payments can join a prepaid distributor": "残高がゼロでプラットフォームへの支払い履歴がないアカウントまたは組織のみが前払い販売代理店に参加できます",
   "Let new or zero-balance accounts with no prior platform payments join as your prepaid customers, by email invitation or with your join link.": "メール招待または参加リンクを使って、新規または残高ゼロ・支払い履歴なしのアカウントを前払い顧客として受け入れます。",

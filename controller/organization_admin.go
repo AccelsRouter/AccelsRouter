@@ -43,7 +43,17 @@ func AdminListOrgCustomers(c *gin.Context) {
 func AdminListOrganizations(c *gin.Context) {
 	page := common.GetPageQuery(c)
 	parent, _ := strconv.Atoi(c.Query("parent"))
-	orgs, total, err := model.SearchOrganizations(page.GetStartIdx(), page.GetPageSize(), c.Query("category"), c.Query("search"), parent, c.Query("state"))
+	var matches [][]int
+	switch state := c.Query("state"); state {
+	case "below", "empty", "debt", "unavailable":
+		groups, err := distributorAlerts()
+		if err != nil {
+			common.ApiError(c, err)
+			return
+		}
+		matches = append(matches, groups[state])
+	}
+	orgs, total, err := model.SearchOrganizations(page.GetStartIdx(), page.GetPageSize(), c.Query("category"), c.Query("search"), parent, c.Query("state"), matches...)
 	if err != nil {
 		common.ApiError(c, err)
 		return

@@ -8541,7 +8541,16 @@
     "Personal debt": "Личный долг",
     "Organization debt": "Долг организаций",
     "New chargeback debt in period": "Новые долги по возвратам за период",
-    "After commissions are reversed, unpaid principal becomes a wallet debt and future credits repay it first.": "После отмены комиссий остаток долга списывается из будущих пополнений кошелька в первую очередь."
+    "After commissions are reversed, unpaid principal becomes a wallet debt and future credits repay it first.": "После отмены комиссий остаток долга списывается из будущих пополнений кошелька в первую очередь.",
+    "Blocked by parent": "Запрещено вышестоящим дистрибьютором",
+    "Gross margin does not cover processing fees. Estimated loss is {{amount}}.": "Валовая прибыль не покрывает комиссии за платежи. Ожидаемый убыток {{amount}}.",
+    "No available channel": "Нет доступного канала",
+    "Not selected": "Не выбрано",
+    "Only exceptions and changes": "Только исключения и изменения",
+    "Parent limits: {{limits}}": "Лимиты вышестоящего уровня {{limits}}",
+    "Potentially affected distributors and customers: {{children}} / {{customers}}": "Возможное влияние на дистрибьюторов и клиентов {{children}} / {{customers}}",
+    "Price changes": "Изменения цен",
+    "Review distribution changes": "Проверка изменений дистрибуции"
   },
   "Only an account or organization with zero balance and no prior platform payments can join a prepaid distributor": "К предоплатному дистрибьютору может присоединиться только аккаунт или организация с нулевым балансом и без прошлых платежей платформе",
   "Let new or zero-balance accounts with no prior platform payments join as your prepaid customers, by email invitation or with your join link.": "Приглашайте новые аккаунты или аккаунты с нулевым балансом без прошлых платежей стать вашими предоплатными клиентами по e-mail или ссылке для вступления.",

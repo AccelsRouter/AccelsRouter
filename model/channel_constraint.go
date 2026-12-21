@@ -9,6 +9,7 @@ import (
 )
 
 var filterEvalOrder = []dto.ChannelFilterKind{
+	dto.FilterDistributorCost, // Fork: per-request purchase floor
 	dto.FilterRequestPath,
 	dto.FilterTaskPluginEndpoint,
 	dto.FilterTaskPluginIdentity,
@@ -91,6 +92,8 @@ func candidatePassesKindFilters(ch *Channel, exists bool, modelName string, kind
 
 func channelMatchesFilter(ch *Channel, modelName string, filter dto.ChannelFilter) bool {
 	switch filter.Kind {
+	case dto.FilterDistributorCost: // Fork
+		return filter.CostModel != modelName || ch.Id != filter.CostChannel
 	case dto.FilterRequestPath:
 		if filter.RequestPath == "" {
 			return true

@@ -20,6 +20,7 @@ import { ListPlus, Loader2, Plus, Search, Trash2, X } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import { useAuthStore } from '@/stores/auth-store'
+import { handleServerError } from '@/lib/handle-server-error'
 import { modelMatchesToken } from '@/lib/model-match'
 import { ROLE } from '@/lib/roles'
 import { useStatus } from '@/hooks/use-status'
@@ -113,7 +114,14 @@ export function RoutingPanel(props: {
   // Embedded in the org editor: no own save button; the parent saves the
   // routing through the handle registered with onSaveHandle.
   embedded?: boolean
-  onSaveHandle?: (save: () => Promise<void>) => void
+  onSaveHandle?: (
+    save: () => Promise<void>,
+    draft: {
+      channel_ids: number[]
+      rules: ResellerRoutingRule[]
+      fallback: boolean
+    }
+  ) => void
   // Rendered between channel binding and the priority matrix, so the parent
   // can place the offerable-model and discount editors there: channels →
   // models → discounts → matrix (the matrix only lists offerable models).
@@ -152,16 +160,17 @@ export function RoutingPanel(props: {
   const [pickerQuery, setPickerQuery] = useState('')
   const [pickerSelected, setPickerSelected] = useState<string[]>([])
 
-  // Hydrate the editor from the server config whenever it (re)loads.
-  useEffect(() => {
-    const cfg = routingQuery.data
-    if (!cfg) return
+  // A background refetch must not replace an unsaved matrix.
+  const [loadedOrg, setLoadedOrg] = useState<number>()
+  const cfg = routingQuery.data
+  if (cfg && loadedOrg !== org.id) {
+    setLoadedOrg(org.id)
     setChannelIds(cfg.channel_ids ?? [])
     setFallback(cfg.fallback)
     setAffinity(!cfg.affinity_off)
     setMatrix(matrixFromRules(cfg.rules ?? []))
     setNewModel('')
-  }, [routingQuery.data])
+  }
 
   const channelById = useMemo(() => {
     const m = new Map<number, ResellerRoutingChannel>()
@@ -250,11 +259,15 @@ export function RoutingPanel(props: {
   const saveMutation = useMutation({
     mutationFn: saveRouting,
     onSuccess: () => toast.success(t('Saved')),
-    onError: (e) => toast.error(e instanceof Error ? e.message : String(e)),
+    onError: (e) => handleServerError(e),
   })
   // Hand the parent an always-current save (its inputs live in this state).
   useEffect(() => {
-    props.onSaveHandle?.(saveRouting)
+    props.onSaveHandle?.(saveRouting, {
+      channel_ids: channelIds,
+      rules: rulesFromMatrix(matrix, channelIds),
+      fallback,
+    })
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [channelIds, matrix, fallback, affinity])
 
@@ -262,7 +275,7 @@ export function RoutingPanel(props: {
     mutationFn: (next: boolean) =>
       updateSystemOption({ key: 'ResellerRoutingEnabled', value: next }),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ['status'] }),
-    onError: (e) => toast.error(e instanceof Error ? e.message : String(e)),
+    onError: (e) => handleServerError(e),
   })
 
   // A new matrix cell starts from the channel's own current priority/weight,

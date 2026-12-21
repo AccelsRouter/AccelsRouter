@@ -64,6 +64,17 @@ func (p *RetryParam) GetRetry() int {
 	return *p.Retry
 }
 
+// Fork: price rejections consume the retry budget but don't skip a tier.
+func (p *RetryParam) costExclusions() int {
+	n := 0
+	for _, f := range GetChannelConstraints(p.Ctx).Filters {
+		if f.Kind == dto.FilterDistributorCost && f.CostModel == p.ModelName {
+			n++
+		}
+	}
+	return n
+}
+
 func (p *RetryParam) SetRetry(retry int) {
 	p.Retry = &retry
 }
@@ -129,7 +140,7 @@ func CacheGetRandomSatisfiedChannel(param *RetryParam) (*model.Channel, string, 
 		return SelectResellerChannel(param, resellerId)
 	}
 	filters := GetChannelConstraints(param.Ctx).Filters
-	affinityRetryOffset := param.Ctx.GetInt(ginKeyChannelAffinityRetryOffset)
+	affinityRetryOffset := param.Ctx.GetInt(ginKeyChannelAffinityRetryOffset) + param.costExclusions() // Fork: rejected channels already removed
 
 	if param.TokenGroup == "auto" {
 		userGroup := common.GetContextKeyString(param.Ctx, constant.ContextKeyUserGroup)

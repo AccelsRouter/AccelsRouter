@@ -24,6 +24,7 @@ import {
   payoutMethodLabel,
   settlementAdjustmentLabel,
 } from '@/features/reconciliation/finance-api'
+import { StatementExport } from './statement-export'
 
 function quota(value: number): string {
   return formatQuotaWithCurrency(value, { digitsLarge: 2, digitsSmall: 4 })
@@ -151,6 +152,9 @@ export function SettlementTab() {
     return <Loader2 className='mx-auto animate-spin' />
   return (
     <div className='flex flex-col gap-4'>
+      <div>
+        <StatementExport />
+      </div>
       {(items ?? []).length === 0 ? (
         <p className='text-muted-foreground py-6 text-center text-sm'>
           {t('No month has been closed yet.')}

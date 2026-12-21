@@ -8541,7 +8541,16 @@
     "Personal debt": "Dette personnelle",
     "Organization debt": "Dette des organisations",
     "New chargeback debt in period": "Nouvelles dettes sur rétrofacturations",
-    "After commissions are reversed, unpaid principal becomes a wallet debt and future credits repay it first.": "Après reprise des commissions, le solde impayé devient une dette du portefeuille remboursée en priorité par les crédits futurs."
+    "After commissions are reversed, unpaid principal becomes a wallet debt and future credits repay it first.": "Après reprise des commissions, le solde impayé devient une dette du portefeuille remboursée en priorité par les crédits futurs.",
+    "Blocked by parent": "Bloqué par le parent",
+    "Gross margin does not cover processing fees. Estimated loss is {{amount}}.": "La marge brute ne couvre pas les frais de paiement. Perte estimée de {{amount}}.",
+    "No available channel": "Aucun canal disponible",
+    "Not selected": "Non sélectionné",
+    "Only exceptions and changes": "Anomalies et changements uniquement",
+    "Parent limits: {{limits}}": "Limites du parent {{limits}}",
+    "Potentially affected distributors and customers: {{children}} / {{customers}}": "Distributeurs et clients potentiellement concernés {{children}} / {{customers}}",
+    "Price changes": "Changements de prix",
+    "Review distribution changes": "Vérifier les changements de distribution"
   },
   "Only an account or organization with zero balance and no prior platform payments can join a prepaid distributor": "Seul un compte ou une organisation avec un solde nul et sans paiement préalable sur la plateforme peut rejoindre un distributeur prépayé",
   "Let new or zero-balance accounts with no prior platform payments join as your prepaid customers, by email invitation or with your join link.": "Permettez aux nouveaux comptes ou aux comptes à solde nul sans paiement préalable de vous rejoindre en tant que clients prépayés, par invitation par e-mail ou via votre lien.",
