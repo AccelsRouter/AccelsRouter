@@ -162,10 +162,6 @@ func ChangeDistributorTerms(parent, child, actor int, action string, percent int
 	return err
 }
 
-func UpdateOrganizationVersion(id int, version *int64, fields map[string]any) error {
-	return UpdateDistributorConfig(id, version, fields, nil)
-}
-
 func UpdateDistributorConfig(id int, version *int64, fields map[string]any, route *ResellerRouting) error {
 	err := DB.Transaction(func(tx *gorm.DB) error {
 		fields["updated_time"] = common.GetTimestamp()

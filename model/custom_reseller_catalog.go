@@ -20,6 +20,7 @@ type ResellerUpstreamOffer struct {
 	SupplierName    string   `json:"supplier_name,omitempty"`
 	SupplierGrade   string   `json:"supplier_grade,omitempty"`
 	DiscountPct     *float64 `json:"discount_pct,omitempty"`
+	Sources         []string `json:"sources,omitempty"`
 	Source          string   `json:"source,omitempty"`
 	Variant         string   `json:"variant,omitempty"`
 	Concurrency     *int     `json:"concurrency,omitempty"`
@@ -175,6 +176,7 @@ func BuildResellerModelCatalog(org *Organization) (*ResellerModelCatalogResponse
 				if sm, ok := supplierTerms.lookupModel(term.supplier.Id, ch.Id, modelName); ok {
 					offer.DiscountPct = sm.DiscountPct
 					offer.Source = sm.Source
+					offer.Sources = supplierTerms.modelSources(ch.Id, modelName)
 					offer.Variant = sm.Variant
 					offer.Concurrency = sm.Concurrency
 				}
@@ -325,6 +327,7 @@ type channelSupplierTerm struct {
 
 type channelSupplierTermsIndex struct {
 	byChannel   map[int]*channelSupplierTerm
+	sources     map[channelModelKey][]string
 	exactModels map[channelModelKey]SupplierModel
 	anyModels   map[supplierModelKey]SupplierModel
 }
@@ -351,6 +354,7 @@ func (idx *channelSupplierTermsIndex) lookupModel(supplierID, channelID int, mod
 func loadChannelSupplierTerms(channelIDs []int) (*channelSupplierTermsIndex, error) {
 	idx := &channelSupplierTermsIndex{
 		byChannel:   make(map[int]*channelSupplierTerm),
+		sources:     make(map[channelModelKey][]string),
 		exactModels: make(map[channelModelKey]SupplierModel),
 		anyModels:   make(map[supplierModelKey]SupplierModel),
 	}
@@ -405,6 +409,16 @@ func loadChannelSupplierTerms(channelIDs []int) (*channelSupplierTermsIndex, err
 		return nil, err
 	}
 	for _, row := range rows {
+		if row.Enabled {
+			k := channelModelKey{row.SupplierId, row.ChannelId, row.ModelName}
+			src := row.Source
+			if !slices.Contains(supplierModelSources, src) {
+				src = ""
+			}
+			if !slices.Contains(idx.sources[k], src) {
+				idx.sources[k] = append(idx.sources[k], src)
+			}
+		}
 		if row.ChannelId > 0 {
 			key := channelModelKey{supplierID: row.SupplierId, channelID: row.ChannelId, modelName: row.ModelName}
 			if _, exists := idx.exactModels[key]; !exists {
@@ -497,7 +511,7 @@ func newCatalogItem(
 	}
 	if ratio, ok := wholesaleMap["="+strings.ToLower(modelName)]; ok {
 		item.WholesaleRatio = &ratio
-	} else if ratio, ok := wholesaleMap[modelName]; ok {
+	} else if ratio, ok := wholesaleMap[strings.ToLower(modelName)]; ok {
 		r := ratio
 		item.WholesaleRatio = &r
 	}

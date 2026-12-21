@@ -1,5 +1,7 @@
 {
   "translation": {
+    "Multiple natures": "多種性質",
+    "Apply one rate per listed model across all its sources": "確認每個列出的模型在其全部來源使用同一折扣",
     "Models synced: {{added}} added, {{linked}} linked, {{removed}} removed.": "模型同步完成：新增 {{added}} 個，關聯 {{linked}} 個，刪除 {{removed}} 個。",
     "Sync with the channel model list. Removed channel models are deleted; existing terms and other channels are preserved.": "依渠道目前模型清單同步，刪除已下架模型；保留現有模型的手動資訊，不影響其他渠道。",
     "Sync channel {{name}}? Models no longer in this channel will be deleted, including their contract links. Existing discounts and tested status will be kept. Other channels and unrelated manual models are unchanged. An empty channel list removes all models linked to it.": "確認同步渠道 {{name}}？將刪除該渠道已下架的模型及其合約關聯，保留仍存在模型的折扣、已測試狀態等資訊。其他渠道和未關聯的手動模型不變。渠道清單為空時，將刪除所有關聯該渠道的模型。",

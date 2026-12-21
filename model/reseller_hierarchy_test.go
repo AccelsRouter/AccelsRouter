@@ -67,7 +67,7 @@ func TestResellerHierarchy(t *testing.T) {
 			// TIER_* must point to dedicated, disposable databases only.
 			schemas := []any{&Organization{}, &OrgUsageDaily{}, &User{}, &Token{}, &WorkspaceToken{}, &ResellerAdmin{}, &CreditLedger{}, &OrgAuditLog{}}
 
-			schemas = append(schemas, &OrgAccount{}, &ResellerCustomerLink{}, &DistributorTeamInvite{}, &SubResellerOffer{}, &UserSession{}, &ResellerSettlementItem{}, &ResellerSettlementAdjustment{}, &TopUp{}, &OrgTopUp{}, &CustomChannelPrice{}, &QuotaData{}, &Channel{}, &ResellerPayout{}, &Ability{}, &ResellerRouting{}, &ChannelModel{})
+			schemas = append(schemas, &Supplier{}, &SupplierChannel{}, &SupplierModel{}, &OrgAccount{}, &ResellerCustomerLink{}, &DistributorTeamInvite{}, &SubResellerOffer{}, &UserSession{}, &ResellerSettlementItem{}, &ResellerSettlementAdjustment{}, &TopUp{}, &OrgTopUp{}, &CustomChannelPrice{}, &QuotaData{}, &Channel{}, &ResellerPayout{}, &Ability{}, &ResellerRouting{}, &ChannelModel{})
 			var changes []string
 			require.NoError(t, db.Callback().Raw().Before("gorm:raw").Register("test:distributor_ddl", func(tx *gorm.DB) {
 				sql := strings.ToLower(tx.Statement.SQL.String())
@@ -144,6 +144,13 @@ func TestResellerHierarchy(t *testing.T) {
 			names, err := DistributorCatalog(cfg, "default")
 			require.NoError(t, err)
 			assert.Equal(t, []string{"chat"}, names)
+			groups, err := DistributorGroups(1)
+			require.NoError(t, err)
+			channels, err := DistributorChannels(cfg, groups)
+			require.NoError(t, err)
+			sources, err := DistributorModelSources(channels, names)
+			require.NoError(t, err)
+			assert.Equal(t, []string{""}, sources["chat"])
 			require.NoError(t, db.Model(&Organization{}).Where("id = ?", 1).Update("wholesale_ratios", `{"*":0.9}`).Error)
 			require.ErrorIs(t, ResolveSubResellerOffer(id, 11, true), ErrDistributor)
 			require.NoError(t, db.Model(&Organization{}).Where("id = ?", 1).Update("wholesale_ratios", `{"*":0.6}`).Error)

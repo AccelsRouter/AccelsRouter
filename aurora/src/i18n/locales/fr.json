@@ -1,5 +1,7 @@
 {
   "translation": {
+    "Multiple natures": "Plusieurs natures",
+    "Apply one rate per listed model across all its sources": "Confirmer un taux unique pour toutes les sources de chaque modèle listé",
     "Models synced: {{added}} added, {{linked}} linked, {{removed}} removed.": "Modèles synchronisés : {{added}} ajoutés, {{linked}} liés, {{removed}} supprimés.",
     "Sync with the channel model list. Removed channel models are deleted; existing terms and other channels are preserved.": "Synchronisez avec la liste du canal. Les modèles retirés sont supprimés ; les conditions existantes et les autres canaux sont préservés.",
     "Sync channel {{name}}? Models no longer in this channel will be deleted, including their contract links. Existing discounts and tested status will be kept. Other channels and unrelated manual models are unchanged. An empty channel list removes all models linked to it.": "Synchroniser le canal {{name}} ? Les modèles absents du canal seront supprimés avec leurs liens contractuels. Les remises et le statut de test existants sont conservés. Les autres canaux et les modèles manuels non liés restent inchangés. Une liste vide supprime tous les modèles liés à ce canal.",

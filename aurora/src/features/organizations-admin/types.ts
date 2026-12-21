@@ -114,6 +114,7 @@ export type ResellerUpstreamOffer = {
   supplier_name?: string
   supplier_grade?: string
   discount_pct?: number
+  sources?: string[]
   source?: string
   variant?: string
   concurrency?: number

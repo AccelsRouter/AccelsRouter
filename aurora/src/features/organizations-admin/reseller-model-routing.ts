@@ -1,3 +1,5 @@
+import { matchesSource } from '../../lib/distributor-sources'
+import { ratioForModel } from '../../lib/wholesale-ratio'
 import type {
   ResellerModelCatalogItem,
   ResellerRoutingRule,
@@ -61,4 +63,60 @@ export function needsBoundChannel(
   bound: number
 ) {
   return !fallback && (uncovered.length > 0 || (selected > 0 && bound === 0))
+}
+
+export function defaultChannels(
+  offers: ResellerUpstreamOffer[],
+  source: string
+) {
+  const usable = offers.filter(
+    (u) => u.channel_status === 1 && !u.model_missing
+  )
+  const bound = usable.filter((u) => u.bound)
+  if (bound.length) return initialChannels(bound)
+  const match = usable.find(
+    (u) => source === 'mixed' || matchesSource(source, u.sources)
+  )
+  return match ? [match.channel_id] : []
+}
+
+export function offerSources(
+  offers: ResellerUpstreamOffer[],
+  chosen: number[] = []
+) {
+  const sources = new Set<string>()
+  for (const offer of offers) {
+    if (
+      offer.channel_status !== 1 ||
+      offer.model_missing ||
+      (chosen.length && !chosen.includes(offer.channel_id))
+    )
+      continue
+    for (const source of offer.sources ?? ['']) sources.add(source)
+  }
+  return sources.size ? [...sources] : ['']
+}
+
+// A plain key may price a whole prefix. Batch edits only target exact models.
+export function applyModelRates(
+  previous: Record<string, number>,
+  selected: string[],
+  rates: Record<string, number>
+) {
+  const next = { ...previous }
+  for (const name of selected) {
+    const key = name.toLowerCase()
+    const exact = '=' + key
+    const value = rates[name]
+    if (value === (previous[exact] ?? previous[key])) continue
+    if (value != null) next[exact] = value
+    else if (previous[exact] != null) delete next[exact]
+    else {
+      // Clearing a legacy prefix on a single row must not reset sibling models.
+      const inherited = { ...previous }
+      delete inherited[key]
+      next[exact] = ratioForModel(name, inherited)
+    }
+  }
+  return next
 }

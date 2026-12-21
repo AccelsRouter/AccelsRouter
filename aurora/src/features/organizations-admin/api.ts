@@ -376,6 +376,7 @@ export async function adminUserOrgRelations(
 }
 
 export type DistributionImpact = {
+  sources?: Record<string, string[]>
   config_version: number
   models: string[]
   allowed: string[] | null

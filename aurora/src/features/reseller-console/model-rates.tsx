@@ -1,11 +1,14 @@
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { matchesSource } from '@/lib/distributor-sources'
 import { formatNumber, formatPercent } from '@/lib/format'
 import { ratioForModel } from '@/lib/wholesale-ratio'
+import { useSourceReview } from '@/hooks/use-source-review'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Input } from '@/components/ui/input'
 import { ConfirmDialog } from '@/components/confirm-dialog'
+import { SourceFilter, SourceTags } from '@/components/distributor-sources'
 import type {
   SubReseller,
   DistributorNetworkData,
@@ -121,13 +124,19 @@ export function ModelRates(props: {
         current: ratioForModel(name, child.rates) * 100,
       }
     })
+  const [source, setSource] = useState('all')
+  const review = useSourceReview(child.sources, patch)
   const visible = rows.filter(
-    (r) => (!changed || r.dirty) && r.name.includes(filter.trim().toLowerCase())
+    (r) =>
+      matchesSource(source, child.sources?.[r.name]) &&
+      (!changed || r.dirty) &&
+      r.name.includes(filter.trim().toLowerCase())
   )
+  const targets = visible.filter((r) => selected.has(r.name))
   const apply = (value: string) =>
     setDraft({
       ...draft,
-      ...Object.fromEntries(Array.from(selected, (name) => [name, value])),
+      ...Object.fromEntries(targets.map((r) => [r.name, value])),
     })
   const count = Object.keys(patch).length
   const invalid = rows.filter((row) => row.invalid)
@@ -146,7 +155,7 @@ export function ModelRates(props: {
       confirmText={
         pending ? t('Close') : t('Save') + ' (' + formatNumber(count) + ')'
       }
-      disabled={!pending && (!count || invalid.length > 0)}
+      disabled={!pending && (review.blocked || !count || invalid.length > 0)}
       isLoading={props.saving}
       handleConfirm={() => (pending ? props.close() : props.submit(patch))}
     >
@@ -155,6 +164,7 @@ export function ModelRates(props: {
       ) : (
         <>
           <div className='flex items-center gap-2'>
+            <SourceFilter value={source} change={setSource} />
             <Input
               aria-label={t('Search models')}
               placeholder={t('Search models')}
@@ -193,20 +203,21 @@ export function ModelRates(props: {
             />
             <Button
               size='sm'
-              disabled={!selected.size || !rate.safeParse(bulk).success}
+              disabled={!targets.length || !rate.safeParse(bulk).success}
               onClick={() => apply(bulk)}
             >
-              {t('Apply to selected')} ({formatNumber(selected.size)})
+              {t('Apply to selected')} ({formatNumber(targets.length)})
             </Button>
             <Button
               variant='outline'
               size='sm'
-              disabled={!selected.size}
+              disabled={!targets.length}
               onClick={() => apply('')}
             >
               {t('Use default')}
             </Button>
           </div>
+          {review.review}
           {invalid.length > 0 && (
             <p role='alert' className='text-destructive text-xs'>
               {t('Review changes')} · {invalid.map((r) => r.name).join(', ')}
@@ -237,7 +248,11 @@ export function ModelRates(props: {
                       setSelected(next)
                     }}
                   />
-                  {row.name}
+                  <span>
+                    {row.name}
+                    <br />
+                    <SourceTags sources={child.sources?.[row.name]} />
+                  </span>
                 </label>
                 <span>{formatPercent(row.cost)}</span>
                 <span>{formatPercent(row.current)}</span>

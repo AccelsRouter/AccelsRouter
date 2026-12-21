@@ -31,8 +31,8 @@ func AdminGetResellerModelUpstreams(c *gin.Context) {
 		draft.ModelScope = "inherit"
 		local := distributorRouteCatalog(&draft, "default")
 		inherited := distributorRouteCatalog(parent, "default")
-		catalog.InheritedModels = affordableDistributorModels(parent, &draft, inherited)
-		catalog.RouteModels = affordableDistributorModels(parent, &draft, local)
+		catalog.InheritedModels = model.AffordableDistributorModels(parent, &draft, inherited)
+		catalog.RouteModels = model.AffordableDistributorModels(parent, &draft, local)
 		catalog.EffectiveModels = model.OfferableCatalog(catalog.RouteModels, org.AllowedModelSet())
 		catalog.ParentName = parent.Name
 		catalog.BelowCost = len(inherited) - len(catalog.InheritedModels)

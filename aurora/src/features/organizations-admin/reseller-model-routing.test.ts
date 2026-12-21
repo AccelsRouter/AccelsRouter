@@ -1,7 +1,11 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import { matchesSource } from '../../lib/distributor-sources'
 import {
   initialChannels,
+  defaultChannels,
+  applyModelRates,
+  offerSources,
   selectedRouting,
   needsBoundChannel,
 } from './reseller-model-routing'
@@ -65,4 +69,36 @@ test('strict routing requires private coverage while fallback permits a server p
   assert.equal(needsBoundChannel(false, [], 1, 1), false)
   assert.equal(needsBoundChannel(true, ['chat'], 1, 1), false)
   assert.equal(needsBoundChannel(true, ['chat'], 1, 0), false)
+})
+
+test('nature filter respects enabled channels, selected pins and unknown sources', () => {
+  const offers = [
+    { ...live, sources: ['official', 'official'] },
+    { ...live, channel_id: 2, sources: ['cloud_resale'] },
+    { ...live, channel_id: 3, channel_status: 2, sources: ['account_pool'] },
+  ]
+  const unbound = offers.map((o) => ({ ...o, bound: false }))
+  assert.deepEqual(defaultChannels(unbound, 'cloud_resale'), [2])
+  assert.deepEqual(defaultChannels(unbound, 'account_pool'), [])
+  const sources = offerSources(offers)
+  assert.deepEqual(sources, ['official', 'cloud_resale'])
+  assert.ok(matchesSource('mixed', sources))
+  assert.ok(matchesSource('official', sources))
+  assert.equal(matchesSource('official', offerSources(offers, [2])), false)
+  assert.ok(matchesSource('', offerSources([live])))
+})
+test('batch rate changes do not overwrite defaults, sibling prefixes or hidden overrides', () => {
+  const rates = { '*': 0.8, chat: 0.85, '=chat-extra': 0.95 }
+  assert.deepEqual(applyModelRates(rates, ['chat'], {}), {
+    ...rates,
+    '=chat': 0.8,
+  })
+  assert.deepEqual(applyModelRates(rates, ['Chat'], { Chat: 0.9 }), {
+    ...rates,
+    '=chat': 0.9,
+  })
+  assert.deepEqual(
+    applyModelRates({ ...rates, '=chat': 0.9 }, ['chat'], {}),
+    rates
+  )
 })

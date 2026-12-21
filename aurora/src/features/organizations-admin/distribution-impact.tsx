@@ -3,6 +3,7 @@ import { useQuery } from '@tanstack/react-query'
 import { toIntlLocale } from '@/i18n/languages'
 import { useTranslation } from 'react-i18next'
 import { formatNumber } from '@/lib/format'
+import { useSourceReview } from '@/hooks/use-source-review'
 import { Button } from '@/components/ui/button'
 import { ConfirmDialog } from '@/components/confirm-dialog'
 import {
@@ -50,6 +51,7 @@ export function DistributionAlerts(props: {
 
 export function ImpactDialog(props: {
   stale?: boolean
+  refresh?: () => void
   data: DistributionImpact
   cancel: () => void
   save: () => void
@@ -65,6 +67,12 @@ export function ImpactDialog(props: {
   const added = new Set(impact.added)
   const removed = new Set(impact.removed)
   const changed = new Set(impact.repriced)
+  const review = useSourceReview(
+    impact.sources,
+    Object.fromEntries(
+      [...added, ...changed].map((name) => [name, impact.prices[name]])
+    )
+  )
   const count = (n: number) => formatNumber(n, locale)
   return (
     <ConfirmDialog
@@ -72,6 +80,7 @@ export function ImpactDialog(props: {
       onOpenChange={(open) => {
         if (!open) props.cancel()
       }}
+      disabled={props.stale || review.blocked}
       handleConfirm={props.save}
       title={t('Review distribution changes')}
       confirmText={t('Save')}
@@ -81,9 +90,15 @@ export function ImpactDialog(props: {
         { children: count(impact.children), customers: count(impact.customers) }
       )}
     >
+      {review.review}
       {props.stale && (
         <p role='alert' className='text-destructive text-sm'>
-          {t('Settings changed. Review the latest differences before saving.')}
+          {t('Settings changed. Reload before saving.')}{' '}
+          {props.refresh && (
+            <Button type='button' variant='outline' onClick={props.refresh}>
+              {t('Refresh')}
+            </Button>
+          )}
         </p>
       )}
       <div className='flex flex-wrap items-center gap-3 text-sm'>

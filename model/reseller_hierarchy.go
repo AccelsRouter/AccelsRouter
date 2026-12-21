@@ -235,19 +235,20 @@ func (o *Organization) SpendingBalance() int {
 }
 
 type SubReseller struct {
-	Organization   Organization       `json:"-" gorm:"-"`
-	Catalog        []string           `json:"catalog"`
-	ParentPaused   bool               `json:"parent_paused"`
-	PendingModels  map[string]int     `json:"pending_models"`
-	PendingPercent int                `json:"pending_percent"`
-	ConfigVersion  int64              `json:"config_version"`
-	Id             int                `json:"id"`
-	Name           string             `json:"name"`
-	Status         string             `json:"status"`
-	WalletQuota    int                `json:"wallet_quota"`
-	Rates          map[string]float64 `json:"rates"`
-	Sales          int64              `json:"sales"`
-	Cost           int64              `json:"cost"`
+	Organization   Organization        `json:"-" gorm:"-"`
+	Sources        map[string][]string `json:"sources"`
+	Catalog        []string            `json:"catalog"`
+	ParentPaused   bool                `json:"parent_paused"`
+	PendingModels  map[string]int      `json:"pending_models"`
+	PendingPercent int                 `json:"pending_percent"`
+	ConfigVersion  int64               `json:"config_version"`
+	Id             int                 `json:"id"`
+	Name           string              `json:"name"`
+	Status         string              `json:"status"`
+	WalletQuota    int                 `json:"wallet_quota"`
+	Rates          map[string]float64  `json:"rates"`
+	Sales          int64               `json:"sales"`
+	Cost           int64               `json:"cost"`
 }
 
 func SubResellers(parent int) ([]SubReseller, error) { return SubResellersSince(parent, 0) }

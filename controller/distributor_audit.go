@@ -61,6 +61,7 @@ func ExportDistributorStatement(c *gin.Context) {
 }
 
 type distributionPreview struct {
+	Sources       map[string][]string            `json:"sources"`
 	ConfigVersion int64                          `json:"config_version"`
 	Models        []string                       `json:"models"`
 	Allowed       []string                       `json:"allowed"`
@@ -119,27 +120,40 @@ func AdminDistributionPreview(c *gin.Context) {
 			return
 		}
 	}
-	local := draft
-	local.AllowedModels, local.ModelScope = "", "inherit"
-	route := distributorRouteCatalog(&local, "default")
-	if req.Reset && parent != nil {
-		route = distributorRouteCatalog(parent, "default")
-	} else if req.Channels != nil {
-		if len(req.Channels) == 0 && parent != nil {
-			route = distributorRouteCatalog(parent, "default")
-		} else {
-			route, err = model.DistributorCatalog(&model.ResellerRouting{ChannelIdList: req.Channels, RuleList: req.Rules, Fallback: req.Fallback}, "default")
-			if err != nil {
-				common.ApiError(c, err)
-				return
-			}
+	groups, err := model.DistributorGroups(org.Id)
+	if err != nil {
+		common.ApiError(c, err)
+		return
+	}
+	cfg := distributorRouting(org)
+	old, err := model.DistributorChannels(cfg, groups)
+	if err != nil {
+		common.ApiError(c, err)
+		return
+	}
+	channels := old
+	if req.Reset || req.Channels != nil {
+		cfg = &model.ResellerRouting{ChannelIdList: req.Channels, RuleList: req.Rules, Fallback: req.Fallback}
+		if parent != nil && (req.Reset || len(req.Channels) == 0) {
+			cfg = distributorRouting(parent)
+		}
+		channels, err = model.DistributorChannels(cfg, groups)
+		if err != nil {
+			common.ApiError(c, err)
+			return
 		}
 	}
-	current := distributorRouteCatalog(org, "default")
+	route := slices.Sorted(maps.Keys(channels))
+	current := model.OfferableCatalog(slices.Sorted(maps.Keys(old)), org.AllowedModelSet())
 	if parent != nil {
-		current = affordableDistributorModels(parent, org, current)
+		current = model.AffordableDistributorModels(parent, org, current)
 	}
 	preview := previewDistributorModels(org, &draft, parent, route, current, req.Limits)
+	preview.Sources, err = model.DistributorModelSources(channels, route)
+	if err != nil {
+		common.ApiError(c, err)
+		return
+	}
 	if len(preview.Added)+len(preview.Removed)+len(preview.Repriced) > 0 || req.Reset || req.Channels != nil {
 		if err := preview.countAffected(org.Id); err != nil {
 			common.ApiError(c, err)
@@ -282,7 +296,7 @@ func distributorAlerts() (map[string][]int, error) {
 			catalog := distributorRouteCatalog(o, group)
 			if parent := byID[o.ParentResellerId]; parent != nil {
 				eligible := model.OfferableCatalog(catalog, parent.AllowedModelSet())
-				catalog = affordableDistributorModels(parent, o, eligible)
+				catalog = model.AffordableDistributorModels(parent, o, eligible)
 				below = below || len(catalog) < len(eligible)
 			}
 			available = available || len(catalog) > 0

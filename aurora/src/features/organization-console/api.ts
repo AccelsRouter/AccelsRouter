@@ -1180,6 +1180,7 @@ export type DistributorOffer = {
   expires_at: number
 }
 export type SubReseller = {
+  sources?: Record<string, string[]>
   catalog?: string[]
   pending_models?: Record<string, number>
   parent_paused: boolean

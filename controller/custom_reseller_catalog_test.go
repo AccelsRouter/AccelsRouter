@@ -79,7 +79,7 @@ func TestAdminGetResellerModelUpstreams(t *testing.T) {
 		SupplierId: supA.Id, ChannelId: chCheap.Id, ModelName: "seedance-2.0", DiscountPct: &d72, Source: "official", Variant: "std", Concurrency: &conc, Enabled: true,
 	}).Error)
 	require.NoError(t, db.Create(&model.SupplierModel{
-		SupplierId: supB.Id, ChannelId: chPricier.Id, ModelName: "seedance-2.0", DiscountPct: &d88, Source: "relay", Enabled: true,
+		SupplierId: supB.Id, ChannelId: chPricier.Id, ModelName: "seedance-2.0", DiscountPct: &d88, Source: "third_party_relay", Enabled: true,
 	}).Error)
 
 	require.NoError(t, model.SaveResellerRouting(&model.ResellerRouting{
@@ -131,6 +131,27 @@ func TestAdminGetResellerModelUpstreams(t *testing.T) {
 	assert.Equal(t, chCheap.Id, seedance.Upstreams[0].ChannelId)
 	assert.Equal(t, "SupA", seedance.Upstreams[0].SupplierName)
 	assert.Equal(t, "official", seedance.Upstreams[0].Source)
+	assert.Equal(t, []string{"official"}, seedance.Upstreams[0].Sources)
+	cfg := &model.ResellerRouting{ChannelIdList: []int{chCheap.Id, chPricier.Id}}
+	channels, err := model.DistributorChannels(cfg, nil)
+	require.NoError(t, err)
+	sources, err := model.DistributorModelSources(channels, []string{"seedance-2.0"})
+	require.NoError(t, err)
+	assert.Equal(t, map[string][]string{"seedance-2.0": {"official", "third_party_relay"}}, sources)
+	cfg.RuleList = []model.ResellerRoutingRule{{Model: "seedance-2.0", ChannelId: chCheap.Id, Exclusive: true}}
+	channels, err = model.DistributorChannels(cfg, nil)
+	require.NoError(t, err)
+	sources, err = model.DistributorModelSources(channels, []string{"seedance-2.0", "gpt-5.2"})
+	require.NoError(t, err)
+	assert.Equal(t, map[string][]string{"seedance-2.0": {"official"}, "gpt-5.2": {""}}, sources)
+	require.NoError(t, db.Create(&[]model.SupplierModel{
+		{SupplierId: supA.Id, ChannelId: chCheap.Id, ModelName: "seedance-2.0", Source: "account_pool", Variant: "alternate", Enabled: true},
+		{SupplierId: supA.Id, ChannelId: chCheap.Id, ModelName: "seedance-2.0", Source: "official_key", Variant: "disabled"},
+		{SupplierId: supA.Id, ModelName: "gpt-5.2", Source: "cloud_resale", Enabled: true},
+	}).Error)
+	sources, err = model.DistributorModelSources(channels, []string{"seedance-2.0", "gpt-5.2"})
+	require.NoError(t, err)
+	assert.Equal(t, map[string][]string{"seedance-2.0": {"account_pool", "official"}, "gpt-5.2": {"cloud_resale"}}, sources)
 	assert.Equal(t, "zero", seedance.Upstreams[0].PromptRetention)
 	assert.Equal(t, "SG", seedance.Upstreams[0].DataRegion)
 	require.NotNil(t, seedance.Upstreams[0].DiscountPct)
@@ -207,6 +228,12 @@ func TestDistributorActivationAndCatalog(t *testing.T) {
 	groups, err = distributorAlerts()
 	require.NoError(t, err)
 	assert.NotContains(t, groups["below"], visible.Id)
+	previewGroups, err := model.DistributorGroups(parent.Id)
+	require.NoError(t, err)
+	assert.ElementsMatch(t, []string{"default", "special"}, previewGroups)
+	grouped, err := model.DistributorChannels(nil, previewGroups)
+	require.NoError(t, err)
+	assert.Contains(t, grouped, "gpt-4o-gizmo-999")
 	require.NoError(t, db.Model(&terminal).Update("allowed_models", `["gpt-4o-gizmo-999"]`).Error)
 	groups, err = distributorAlerts()
 	require.NoError(t, err)
@@ -247,6 +274,9 @@ func TestDistributorActivationAndCatalog(t *testing.T) {
 	t.Cleanup(func() { model.InvalidateResellerRoutingCache(child.Id) })
 	assert.Empty(t, child.AllowedModels)
 	assert.Equal(t, []string{"gpt-4o-gizmo-123"}, resellerOfferableModels(child, "tier"))
+	effective, _, err := model.ResellerEffectiveModels(child, &model.ResellerRouting{})
+	require.NoError(t, err)
+	assert.Equal(t, []string{"gpt-4o-gizmo-123"}, effective)
 	require.NoError(t, db.Model(&parent).Update("allowed_models", "").Error)
 	assert.ElementsMatch(t, []string{"hidden", "gpt-4o-gizmo-123"}, resellerOfferableModels(child, "tier"))
 	require.NoError(t, db.Model(&parent).Update("wholesale_ratios", `{"*":0.6,"hidden":0.95}`).Error)

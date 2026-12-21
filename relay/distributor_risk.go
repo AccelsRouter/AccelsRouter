@@ -176,7 +176,7 @@ func belowPurchasePrice(info *relaycommon.RelayInfo, price map[string]any) (bool
 		if snap != nil {
 			low, _, ok := mixedTokenRange(snap.ExprString, input, 0, req)
 			if !ok {
-				return false, false
+				return low >= 0 && belowCost(low/1e6, scale, call), false
 			}
 			revenue = low / 1e6
 		}
@@ -204,7 +204,7 @@ func belowPurchasePrice(info *relaycommon.RelayInfo, price map[string]any) (bool
 		if expr != "" {
 			_, high, ok := mixedTokenRange(expr, p, limit, req)
 			if !ok {
-				return false, false
+				return high >= 0 && belowCost(sell, scale, high/1e6), false
 			}
 			cost = high
 		}
@@ -219,20 +219,20 @@ func belowPurchasePrice(info *relaycommon.RelayInfo, price map[string]any) (bool
 // Before dispatch cache hits are unknown. Check both uncached and fully
 // cached input, using the same token normalization as the settlement path.
 func mixedTokenRange(expr string, input, output float64, req billingexpr.RequestInput) (float64, float64, bool) {
-	params := billingexpr.TokenParams{P: input, C: output, Len: input}
-	fresh, _, err := billingexpr.RunExprWithRequest(expr, params, req)
-	if err != nil || math.IsNaN(fresh) || math.IsInf(fresh, 0) || fresh < 0 {
-		return 0, 0, false
+	low, high := math.Inf(1), -1.0
+	scenarios := distributorScenarios(input, output, expr)
+	complete := scenarios.evaluate(input, billingexpr.UsedVars(expr), func(p billingexpr.TokenParams) bool {
+		v, _, err := billingexpr.RunExprWithRequest(expr, p, req)
+		if err != nil || math.IsNaN(v) || math.IsInf(v, 0) || v < 0 {
+			return false
+		}
+		low, high = min(low, v), max(high, v)
+		return true
+	})
+	if high < 0 {
+		return -1, -1, false
 	}
-	if !billingexpr.UsedVars(expr)["cr"] {
-		return fresh, fresh, true
-	}
-	params.P, params.CR = 0, input
-	cached, _, err := billingexpr.RunExprWithRequest(expr, params, req)
-	if err != nil || math.IsNaN(cached) || math.IsInf(cached, 0) || cached < 0 {
-		return 0, 0, false
-	}
-	return min(cached, fresh), max(cached, fresh), true
+	return low, high, complete
 }
 
 func tokenPriceBelow(info *relaycommon.RelayInfo, price map[string]any, scale decimal.Decimal, expr string, input float64, req billingexpr.RequestInput) (bool, bool) {
@@ -261,12 +261,13 @@ func tokenPriceBelow(info *relaycommon.RelayInfo, price map[string]any, scale de
 		{"cc1h", dto.Usage{UsageSemantic: "anthropic", ClaudeCacheCreation1hTokens: 1, PromptTokensDetails: dto.InputTokenDetails{CachedCreationTokens: 1}}, 0, pd.CacheCreation1hRatio},
 		{"cc12h", dto.Usage{PromptTokens: 1, PromptTokensDetails: dto.InputTokenDetails{CacheWriteTokens: 1, CacheWriteTokensDetails: &dto.CacheWriteTokenDetails{TTL12hTokens: 1}}}, 0, pd.CacheCreation12hRatio},
 		{"img", dto.Usage{PromptTokens: 1, PromptTokensDetails: dto.InputTokenDetails{ImageTokens: 1}}, 0, pd.ImageRatio},
+		{"img_cr", dto.Usage{PromptTokens: 1, PromptTokensDetails: dto.InputTokenDetails{CachedTokens: 1, ImageTokens: 1, CachedTokensDetails: &dto.CachedTokenDetails{ImageTokens: common.GetPointer(1)}}}, cache, pd.CacheRatio},
 		{"img_o", dto.Usage{CompletionTokens: 1, CompletionTokenDetails: dto.OutputTokenDetails{ImageTokens: 1}}, 0, pd.CompletionRatio},
 		{"ai", dto.Usage{PromptTokens: 1, PromptTokensDetails: dto.InputTokenDetails{AudioTokens: 1}}, 0, pd.AudioRatio},
 		{"ao", dto.Usage{CompletionTokens: 1, CompletionTokenDetails: dto.OutputTokenDetails{AudioTokens: 1}}, 0, pd.AudioRatio * pd.AudioCompletionRatio},
 	}
 	for _, probe := range probes {
-		if probe.key != "p" && probe.key != "c" && !used[probe.key] && probe.key != "cr" {
+		if probe.key != "p" && probe.key != "c" && !used[probe.key] && !local[probe.key] && probe.key != "cr" {
 			continue
 		}
 		buy := input * 2 * probe.upstream
@@ -294,7 +295,53 @@ func tokenPriceBelow(info *relaycommon.RelayInfo, price map[string]any, scale de
 			return true, true
 		}
 	}
-	return false, true
+	if expr == "" && snap == nil {
+		return false, true
+	}
+	var localExpr string
+	if snap != nil {
+		localExpr = snap.ExprString
+	}
+	prompt := float64(info.GetEstimatePromptTokens())
+	output, explicit, err := distributionOutput(info)
+	if err != nil {
+		return true, true
+	}
+	scenarios := distributorScenarios(prompt, output, expr, localExpr)
+	if !scenarios.conditional && len(scenarios.lengths) == 1 && len(scenarios.outputs) <= 2 && len(scenarios.hits) <= 2 && scenarios.complete {
+		return false, true
+	}
+	// Evaluate the same physical usage on both sides of a threshold.
+	loss := false
+	complete := scenarios.evaluate(prompt, map[string]bool{"cr": true}, func(p billingexpr.TokenParams) bool {
+		cost := input * 2 * (p.P + cache*p.CR + completion*p.C)
+		sale := pd.ModelRatio * 1e6 / common.QuotaPerUnit * (p.P + pd.CacheRatio*p.CR + pd.CompletionRatio*p.C)
+		if expr != "" {
+			q := p
+			if !used["cr"] {
+				q.P += q.CR
+				q.CR = 0
+			}
+			cost, _, err = billingexpr.RunExprWithRequest(expr, q, req)
+			if err != nil || cost < 0 || math.IsNaN(cost) || math.IsInf(cost, 0) {
+				return false
+			}
+		}
+		if snap != nil {
+			q := p
+			if !local["cr"] {
+				q.P += q.CR
+				q.CR = 0
+			}
+			sale, _, err = billingexpr.RunExprWithRequest(localExpr, q, req)
+			if err != nil || sale < 0 || math.IsNaN(sale) || math.IsInf(sale, 0) {
+				return false
+			}
+		}
+		loss = belowCost(sale, scale, cost)
+		return !loss
+	})
+	return loss, loss || complete && (explicit || !scenarios.outputTier)
 }
 
 // Reserve requested output in addition to estimated input. For requests
@@ -358,7 +405,7 @@ func distributionOutput(info *relaycommon.RelayInfo) (float64, bool, error) {
 	}
 	// Bound the combined quantity before multiplication, including default ceilings.
 	if n < 1 || uint(n) > common.MaxQuota/limit {
-		return 0, false, fmt.Errorf("n/candidateCount must be positive and total output tokens must not exceed %d", common.MaxQuota)
+		return 0, false, fmt.Errorf("n ≥ 1, candidateCount ≥ 1, n × max_tokens ≤ %d, candidateCount × maxOutputTokens ≤ %d", common.MaxQuota, common.MaxQuota)
 	}
 	return float64(limit * uint(n)), explicit, nil
 }

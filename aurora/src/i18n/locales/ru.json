@@ -1,5 +1,7 @@
 {
   "translation": {
+    "Multiple natures": "Несколько типов источников",
+    "Apply one rate per listed model across all its sources": "Применить единую ставку ко всем источникам каждой указанной модели",
     "Models synced: {{added}} added, {{linked}} linked, {{removed}} removed.": "Модели синхронизированы: добавлено {{added}}, привязано {{linked}}, удалено {{removed}}.",
     "Sync with the channel model list. Removed channel models are deleted; existing terms and other channels are preserved.": "Синхронизация со списком моделей канала. Удалённые из канала модели убираются; текущие условия и другие каналы сохраняются.",
     "Sync channel {{name}}? Models no longer in this channel will be deleted, including their contract links. Existing discounts and tested status will be kept. Other channels and unrelated manual models are unchanged. An empty channel list removes all models linked to it.": "Синхронизировать канал {{name}}? Отсутствующие в канале модели и их связи с договорами будут удалены. Скидки и статус проверки сохранятся. Другие каналы и несвязанные ручные модели не изменятся. Пустой список удаляет все модели этого канала.",

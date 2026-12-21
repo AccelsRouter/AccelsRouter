@@ -56,7 +56,7 @@ import {
   ResellerModelPicker,
   type ResellerModelPickerDraft,
 } from './reseller-model-picker'
-import { needsBoundChannel } from './reseller-model-routing'
+import { needsBoundChannel, applyModelRates } from './reseller-model-routing'
 import { RoutingPanel } from './routing-panel'
 import type {
   Organization,
@@ -237,22 +237,11 @@ export function EditOrgDialog(props: {
         allowed_models: scope === 'custom' ? offerableList : [],
       }
     const nextRatios = useModelPicker
-      ? {
-          ...(org?.parent_reseller_id && wholesaleRatios['*']
-            ? { '*': wholesaleRatios['*'] }
-            : {}),
-          ...Object.fromEntries(
-            Object.entries(pickerDraft.wholesaleRatios).map(([name, value]) => {
-              const exact = '=' + name.toLowerCase()
-              return [wholesaleRatios[exact] != null ? exact : name, value]
-            })
-          ),
-          ...Object.fromEntries(
-            Object.entries(wholesaleRatios).filter(
-              ([key]) => wholesaleRatios['=' + key] != null
-            )
-          ),
-        }
+      ? applyModelRates(
+          wholesaleRatios,
+          pickerDraft.allowedModels,
+          pickerDraft.wholesaleRatios
+        )
       : wholesaleRatios
     const nextModels = useModelPicker
       ? pickerDraft.allowedModels
@@ -745,13 +734,20 @@ export function EditOrgDialog(props: {
             review.data.impact.config_version
           }
           cancel={review.reset}
+          refresh={() => {
+            for (const key of [
+              'admin-reseller-model-upstreams',
+              'reseller-routing',
+            ])
+              void queryClient.invalidateQueries({ queryKey: [key, org.id] })
+            review.reset()
+            props.onSaved()
+            props.onClose()
+          }}
           save={() => {
             const draft = review.data!
             review.reset()
-            mutation.mutate({
-              ...draft.fields,
-              config_version: draft.impact.config_version,
-            })
+            mutation.mutate(draft.fields)
           }}
         />
       )}

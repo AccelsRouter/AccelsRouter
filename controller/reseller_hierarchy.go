@@ -3,11 +3,14 @@ package controller
 import (
 	"errors"
 	"fmt"
-	"github.com/QuantumNous/new-api/setting/ratio_setting"
+	"maps"
+	"slices"
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/middleware"
 	"github.com/QuantumNous/new-api/model"
+	"github.com/QuantumNous/new-api/setting"
+	"github.com/QuantumNous/new-api/setting/ratio_setting"
 	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
 )
@@ -73,7 +76,11 @@ func MySubResellers(c *gin.Context) {
 		return
 	}
 	for i := range rows {
-		rows[i].Catalog = childQuoteCatalog(p, &rows[i].Organization)
+		rows[i].Catalog, rows[i].Sources, err = childQuoteCatalog(p, &rows[i].Organization)
+		if err != nil {
+			distributorFailure(c, err)
+			return
+		}
 	}
 	common.ApiSuccess(c, gin.H{"children": rows, "pending": pending, "manage_children": p.ManageChildren, "wallet_quota": p.WalletQuota, "catalog": resellerOfferableModels(p, "default"), "rates": model.ParseWholesaleRatios(p.WholesaleRatios)})
 }
@@ -172,18 +179,33 @@ func distributorQuoteAvailable(parent, child *model.Organization, percent int) b
 	if draft.Id != 0 {
 		catalog = distributorRouteCatalog(&draft, "default")
 	}
-	return len(affordableDistributorModels(parent, &draft, catalog)) > 0
+	return len(model.AffordableDistributorModels(parent, &draft, catalog)) > 0
 }
 
-func childQuoteCatalog(parent, child *model.Organization) []string {
+func distributorRouting(org *model.Organization) *model.ResellerRouting {
+	if !setting.ResellerRoutingEnabled {
+		return nil
+	}
+	return model.GetResellerRoutingCached(model.DistributorRouteID(org.Id, org.ParentResellerId))
+}
+func childQuoteCatalog(parent, child *model.Organization) ([]string, map[string][]string, error) {
+	groups, err := model.DistributorGroups(child.Id)
+	if err != nil {
+		return nil, nil, err
+	}
+	channels, err := model.DistributorChannels(distributorRouting(child), groups)
+	if err != nil {
+		return nil, nil, err
+	}
 	allowed := parent.AllowedModelSet()
 	result := []string{}
-	for _, name := range distributorRouteCatalog(child, "default") {
+	for _, name := range model.OfferableCatalog(slices.Sorted(maps.Keys(channels)), child.AllowedModelSet()) {
 		if model.ModelAllowedBy(allowed, name, ratio_setting.FormatMatchingModelName(name)) {
 			result = append(result, name)
 		}
 	}
-	return result
+	sources, err := model.DistributorModelSources(channels, result)
+	return result, sources, err
 }
 
 func ManageDistributor(c *gin.Context) {
@@ -254,7 +276,11 @@ func ManageDistributor(c *gin.Context) {
 				distributorFailure(c, model.ErrDistributor)
 				return
 			}
-			quote.Catalog = childQuoteCatalog(p, sub)
+			quote.Catalog, _, err = childQuoteCatalog(p, sub)
+			if err != nil {
+				distributorFailure(c, err)
+				return
+			}
 		}
 		if err := model.ChangeDistributorTerms(parent, child, c.GetInt("id"), req.Action, req.Percent, *req.Version, req.Reason, quote); err != nil {
 			distributorFailure(c, err)

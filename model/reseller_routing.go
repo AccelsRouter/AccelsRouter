@@ -29,6 +29,7 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/setting/ratio_setting"
 )
 
 const (
@@ -541,8 +542,31 @@ func ResellerEffectiveModels(reseller *Organization, cfg *ResellerRouting) (effe
 	if err != nil {
 		return nil, nil, err
 	}
+	if reseller.ParentResellerId > 0 {
+		parent, err := GetOrganizationById(reseller.ParentResellerId)
+		if err != nil {
+			return nil, nil, err
+		}
+		if parent == nil {
+			return nil, nil, ErrDistributor
+		}
+		servedList = AffordableDistributorModels(parent, reseller, servedList)
+	}
 	effective, uncovered = splitCoverage(servedList, reseller.AllowedModelSet())
 	return effective, uncovered, nil
+}
+
+func AffordableDistributorModels(parent, reseller *Organization, catalog []string) []string {
+	allowed := parent.AllowedModelSet()
+	cost := ParseWholesaleRatios(parent.WholesaleRatios)
+	buy := ParseWholesaleRatios(reseller.WholesaleRatios)
+	filtered := make([]string, 0, len(catalog))
+	for _, name := range catalog {
+		if ModelAllowedBy(allowed, name, ratio_setting.FormatMatchingModelName(name)) && WholesaleRatioFor(name, buy) >= WholesaleRatioFor(name, cost) {
+			filtered = append(filtered, name)
+		}
+	}
+	return filtered
 }
 
 // DistributorCatalog includes private channels even when customers may
@@ -584,7 +608,7 @@ func distributorCatalog(db *gorm.DB, route *ResellerRouting, group string, locke
 	return slices.Compact(names), nil
 }
 
-func resellerServedModels(boundChannels []Channel, rules []ResellerRoutingRule) map[string]struct{} {
+func resellerServedModels(boundChannels []Channel, rules []ResellerRoutingRule) map[string][]int {
 	existingIDs := make(map[int]bool, len(boundChannels))
 	for _, ch := range boundChannels {
 		existingIDs[ch.Id] = true
@@ -603,7 +627,7 @@ func resellerServedModels(boundChannels []Channel, rules []ResellerRoutingRule) 
 		}
 		exclusiveByModel[lower][r.ChannelId] = true
 	}
-	served := make(map[string]struct{})
+	served := make(map[string][]int)
 	for _, ch := range boundChannels {
 		if ch.Status != common.ChannelStatusEnabled {
 			continue
@@ -612,7 +636,7 @@ func resellerServedModels(boundChannels []Channel, rules []ResellerRoutingRule) 
 			if pinned := exclusiveByModel[strings.ToLower(strings.TrimSpace(m))]; len(pinned) > 0 && !pinned[ch.Id] {
 				continue
 			}
-			served[m] = struct{}{}
+			served[m] = append(served[m], ch.Id)
 		}
 	}
 	return served
