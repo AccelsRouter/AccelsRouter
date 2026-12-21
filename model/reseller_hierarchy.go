@@ -214,16 +214,8 @@ func validateOfferCatalog(tx *gorm.DB, parent *Organization, percent int) error 
 		}
 		route.parseColumns()
 	}
-	var names []string
-	if len(route.ChannelIdList) > 0 && !route.Fallback {
-		var channels []Channel
-		if err := lockForUpdate(tx).Select("id", "status", "models").Where("id IN ?", route.ChannelIdList).Order("id").Find(&channels).Error; err != nil {
-			return err
-		}
-		for name := range resellerServedModels(channels, route.RuleList) {
-			names = append(names, name)
-		}
-	} else if err := lockForUpdate(tx).Model(&Ability{}).Where(commonGroupCol+" = ? AND enabled = ?", "default", true).Pluck("model", &names).Error; err != nil {
+	names, err := distributorCatalog(tx, &route, "default", true)
+	if err != nil {
 		return err
 	}
 	costs, allowed := ParseWholesaleRatios(parent.WholesaleRatios), parent.AllowedModelSet()

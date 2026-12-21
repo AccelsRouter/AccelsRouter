@@ -42,10 +42,10 @@ import {
   XAxis,
   YAxis,
 } from 'recharts'
-import { toast } from 'sonner'
 import { formatQuotaWithCurrency } from '@/lib/currency'
 import dayjs from '@/lib/dayjs'
 import { formatNumber } from '@/lib/format'
+import { handleServerError } from '@/lib/handle-server-error'
 import { Button } from '@/components/ui/button'
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
@@ -325,7 +325,7 @@ export function Reconciliation(props: {
 
   const exportMutation = useMutation({
     mutationFn: () => exportReconciliation(from, to, granularity),
-    onError: (e) => toast.error(e instanceof Error ? e.message : String(e)),
+    onError: (error) => handleServerError(error),
   })
 
   const q = (v: number) =>

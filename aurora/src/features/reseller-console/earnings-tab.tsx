@@ -4,7 +4,9 @@ up directly. What is still accruing this month, what is closed but held, what
 the next payout settles, and what has been paid, with the monthly items,
 corrections and payouts behind those figures.
 */
-import { useQuery } from '@tanstack/react-query'
+import { useState } from 'react'
+import { keepPreviousData, useQuery } from '@tanstack/react-query'
+import { toIntlLocale } from '@/i18n/languages'
 import { Loader2 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { formatQuotaWithCurrency } from '@/lib/currency'
@@ -25,6 +27,7 @@ import {
   settlementAdjustmentLabel,
 } from '@/features/reconciliation/finance-api'
 import { StatementExport } from './statement-export'
+import { StatementPager } from './statement-pager'
 
 function quota(value: number): string {
   return formatQuotaWithCurrency(value, { digitsLarge: 2, digitsSmall: 4 })
@@ -122,18 +125,25 @@ export function EarningsTab() {
   )
 }
 export function SettlementTab() {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
+  const locale = toIntlLocale(i18n.resolvedLanguage || i18n.language)
+  const [closedPage, setClosedPage] = useState(1)
   const closed = useQuery({
-    queryKey: ['reseller-settlements'],
-    queryFn: listResellerSettlements,
+    queryKey: ['reseller-settlements', closedPage],
+    placeholderData: keepPreviousData,
+    queryFn: () => listResellerSettlements(closedPage),
   })
+  const [changesPage, setChangesPage] = useState(1)
   const changes = useQuery({
-    queryKey: ['reseller-settlement-adjustments'],
-    queryFn: listResellerSettlementAdjustments,
+    queryKey: ['reseller-settlement-adjustments', changesPage],
+    placeholderData: keepPreviousData,
+    queryFn: () => listResellerSettlementAdjustments(changesPage),
   })
+  const [paymentsPage, setPaymentsPage] = useState(1)
   const payments = useQuery({
-    queryKey: ['reseller-payouts'],
-    queryFn: listResellerPayouts,
+    queryKey: ['reseller-payouts', paymentsPage],
+    placeholderData: keepPreviousData,
+    queryFn: () => listResellerPayouts(paymentsPage),
   })
 
   const requests = [closed, changes, payments]
@@ -145,9 +155,9 @@ export function SettlementTab() {
         }}
       />
     )
-  const items = closed.data,
-    adjustments = changes.data,
-    payouts = payments.data
+  const items = closed.data?.items,
+    adjustments = changes.data?.items,
+    payouts = payments.data?.items
   if (requests.some((q) => q.isLoading))
     return <Loader2 className='mx-auto animate-spin' />
   return (
@@ -209,6 +219,11 @@ export function SettlementTab() {
               ))}
             </tbody>
           </table>
+          <StatementPager
+            data={closed.data}
+            busy={closed.isFetching}
+            onPage={setClosedPage}
+          />
         </div>
       )}
 
@@ -242,6 +257,11 @@ export function SettlementTab() {
               ))}
             </tbody>
           </table>
+          <StatementPager
+            data={changes.data}
+            busy={changes.isFetching}
+            onPage={setChangesPage}
+          />
         </div>
       )}
 
@@ -269,7 +289,7 @@ export function SettlementTab() {
                   <Td className='text-right tabular-nums'>
                     {payout.method === 'wallet_debit'
                       ? '-'
-                      : `${formatNumber(payout.money)} ${payout.currency}`}
+                      : `${formatNumber(payout.money, locale)} ${payout.currency}`}
                   </Td>
                   <Td>{payoutMethodLabel(payout.method, t)}</Td>
                   <Td>
@@ -281,6 +301,11 @@ export function SettlementTab() {
               ))}
             </tbody>
           </table>
+          <StatementPager
+            data={payments.data}
+            busy={payments.isFetching}
+            onPage={setPaymentsPage}
+          />
         </div>
       )}
     </div>

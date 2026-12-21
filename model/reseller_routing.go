@@ -18,6 +18,7 @@ package model
 
 import (
 	"errors"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -262,26 +263,18 @@ func ValidateResellerRouting(r *ResellerRouting) error {
 // from any channel no longer bound (abilities regenerated, cache refreshed).
 // The org must be an existing reseller; every bound channel must exist.
 func SaveResellerRouting(r *ResellerRouting) error {
+	if r == nil {
+		return ErrDistributor
+	}
+	return UpdateDistributorConfig(r.ResellerOrgId, nil, map[string]any{}, r)
+}
+
+// The organization row is already locked by the versioned update. Keep the
+// route, channel membership and regenerated abilities in that transaction.
+func saveResellerRoutingTx(tx *gorm.DB, r *ResellerRouting) error {
 	if err := ValidateResellerRouting(r); err != nil {
 		return err
 	}
-	org, err := GetOrganizationById(r.ResellerOrgId)
-	if err != nil || org == nil {
-		return errors.New("reseller organization not found")
-	}
-	if org.Type != OrgTypeReseller {
-		return errors.New("upstream routing can only be configured for a reseller organization")
-	}
-	if len(r.ChannelIdList) > 0 {
-		var count int64
-		if err := DB.Model(&Channel{}).Where("id IN ?", r.ChannelIdList).Count(&count).Error; err != nil {
-			return err
-		}
-		if int(count) != len(r.ChannelIdList) {
-			return errors.New("one or more bound channels do not exist")
-		}
-	}
-
 	idsJSON, err := common.Marshal(r.ChannelIdList)
 	if err != nil {
 		return err
@@ -291,11 +284,11 @@ func SaveResellerRouting(r *ResellerRouting) error {
 		return err
 	}
 	now := common.GetTimestamp()
-	existing, err := GetResellerRouting(r.ResellerOrgId)
-	if err != nil {
+	var existing ResellerRouting
+	if err := tx.Where("reseller_org_id = ?", r.ResellerOrgId).Limit(1).Find(&existing).Error; err != nil {
 		return err
 	}
-	if existing == nil {
+	if existing.Id == 0 {
 		row := ResellerRouting{
 			ResellerOrgId: r.ResellerOrgId,
 			ChannelIds:    string(idsJSON),
@@ -304,13 +297,13 @@ func SaveResellerRouting(r *ResellerRouting) error {
 			AffinityOff:   r.AffinityOff,
 			UpdatedTime:   now,
 		}
-		if err := DB.Create(&row).Error; err != nil {
+		if err := tx.Create(&row).Error; err != nil {
 			return err
 		}
 		r.Id = row.Id
 	} else {
-		if err := DB.Model(&ResellerRouting{}).Where("reseller_org_id = ?", r.ResellerOrgId).
-			Updates(map[string]interface{}{
+		if err := tx.Model(&ResellerRouting{}).Where("reseller_org_id = ?", r.ResellerOrgId).
+			Updates(map[string]any{
 				"channel_ids":  string(idsJSON),
 				"rules":        string(rulesJSON),
 				"fallback":     r.Fallback,
@@ -324,8 +317,7 @@ func SaveResellerRouting(r *ResellerRouting) error {
 	r.ChannelIds = string(idsJSON)
 	r.Rules = string(rulesJSON)
 	r.UpdatedTime = now
-	InvalidateResellerRoutingCache(r.ResellerOrgId)
-	return syncResellerChannelGroups(r.ResellerOrgId, r.ChannelIdList)
+	return syncResellerChannelGroups(tx, r.ResellerOrgId, r.ChannelIdList)
 }
 
 // syncResellerChannelGroups makes "channels whose group list contains
@@ -333,36 +325,53 @@ func SaveResellerRouting(r *ResellerRouting) error {
 // affected channels changes; their own groups, models, keys and priorities are
 // untouched, and their abilities are regenerated through the same call every
 // channel edit uses.
-func syncResellerChannelGroups(resellerOrgId int, desired []int) error {
+func syncResellerChannelGroups(tx *gorm.DB, resellerOrgId int, desired []int) error {
 	group := ResellerRoutingGroup(resellerOrgId)
 	want := make(map[int]struct{}, len(desired))
 	for _, id := range desired {
 		want[id] = struct{}{}
 	}
-	var channels []Channel
-	if err := DB.Select("id", "group", "models", "status", "priority", "weight", "tag").Find(&channels).Error; err != nil {
+	// Lock only affected channels in a stable order. The organization lock
+	// serializes modifications of this routing group.
+	var memberships []Channel
+	if err := tx.Select("id", "group").Find(&memberships).Error; err != nil {
 		return err
 	}
-	changed := false
+	ids := slices.Clone(desired)
+	for _, row := range memberships {
+		if _, ok := want[row.Id]; !ok && channelHasGroup(row.Group, group) {
+			ids = append(ids, row.Id)
+		}
+	}
+	if len(ids) == 0 {
+		return nil
+	}
+	var channels []Channel
+	if err := lockForUpdate(tx).Select("id", "group", "models", "status", "priority", "weight", "tag").Where("id IN ?", ids).Order("id").Find(&channels).Error; err != nil {
+		return err
+	}
+	found := 0
 	for i := range channels {
 		ch := &channels[i]
 		has := channelHasGroup(ch.Group, group)
 		_, shouldHave := want[ch.Id]
+		if shouldHave {
+			found++
+		}
 		if has == shouldHave {
 			continue
 		}
 		newGroup := setChannelGroupMembership(ch.Group, group, shouldHave)
-		if err := DB.Model(&Channel{}).Where("id = ?", ch.Id).Update("group", newGroup).Error; err != nil {
+		if err := tx.Model(&Channel{}).Where("id = ?", ch.Id).Update("group", newGroup).Error; err != nil {
 			return err
 		}
 		ch.Group = newGroup
-		if err := ch.UpdateAbilities(nil); err != nil {
+		if err := ch.UpdateAbilities(tx); err != nil {
 			return err
 		}
-		changed = true
 	}
-	if changed && common.MemoryCacheEnabled {
-		InitChannelCache()
+	if found != len(want) {
+		return errors.New("one or more bound channels do not exist")
 	}
 	return nil
 }
@@ -519,27 +528,60 @@ func BoundChannelNamesByOrgIds(resellerOrgIds []int) map[int][]string {
 	return out
 }
 
-// ResellerEffectiveModels is what a reseller's customers can actually reach:
-// the union of enabled bound channels' models (honouring active exclusive
-// per-model pins on existing bound channels, including disabled ones), capped
-// by the reseller's offerable allow-list when one is set. uncovered lists
-// offerable models no routable bound channel serves — the admin warning that
-// prevents "offered but unroutable" models.
-func ResellerEffectiveModels(reseller *Organization, boundChannelIds []int, rules []ResellerRoutingRule) (effective []string, uncovered []string, err error) {
-	served := map[string]struct{}{}
-	if len(boundChannelIds) > 0 {
-		var rows []Channel
-		if err := DB.Select("id", "status", "models").Where("id IN ?", boundChannelIds).Find(&rows).Error; err != nil {
+// ResellerEffectiveModels applies the reseller's allow-list after combining
+// bound channels with the optional fallback group.
+func ResellerEffectiveModels(reseller *Organization, cfg *ResellerRouting) (effective, uncovered []string, err error) {
+	if len(cfg.ChannelIdList) == 0 && reseller.ParentResellerId > 0 {
+		cfg, err = GetResellerRouting(reseller.ParentResellerId)
+		if err != nil {
 			return nil, nil, err
 		}
-		served = resellerServedModels(rows, rules)
 	}
-	servedList := make([]string, 0, len(served))
-	for m := range served {
-		servedList = append(servedList, m)
+	servedList, err := DistributorCatalog(cfg, reseller.PriceGroup)
+	if err != nil {
+		return nil, nil, err
 	}
 	effective, uncovered = splitCoverage(servedList, reseller.AllowedModelSet())
 	return effective, uncovered, nil
+}
+
+// DistributorCatalog includes private channels even when customers may
+// fall back to their original pricing group.
+func DistributorCatalog(route *ResellerRouting, group string) ([]string, error) {
+	return distributorCatalog(DB, route, group, false)
+}
+
+func distributorCatalog(db *gorm.DB, route *ResellerRouting, group string, locked bool) ([]string, error) {
+	if group == "" {
+		group = "default"
+	}
+	var names []string
+	if route != nil && len(route.ChannelIdList) > 0 {
+		var rows []Channel
+		q := db.Model(&Channel{})
+		if locked {
+			q = lockForUpdate(q)
+		}
+		if err := q.Select("id", "status", "models").Where("id IN ?", route.ChannelIdList).Order("id").Find(&rows).Error; err != nil {
+			return nil, err
+		}
+		for name := range resellerServedModels(rows, route.RuleList) {
+			names = append(names, name)
+		}
+	}
+	if route == nil || len(route.ChannelIdList) == 0 || route.Fallback {
+		var fallback []string
+		q := db.Model(&Ability{})
+		if locked {
+			q = lockForUpdate(q)
+		}
+		if err := q.Where(map[string]any{"group": group, "enabled": true}).Pluck("model", &fallback).Error; err != nil {
+			return nil, err
+		}
+		names = append(names, fallback...)
+	}
+	sort.Strings(names)
+	return slices.Compact(names), nil
 }
 
 func resellerServedModels(boundChannels []Channel, rules []ResellerRoutingRule) map[string]struct{} {

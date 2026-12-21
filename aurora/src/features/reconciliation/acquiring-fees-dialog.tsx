@@ -146,11 +146,7 @@ export function AcquiringFeesDialog(props: {
                 step='0.01'
                 aria-label={`${row.label} ${t('Share of the payment (%)')}`}
                 placeholder={
-                  row.key === ''
-                    ? ''
-                    : followsDefault(row.draft)
-                      ? base.rate
-                      : '0'
+                  row.key && (followsDefault(row.draft) ? base.rate : '0')
                 }
                 value={row.draft.rate}
                 onChange={(e) =>

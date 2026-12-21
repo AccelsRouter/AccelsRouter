@@ -22,7 +22,7 @@ with create, edit, invoiced credit (top-up), and a per-org ledger dialog.
 
 Backend: /api/admin/organizations (see controller/organization_admin.go).
 */
-import { useRef, useState } from 'react'
+import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Loader2 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
@@ -38,7 +38,6 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
-import { Input } from '@/components/ui/input'
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
 import { Switch } from '@/components/ui/switch'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
@@ -47,24 +46,22 @@ import { ModelMultiPicker } from '@/components/model-multi-picker'
 import { ModelRatioRows } from '@/components/model-ratio-rows'
 import { getChannelTypeConfig } from '@/features/channels/lib/channel-type-config'
 import { getChannelModelSummaries } from '@/features/system-settings/api'
-import {
-  previewDistribution,
-  setResellerRouting,
-  updateOrganization,
-} from './api'
+import { previewDistribution, updateOrganization } from './api'
 import { ImpactDialog } from './distribution-impact'
 import { InheritancePreview } from './inheritance-preview'
 import { Field } from './organization-fields'
 import { parseModelsField } from './organization-format'
+import { OrganizationSettings } from './organization-settings'
 import {
   ResellerModelPicker,
   type ResellerModelPickerDraft,
 } from './reseller-model-picker'
+import { needsBoundChannel } from './reseller-model-routing'
 import { RoutingPanel } from './routing-panel'
 import type {
   Organization,
   OrgStatus,
-  ResellerRouting,
+  RoutingDraft,
   UpdateOrgPayload,
 } from './types'
 
@@ -116,17 +113,12 @@ export function EditOrgDialog(props: {
   const [boundProviders, setBoundProviders] = useState<Map<string, string[]>>(
     () => new Map()
   )
-  // The routing panel's save, registered by the panel; the dialog's Save
-  // persists org fields and routing together.
-  const routingSaveRef = useRef<{
-    orgId: number
-    draft: Partial<ResellerRouting>
-    save: () => Promise<void>
-  } | null>(null)
+  const [channelDraft, setChannelDraft] = useState<RoutingDraft | null>(null)
 
   // Sync local form state when a different org is opened.
   if (org && org.id !== loadedId) {
     setLoadedId(org.id)
+    setChannelDraft(null)
     setName(org.name)
     setPriceGroup(org.price_group)
     setStatus(org.status)
@@ -191,16 +183,26 @@ export function EditOrgDialog(props: {
   const editingRoute = isReseller && tab === 'reseller'
   const useModelPicker =
     editingRoute && resellerMode === 'model' && !!pickerDraft
-  const pickerPending = editingRoute && resellerMode === 'model' && !pickerDraft
+  const pickerPending =
+    editingRoute && (resellerMode === 'model' ? !pickerDraft : !channelDraft)
   const wouldClearAllowlist =
     useModelPicker &&
     offerableList.length > 0 &&
     pickerDraft.allowedModels.length === 0
   const coverageBlocked = useModelPicker
-    ? pickerDraft.uncoveredModels.length > 0 ||
-      (pickerDraft.allowedModels.length > 0 &&
-        pickerDraft.channelIds.length === 0)
-    : editingRoute && uncovered.length > 0
+    ? needsBoundChannel(
+        pickerDraft.fallback,
+        pickerDraft.uncoveredModels,
+        pickerDraft.allowedModels.length,
+        pickerDraft.channelIds.length
+      )
+    : editingRoute &&
+      needsBoundChannel(
+        !!channelDraft?.fallback,
+        uncovered,
+        offerableList.length,
+        boundCount
+      )
 
   function draftFields(): UpdateOrgPayload {
     if (tab === 'basics') {
@@ -269,162 +271,70 @@ export function EditOrgDialog(props: {
   }
 
   const review = useMutation({
-    mutationFn: () => {
-      const draft = useModelPicker
-        ? {
-            channel_ids: pickerDraft.channelIds,
-            rules: pickerDraft.rules,
-            fallback: pickerDraft.fallback,
-          }
-        : routingSaveRef.current?.draft
-      return previewDistribution(org!.id, {
-        ...draftFields(),
-        ...(editingRoute ? draft : {}),
-        reset: tab === 'scope' && resetRoute,
-      })
-    },
-    onError: (e) => handleServerError(e),
-  })
-  const mutation = useMutation({
-    mutationFn: () => updateOrganization(org!.id, draftFields()),
-    onSuccess: async () => {
-      if (tab === 'scope' && resetRoute) {
-        try {
-          await setResellerRouting(org!.id, {
-            channel_ids: [],
-            rules: [],
-            fallback: false,
-            affinity_off: false,
-          })
-          await queryClient.invalidateQueries({
-            queryKey: ['admin-reseller-model-upstreams', org!.id],
-          })
-          await queryClient.invalidateQueries({
-            queryKey: ['reseller-routing', org!.id],
-          })
-        } catch (e) {
-          props.onSaved()
-          props.onClose()
-          handleServerError(e)
-          return
+    mutationFn: async () => {
+      const fields = draftFields()
+      if (tab === 'scope' && resetRoute)
+        fields.routing = {
+          channel_ids: [],
+          rules: [],
+          fallback: false,
+          affinity_off: false,
         }
-      }
-      if (useModelPicker) {
-        try {
-          await setResellerRouting(org!.id, {
+      if (editingRoute) {
+        if (useModelPicker)
+          fields.routing = {
             channel_ids: pickerDraft.channelIds,
             rules: pickerDraft.rules,
             fallback: pickerDraft.fallback,
             affinity_off: pickerDraft.affinityOff,
-          })
-          await queryClient.invalidateQueries({
-            queryKey: ['admin-reseller-model-upstreams', org!.id],
-          })
-          await queryClient.invalidateQueries({
-            queryKey: ['reseller-routing', org!.id],
-          })
-        } catch (e) {
-          handleServerError(e)
-          return
-        }
-      } else if (
-        editingRoute &&
-        routingSaveRef.current &&
-        routingSaveRef.current.orgId === org?.id
-      ) {
-        try {
-          await routingSaveRef.current.save()
-        } catch (e) {
-          handleServerError(e)
-          return
-        }
+          }
+        else if (channelDraft) fields.routing = channelDraft
+        else throw new Error('Distributor operation unavailable')
+      }
+      const id = org!.id
+      const impact = await previewDistribution(id, {
+        ...fields,
+        ...fields.routing,
+        reset: tab === 'scope' && resetRoute,
+      })
+      return { id, impact, fields }
+    },
+    onError: (error) => handleServerError(error),
+  })
+  const mutation = useMutation({
+    mutationFn: (fields: UpdateOrgPayload) =>
+      updateOrganization(org!.id, fields),
+    onSuccess: async (_, fields) => {
+      if (fields.routing) {
+        await Promise.all(
+          ['admin-reseller-model-upstreams', 'reseller-routing'].map((key) =>
+            queryClient.invalidateQueries({ queryKey: [key, org!.id] })
+          )
+        )
       }
       toast.success(t('Organization updated'))
       props.onSaved()
       props.onClose()
     },
-    onError: (e) => handleServerError(e),
+    onError: (error) => handleServerError(error),
   })
 
-  const permissionFields = (
-    <>
-      <Field label={t('Status')}>
-        <NativeSelect
-          className='w-full'
-          value={status}
-          onChange={(e) => setStatus(e.target.value as OrgStatus)}
-        >
-          <NativeSelectOption value='active'>{t('Active')}</NativeSelectOption>
-          <NativeSelectOption value='suspended'>
-            {t('Suspended')}
-          </NativeSelectOption>
-        </NativeSelect>
-        {isReseller && (
-          <span className='text-muted-foreground text-xs'>
-            {t('Direct-pay customers keep access to their own balance.')}
-          </span>
-        )}
-      </Field>
-      {isReseller && (
-        <label className='border-border/60 flex items-start justify-between gap-3 rounded-md border p-3'>
-          <span className='flex flex-col gap-0.5'>
-            <span className='text-sm font-medium'>
-              {t('Customers may top up directly')}
-            </span>
-            <span className='text-muted-foreground text-xs'>
-              {t(
-                'Lets this distributor open customers that pay the platform online themselves. Their calls are charged to their own wallet, and the distributor earns the margin over its wholesale price as commission.'
-              )}
-            </span>
-          </span>
-          <Switch
-            checked={directPay}
-            onCheckedChange={(c) => setDirectPay(Boolean(c))}
-          />
-        </label>
-      )}
-      {isReseller && !org?.parent_reseller_id && (
-        <label className='flex items-center justify-between gap-2 rounded-md border p-3 text-sm'>
-          {t('Allow recovery, suspension and rate changes')}
-          <Switch checked={manage} onCheckedChange={setManage} />
-        </label>
-      )}
-      {org?.parent_paused && (
-        <Badge variant='secondary'>{t('Paused by parent')}</Badge>
-      )}
-    </>
-  )
-  const basicFields = (
-    <>
-      <Field label={t('Name')}>
-        <Input value={name} onChange={(e) => setName(e.target.value)} />
-      </Field>
-      <Field label={t('Price Group')}>
-        <Input
-          value={isReseller ? 'default' : priceGroup}
-          onChange={(e) => setPriceGroup(e.target.value)}
-          disabled={isReseller}
-          readOnly={isReseller}
-        />
-        {isReseller && (
-          <span className='text-muted-foreground text-xs'>
-            {t(
-              'Fixed to "default"; distributor pricing is driven by the wholesale ratio.'
-            )}
-          </span>
-        )}
-      </Field>
-      {!isReseller && permissionFields}
-      <Field label={t('Remark')}>
-        <Textarea
-          value={remark}
-          onChange={(e) => setRemark(e.target.value)}
-          rows={2}
-        />
-      </Field>
-    </>
-  )
-
+  const settings = {
+    org,
+    status,
+    setStatus,
+    directPay,
+    setDirectPay,
+    manage,
+    setManage,
+    name,
+    setName,
+    priceGroup,
+    setPriceGroup,
+    remark,
+    setRemark,
+    isReseller,
+  }
   const pricingFields = (
     <>
       <Field label={t('2. Offerable models (blank = all)')}>
@@ -635,14 +545,16 @@ export function EditOrgDialog(props: {
               value='permissions'
               className='min-h-0 flex-1 space-y-4 overflow-y-auto pt-3'
             >
-              {permissionFields}
+              <OrganizationSettings {...settings} permissions />
             </TabsContent>
             <TabsContent
               value='basics'
               keepMounted
               className='min-h-0 flex-1 overflow-y-auto pt-3'
             >
-              <div className='flex flex-col gap-3'>{basicFields}</div>
+              <div className='flex flex-col gap-3'>
+                <OrganizationSettings {...settings} />
+              </div>
             </TabsContent>
             {!!org?.parent_reseller_id && (
               <TabsContent
@@ -742,13 +654,7 @@ export function EditOrgDialog(props: {
                           setBoundProviders(p)
                         }}
                         embedded
-                        onSaveHandle={(fn, draft) => {
-                          routingSaveRef.current = {
-                            orgId: org.id,
-                            save: fn,
-                            draft,
-                          }
-                        }}
+                        onDraftChange={setChannelDraft}
                         middle={
                           <section className='flex flex-col gap-3'>
                             {pricingFields}
@@ -762,7 +668,9 @@ export function EditOrgDialog(props: {
             </TabsContent>
           </Tabs>
         ) : (
-          <div className='flex flex-col gap-3'>{basicFields}</div>
+          <div className='flex flex-col gap-3'>
+            <OrganizationSettings {...settings} />
+          </div>
         )}
         <DialogFooter className='gap-2'>
           {isReseller && (
@@ -807,7 +715,7 @@ export function EditOrgDialog(props: {
                 review.mutate()
                 return
               }
-              mutation.mutate()
+              mutation.mutate(draftFields())
             }}
             disabled={
               review.isPending ||
@@ -829,13 +737,21 @@ export function EditOrgDialog(props: {
           </Button>
         </DialogFooter>
       </DialogContent>
-      {org && review.data && (
+      {org && review.data?.id === org.id && (
         <ImpactDialog
-          data={review.data}
+          data={review.data.impact}
+          stale={
+            review.data.fields.config_version !==
+            review.data.impact.config_version
+          }
           cancel={review.reset}
           save={() => {
+            const draft = review.data!
             review.reset()
-            mutation.mutate()
+            mutation.mutate({
+              ...draft.fields,
+              config_version: draft.impact.config_version,
+            })
           }}
         />
       )}

@@ -73,7 +73,7 @@ func AdminGetResellerRouting(c *gin.Context) {
 			cfg.RuleList = cleanRules
 		}
 	}
-	effective, uncovered, err := model.ResellerEffectiveModels(org, cfg.ChannelIdList, cfg.RuleList)
+	effective, uncovered, err := model.ResellerEffectiveModels(org, cfg)
 	if err != nil {
 		common.ApiError(c, err)
 		return
@@ -82,10 +82,11 @@ func AdminGetResellerRouting(c *gin.Context) {
 }
 
 type setResellerRoutingRequest struct {
-	ChannelIds  []int                       `json:"channel_ids"`
-	Rules       []model.ResellerRoutingRule `json:"rules"`
-	Fallback    bool                        `json:"fallback"`
-	AffinityOff bool                        `json:"affinity_off"`
+	ConfigVersion *int64                      `json:"config_version"`
+	ChannelIds    []int                       `json:"channel_ids"`
+	Rules         []model.ResellerRoutingRule `json:"rules"`
+	Fallback      bool                        `json:"fallback"`
+	AffinityOff   bool                        `json:"affinity_off"`
 }
 
 // AdminSetResellerRouting — PUT /api/admin/organizations/:id/routing
@@ -102,18 +103,16 @@ func AdminSetResellerRouting(c *gin.Context) {
 		common.ApiErrorMsg(c, "invalid request body")
 		return
 	}
-	cfg := &model.ResellerRouting{
-		ResellerOrgId: org.Id,
-		ChannelIdList: req.ChannelIds,
-		RuleList:      req.Rules,
-		Fallback:      req.Fallback,
-		AffinityOff:   req.AffinityOff,
+	if req.ConfigVersion == nil {
+		// Old routing clients do not send the version. Still detect concurrent writes during the request.
+		req.ConfigVersion = &org.ConfigVersion
 	}
-	if err := model.SaveResellerRouting(cfg); err != nil {
+	cfg := req.config(org.Id)
+	if err := model.UpdateDistributorConfig(org.Id, req.ConfigVersion, map[string]any{}, cfg); err != nil {
 		common.ApiError(c, err)
 		return
 	}
-	effective, uncovered, err := model.ResellerEffectiveModels(org, cfg.ChannelIdList, cfg.RuleList)
+	effective, uncovered, err := model.ResellerEffectiveModels(org, cfg)
 	if err != nil {
 		common.ApiError(c, err)
 		return
@@ -133,4 +132,14 @@ func AdminListResellerRoutingChannels(c *gin.Context) {
 		return
 	}
 	common.ApiSuccess(c, rows)
+}
+
+func (req setResellerRoutingRequest) config(id int) *model.ResellerRouting {
+	return &model.ResellerRouting{
+		ResellerOrgId: id,
+		ChannelIdList: req.ChannelIds,
+		RuleList:      req.Rules,
+		Fallback:      req.Fallback,
+		AffinityOff:   req.AffinityOff,
+	}
 }

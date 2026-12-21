@@ -103,6 +103,9 @@ export function ResellerConsole(props: { initialTab?: string }) {
   const current = pages.find((item) => item.key === requested) ?? pages[0]
   const tab = current?.key
   const wallet = tab === 'wallet'
+  const childWallet = self?.direct_wallet
+    ? t('Platform balance')
+    : t('Credit allowance')
   const customers = tab === 'customers'
   const context = useQuery({
     queryKey: ['org-context', user?.id],
@@ -204,9 +207,7 @@ export function ResellerConsole(props: { initialTab?: string }) {
                 <div className='space-y-2'>
                   <h2 className='text-muted-foreground text-sm'>
                     {self.parent_reseller_id
-                      ? self.direct_wallet
-                        ? t('Platform balance')
-                        : t('Credit allowance')
+                      ? childWallet
                       : t('Business wallet')}
                   </h2>
                   <div className='text-3xl font-semibold tabular-nums'>

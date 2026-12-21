@@ -38,6 +38,7 @@ import {
   setResellerRouting,
 } from './api'
 import type {
+  RoutingDraft,
   Organization,
   ResellerRoutingChannel,
   ResellerRoutingRule,
@@ -111,17 +112,8 @@ export function RoutingPanel(props: {
     boundCount: number,
     providers: Map<string, string[]>
   ) => void
-  // Embedded in the org editor: no own save button; the parent saves the
-  // routing through the handle registered with onSaveHandle.
   embedded?: boolean
-  onSaveHandle?: (
-    save: () => Promise<void>,
-    draft: {
-      channel_ids: number[]
-      rules: ResellerRoutingRule[]
-      fallback: boolean
-    }
-  ) => void
+  onDraftChange?: (draft: RoutingDraft | null) => void
   // Rendered between channel binding and the priority matrix, so the parent
   // can place the offerable-model and discount editors there: channels →
   // models → discounts → matrix (the matrix only lists offerable models).
@@ -249,6 +241,7 @@ export function RoutingPanel(props: {
 
   const saveRouting = async () => {
     await setResellerRouting(org.id, {
+      config_version: org.config_version,
       channel_ids: channelIds,
       rules: rulesFromMatrix(matrix, channelIds),
       fallback,
@@ -261,15 +254,21 @@ export function RoutingPanel(props: {
     onSuccess: () => toast.success(t('Saved')),
     onError: (e) => handleServerError(e),
   })
-  // Hand the parent an always-current save (its inputs live in this state).
+  const publish = props.onDraftChange
   useEffect(() => {
-    props.onSaveHandle?.(saveRouting, {
+    if (!publish) return
+    if (loadedOrg !== org.id || !cfg) {
+      publish(null)
+      return
+    }
+    publish({
       channel_ids: channelIds,
       rules: rulesFromMatrix(matrix, channelIds),
       fallback,
+      affinity_off: !affinity,
     })
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [channelIds, matrix, fallback, affinity])
+    return () => publish(null)
+  }, [publish, loadedOrg, org.id, cfg, channelIds, matrix, fallback, affinity])
 
   const switchMutation = useMutation({
     mutationFn: (next: boolean) =>

@@ -10153,7 +10153,8 @@
     "Parent limits: {{limits}}": "上級限額 {{limits}}",
     "Potentially affected distributors and customers: {{children}} / {{customers}}": "可能影響 {{children}} 家下級分銷商、{{customers}} 家客戶",
     "Price changes": "價格變更",
-    "Review distribution changes": "確認分銷設定變更"
+    "Review distribution changes": "確認分銷設定變更",
+    "Settings changed. Review the latest differences before saving.": "設定已變更，請核對最新差異後再儲存。"
   },
   "Only an account or organization with zero balance and no prior platform payments can join a prepaid distributor": "僅餘額為零且從未向平台儲值過的帳號或組織可加入預付分銷商",
   "Let new or zero-balance accounts with no prior platform payments join as your prepaid customers, by email invitation or with your join link.": "透過電子郵件邀請或加入連結，讓新註冊或零餘額且未向平台儲值過的帳號加入成為您的預付客戶。",

@@ -61,19 +61,20 @@ func ExportDistributorStatement(c *gin.Context) {
 }
 
 type distributionPreview struct {
-	Models       []string                       `json:"models"`
-	Allowed      []string                       `json:"allowed"`
-	Selected     []string                       `json:"selected"`
-	Routed       []string                       `json:"routed"`
-	Below        []string                       `json:"below"`
-	Added        []string                       `json:"added"`
-	Removed      []string                       `json:"removed"`
-	Prices       map[string][2]float64          `json:"prices"`
-	Repriced     []string                       `json:"repriced"`
-	Customers    int                            `json:"customers"`
-	Children     int                            `json:"children"`
-	Limits       map[string]model.OrgModelLimit `json:"limits"`
-	ParentLimits map[string]model.OrgModelLimit `json:"parent_limits"`
+	ConfigVersion int64                          `json:"config_version"`
+	Models        []string                       `json:"models"`
+	Allowed       []string                       `json:"allowed"`
+	Selected      []string                       `json:"selected"`
+	Routed        []string                       `json:"routed"`
+	Below         []string                       `json:"below"`
+	Added         []string                       `json:"added"`
+	Removed       []string                       `json:"removed"`
+	Prices        map[string][2]float64          `json:"prices"`
+	Repriced      []string                       `json:"repriced"`
+	Customers     int                            `json:"customers"`
+	Children      int                            `json:"children"`
+	Limits        map[string]model.OrgModelLimit `json:"limits"`
+	ParentLimits  map[string]model.OrgModelLimit `json:"parent_limits"`
 }
 
 func AdminDistributionPreview(c *gin.Context) {
@@ -124,16 +125,14 @@ func AdminDistributionPreview(c *gin.Context) {
 	if req.Reset && parent != nil {
 		route = distributorRouteCatalog(parent, "default")
 	} else if req.Channels != nil {
-		if len(req.Channels) > 0 && !req.Fallback {
-			route, _, err = model.ResellerEffectiveModels(&local, req.Channels, req.Rules)
+		if len(req.Channels) == 0 && parent != nil {
+			route = distributorRouteCatalog(parent, "default")
+		} else {
+			route, err = model.DistributorCatalog(&model.ResellerRouting{ChannelIdList: req.Channels, RuleList: req.Rules, Fallback: req.Fallback}, "default")
 			if err != nil {
 				common.ApiError(c, err)
 				return
 			}
-		} else if len(req.Channels) == 0 && parent != nil {
-			route = distributorRouteCatalog(parent, "default")
-		} else {
-			route = model.GetGroupEnabledModels("default")
 		}
 	}
 	current := distributorRouteCatalog(org, "default")
@@ -151,7 +150,7 @@ func AdminDistributionPreview(c *gin.Context) {
 }
 
 func previewDistributorModels(org, draft, parent *model.Organization, route, current []string, limits map[string]model.OrgModelLimit) distributionPreview {
-	p := distributionPreview{Routed: route, Prices: map[string][2]float64{}}
+	p := distributionPreview{ConfigVersion: org.ConfigVersion, Routed: route, Prices: map[string][2]float64{}}
 	names := map[string]bool{}
 	for _, list := range [][]string{current, route, draft.AllowedModelList(), org.AllowedModelList()} {
 		for _, name := range list {
@@ -244,14 +243,17 @@ func distributorAlerts() (map[string][]int, error) {
 	type customer struct {
 		ResellerOrgId   int
 		RetailDiscounts string
+		AllowedModels   string
+		PriceGroup      string
+		ModelScope      string
 	}
 	var customers []customer
-	if err := model.DB.Model(&model.ResellerCustomerLink{}).Select("reseller_customer_links.reseller_org_id, organizations.retail_discounts").Joins("JOIN organizations ON organizations.id = reseller_customer_links.customer_org_id").Scan(&customers).Error; err != nil {
+	if err := model.DB.Model(&model.ResellerCustomerLink{}).Select("reseller_customer_links.reseller_org_id, organizations.retail_discounts, organizations.allowed_models, organizations.price_group, organizations.model_scope").Joins("JOIN organizations ON organizations.id = reseller_customer_links.customer_org_id").Scan(&customers).Error; err != nil {
 		return nil, err
 	}
-	retail := map[int][]map[string]float64{}
+	retail := map[int][]customer{}
 	for _, row := range customers {
-		retail[row.ResellerOrgId] = append(retail[row.ResellerOrgId], model.ParseRetailDiscounts(row.RetailDiscounts))
+		retail[row.ResellerOrgId] = append(retail[row.ResellerOrgId], row)
 	}
 	byID := map[int]*model.Organization{}
 	for i := range orgs {
@@ -265,32 +267,41 @@ func distributorAlerts() (map[string][]int, error) {
 		if o.DirectQuota < 0 || o.ParentResellerId == 0 && o.WalletQuota < 0 {
 			groups["debt"] = append(groups["debt"], o.Id)
 		}
-		catalog := distributorRouteCatalog(o, "default")
-		if len(catalog) == 0 {
-			groups["unavailable"] = append(groups["unavailable"], o.Id)
-			continue
-		}
-		if parent := byID[o.ParentResellerId]; parent != nil {
-			eligible := model.OfferableCatalog(catalog, parent.AllowedModelSet())
-			catalog = affordableDistributorModels(parent, o, eligible)
-			if len(catalog) == 0 {
-				groups["unavailable"] = append(groups["unavailable"], o.Id)
-			}
-			if len(catalog) < len(eligible) {
-				groups["below"] = append(groups["below"], o.Id)
-				continue
-			}
-		}
 		costs := model.ParseWholesaleRatios(o.WholesaleRatios)
-	check:
-		for _, name := range catalog {
-			cost := model.WholesaleRatioFor(name, costs)
-			for _, rates := range retail[o.Id] {
-				if model.RetailDiscountFor(name, rates) < cost {
-					groups["below"] = append(groups["below"], o.Id)
-					break check
+		customers := retail[o.Id]
+		byGroup := map[string][]customer{"default": nil}
+		for _, row := range customers {
+			group := row.PriceGroup
+			if group == "" {
+				group = "default"
+			}
+			byGroup[group] = append(byGroup[group], row)
+		}
+		available, below := false, false
+		for group, rows := range byGroup {
+			catalog := distributorRouteCatalog(o, group)
+			if parent := byID[o.ParentResellerId]; parent != nil {
+				eligible := model.OfferableCatalog(catalog, parent.AllowedModelSet())
+				catalog = affordableDistributorModels(parent, o, eligible)
+				below = below || len(catalog) < len(eligible)
+			}
+			available = available || len(catalog) > 0
+			for _, row := range rows {
+				rates := model.ParseRetailDiscounts(row.RetailDiscounts)
+				scope := (&model.Organization{AllowedModels: row.AllowedModels, ModelScope: row.ModelScope}).AllowedModelSet()
+				for _, name := range catalog {
+					if model.ModelAllowedBy(scope, name, "") && model.RetailDiscountFor(name, rates) < model.WholesaleRatioFor(name, costs) {
+						below = true
+						break
+					}
 				}
 			}
+		}
+		if !available {
+			groups["unavailable"] = append(groups["unavailable"], o.Id)
+		}
+		if below {
+			groups["below"] = append(groups["below"], o.Id)
 		}
 	}
 	return groups, nil

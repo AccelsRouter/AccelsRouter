@@ -51,3 +51,14 @@ export function selectedRouting(
   }
   return { channelIds: Array.from(channelSet), rules, uncoveredModels }
 }
+
+// With fallback enabled, only the server can check the customer's original
+// group. A private-channel gap must still be shown in the preview.
+export function needsBoundChannel(
+  fallback: boolean,
+  uncovered: string[],
+  selected: number,
+  bound: number
+) {
+  return !fallback && (uncovered.length > 0 || (selected > 0 && bound === 0))
+}

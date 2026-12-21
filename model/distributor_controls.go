@@ -163,20 +163,40 @@ func ChangeDistributorTerms(parent, child, actor int, action string, percent int
 }
 
 func UpdateOrganizationVersion(id int, version *int64, fields map[string]any) error {
-	fields["updated_time"] = common.GetTimestamp()
-	fields["config_version"] = gorm.Expr("config_version + 1")
-	q := DB.Model(&Organization{}).Where("id = ?", id)
-	if version != nil {
-		q = q.Where("config_version = ?", *version)
+	return UpdateDistributorConfig(id, version, fields, nil)
+}
+
+func UpdateDistributorConfig(id int, version *int64, fields map[string]any, route *ResellerRouting) error {
+	err := DB.Transaction(func(tx *gorm.DB) error {
+		fields["updated_time"] = common.GetTimestamp()
+		fields["config_version"] = gorm.Expr("config_version + 1")
+		q := tx.Model(&Organization{}).Where("id = ?", id)
+		if route != nil {
+			q = q.Where("type = ?", OrgTypeReseller)
+		}
+		if version != nil {
+			q = q.Where("config_version = ?", *version)
+		}
+		result := q.Updates(fields)
+		if result.Error != nil {
+			return result.Error
+		}
+		if result.RowsAffected != 1 {
+			return common.NewMessage("Settings changed. Reload before saving.")
+		}
+		if route != nil {
+			route.ResellerOrgId = id
+			return saveResellerRoutingTx(tx, route)
+		}
+		return nil
+	})
+	if err == nil && route != nil {
+		InvalidateResellerRoutingCache(id)
+		if common.MemoryCacheEnabled {
+			InitChannelCache()
+		}
 	}
-	result := q.Updates(fields)
-	if result.Error != nil {
-		return result.Error
-	}
-	if result.RowsAffected != 1 {
-		return common.NewMessage("Settings changed. Reload before saving.")
-	}
-	return nil
+	return err
 }
 
 // Catalog is resolved by the controller, never supplied by the client.

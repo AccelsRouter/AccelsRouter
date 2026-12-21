@@ -8550,7 +8550,8 @@
     "Parent limits: {{limits}}": "Лимиты вышестоящего уровня {{limits}}",
     "Potentially affected distributors and customers: {{children}} / {{customers}}": "Возможное влияние на дистрибьюторов и клиентов {{children}} / {{customers}}",
     "Price changes": "Изменения цен",
-    "Review distribution changes": "Проверка изменений дистрибуции"
+    "Review distribution changes": "Проверка изменений дистрибуции",
+    "Settings changed. Review the latest differences before saving.": "Настройки изменились. Перед сохранением проверьте последние изменения."
   },
   "Only an account or organization with zero balance and no prior platform payments can join a prepaid distributor": "К предоплатному дистрибьютору может присоединиться только аккаунт или организация с нулевым балансом и без прошлых платежей платформе",
   "Let new or zero-balance accounts with no prior platform payments join as your prepaid customers, by email invitation or with your join link.": "Приглашайте новые аккаунты или аккаунты с нулевым балансом без прошлых платежей стать вашими предоплатными клиентами по e-mail или ссылке для вступления.",

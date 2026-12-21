@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/setting"
 	"github.com/glebarez/sqlite"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -66,7 +67,7 @@ func TestResellerHierarchy(t *testing.T) {
 			// TIER_* must point to dedicated, disposable databases only.
 			schemas := []any{&Organization{}, &OrgUsageDaily{}, &User{}, &Token{}, &WorkspaceToken{}, &ResellerAdmin{}, &CreditLedger{}, &OrgAuditLog{}}
 
-			schemas = append(schemas, &OrgAccount{}, &ResellerCustomerLink{}, &DistributorTeamInvite{}, &SubResellerOffer{}, &UserSession{}, &ResellerSettlementItem{}, &ResellerSettlementAdjustment{}, &TopUp{}, &OrgTopUp{}, &CustomChannelPrice{}, &QuotaData{}, &Channel{}, &ResellerPayout{}, &Ability{}, &ResellerRouting{})
+			schemas = append(schemas, &OrgAccount{}, &ResellerCustomerLink{}, &DistributorTeamInvite{}, &SubResellerOffer{}, &UserSession{}, &ResellerSettlementItem{}, &ResellerSettlementAdjustment{}, &TopUp{}, &OrgTopUp{}, &CustomChannelPrice{}, &QuotaData{}, &Channel{}, &ResellerPayout{}, &Ability{}, &ResellerRouting{}, &ChannelModel{})
 			var changes []string
 			require.NoError(t, db.Callback().Raw().Before("gorm:raw").Register("test:distributor_ddl", func(tx *gorm.DB) {
 				sql := strings.ToLower(tx.Statement.SQL.String())
@@ -112,7 +113,37 @@ func TestResellerHierarchy(t *testing.T) {
 			id := offers[0].Id
 			require.Error(t, ResolveSubResellerOffer(id, 12, true))
 			require.NoError(t, db.Create(&UserSession{SID: "prior", UserID: 11, UserAuthVersion: 1, Status: UserSessionStatusActive, ExpiresAt: common.GetTimestamp() + 3600}).Error)
-			require.NoError(t, db.Create(&Ability{Group: "default", ChannelId: 1001, Model: "chat", Enabled: true}).Error)
+			previousRouting := setting.ResellerRoutingEnabled
+			setting.ResellerRoutingEnabled = true
+			t.Cleanup(func() { setting.ResellerRoutingEnabled = previousRouting; InvalidateResellerRoutingCache(1) })
+			ch := Channel{Name: "private", Group: "partner", Models: "chat", Status: common.ChannelStatusEnabled}
+			require.NoError(t, db.Create(&ch).Error)
+			var original Organization
+			require.NoError(t, db.First(&original, 1).Error)
+			v := original.ConfigVersion
+			change := func(ids ...int) error {
+				return UpdateDistributorConfig(1, &v, map[string]any{"wholesale_ratios": `{"*":0.7}`}, &ResellerRouting{ChannelIdList: ids, Fallback: true})
+			}
+			require.Error(t, change(ch.Id, ch.Id+10000))
+			var unchanged Organization
+			require.NoError(t, db.First(&unchanged, 1).Error)
+			assert.Equal(t, original.WholesaleRatios, unchanged.WholesaleRatios)
+			assert.Equal(t, v, unchanged.ConfigVersion)
+			cfg, err := GetResellerRouting(1)
+			require.NoError(t, err)
+			assert.Nil(t, cfg)
+			assert.False(t, IsChannelEnabledForGroupModel(ResellerRoutingGroup(1), "chat", ch.Id))
+			require.NoError(t, change(ch.Id))
+			require.Error(t, change())
+			cfg, err = GetResellerRouting(1)
+			require.NoError(t, err)
+			require.NotNil(t, cfg)
+			assert.True(t, cfg.Fallback)
+			assert.True(t, IsChannelEnabledForGroupModel(ResellerRoutingGroup(1), "chat", ch.Id))
+			assert.Empty(t, GetGroupEnabledModels("default"))
+			names, err := DistributorCatalog(cfg, "default")
+			require.NoError(t, err)
+			assert.Equal(t, []string{"chat"}, names)
 			require.NoError(t, db.Model(&Organization{}).Where("id = ?", 1).Update("wholesale_ratios", `{"*":0.9}`).Error)
 			require.ErrorIs(t, ResolveSubResellerOffer(id, 11, true), ErrDistributor)
 			require.NoError(t, db.Model(&Organization{}).Where("id = ?", 1).Update("wholesale_ratios", `{"*":0.6}`).Error)

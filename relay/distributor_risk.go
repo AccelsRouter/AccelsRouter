@@ -2,13 +2,12 @@ package relay
 
 import (
 	"fmt"
-	appdto "github.com/QuantumNous/new-api/dto"
-	"github.com/shopspring/decimal"
 	"math"
 	"net/http"
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/constant"
+	appdto "github.com/QuantumNous/new-api/dto"
 	"github.com/QuantumNous/new-api/i18n"
 	"github.com/QuantumNous/new-api/logger"
 	"github.com/QuantumNous/new-api/model"
@@ -22,6 +21,7 @@ import (
 	"github.com/QuantumNous/new-api/setting/model_setting"
 	"github.com/gin-gonic/gin"
 	"github.com/samber/lo"
+	"github.com/shopspring/decimal"
 )
 
 type distributorCostError struct{ message string }
@@ -51,6 +51,9 @@ func CheckDistributorRisk(c *gin.Context, info *relaycommon.RelayInfo, task bool
 	}
 	if info.ResellerOrgId == 0 {
 		return nil
+	}
+	if _, _, err := distributionOutput(info); err != nil {
+		return types.NewErrorWithStatusCode(fmt.Errorf("%s", i18n.T(c, i18n.MsgDistributorInvalidRequest, map[string]any{"Error": err.Error()})), types.ErrorCodeInvalidRequest, http.StatusBadRequest, types.ErrOptionWithSkipRetry())
 	}
 	channel := common.GetContextKeyInt(c, constant.ContextKeyChannelId)
 	name := info.OriginModelName
@@ -169,13 +172,13 @@ func belowPurchasePrice(info *relaycommon.RelayInfo, price map[string]any) (bool
 		}
 		// Token retail against a fixed upstream price: only input is guaranteed.
 		input := float64(info.GetEstimatePromptTokens())
-		revenue := input * pd.ModelRatio / common.QuotaPerUnit
+		revenue := input * pd.ModelRatio * min(1, pd.CacheRatio) / common.QuotaPerUnit
 		if snap != nil {
-			v, _, err := billingexpr.RunExprWithRequest(snap.ExprString, billingexpr.TokenParams{P: input, Len: input}, req)
-			if err != nil || math.IsNaN(v) || math.IsInf(v, 0) {
+			low, _, ok := mixedTokenRange(snap.ExprString, input, 0, req)
+			if !ok {
 				return false, false
 			}
-			revenue = v / 1e6
+			revenue = low / 1e6
 		}
 		return belowCost(revenue, scale, call), true
 	}
@@ -188,22 +191,22 @@ func belowPurchasePrice(info *relaycommon.RelayInfo, price map[string]any) (bool
 		if snap != nil {
 			sell = snap.EstimatedQuotaBeforeGroup / snap.QuotaPerUnit
 		}
-		limit, explicit := distributionOutput(info)
+		limit, explicit, err := distributionOutput(info)
+		if err != nil {
+			return true, true
+		}
 		p := float64(info.GetEstimatePromptTokens())
 		if !explicit {
 			limit = 0
 		}
-		completion, ok := price["completion_ratio"].(float64)
-		if !ok {
-			completion = 1
-		}
-		cost := input * 2 * (p + limit*completion)
+		completion, cache := model.PurchaseTokenRatios(price)
+		cost := input * 2 * (p*max(1, cache) + limit*completion)
 		if expr != "" {
-			v, _, err := billingexpr.RunExprWithRequest(expr, billingexpr.TokenParams{P: p, C: limit, Len: p}, req)
-			if err != nil || math.IsNaN(v) || math.IsInf(v, 0) || v < 0 {
+			_, high, ok := mixedTokenRange(expr, p, limit, req)
+			if !ok {
 				return false, false
 			}
-			cost = v
+			cost = high
 		}
 		if belowCost(sell, scale, cost/1e6) {
 			return true, true
@@ -213,13 +216,28 @@ func belowPurchasePrice(info *relaycommon.RelayInfo, price map[string]any) (bool
 	return tokenPriceBelow(info, price, scale, expr, input, req)
 }
 
+// Before dispatch cache hits are unknown. Check both uncached and fully
+// cached input, using the same token normalization as the settlement path.
+func mixedTokenRange(expr string, input, output float64, req billingexpr.RequestInput) (float64, float64, bool) {
+	params := billingexpr.TokenParams{P: input, C: output, Len: input}
+	fresh, _, err := billingexpr.RunExprWithRequest(expr, params, req)
+	if err != nil || math.IsNaN(fresh) || math.IsInf(fresh, 0) || fresh < 0 {
+		return 0, 0, false
+	}
+	if !billingexpr.UsedVars(expr)["cr"] {
+		return fresh, fresh, true
+	}
+	params.P, params.CR = 0, input
+	cached, _, err := billingexpr.RunExprWithRequest(expr, params, req)
+	if err != nil || math.IsNaN(cached) || math.IsInf(cached, 0) || cached < 0 {
+		return 0, 0, false
+	}
+	return min(cached, fresh), max(cached, fresh), true
+}
+
 func tokenPriceBelow(info *relaycommon.RelayInfo, price map[string]any, scale decimal.Decimal, expr string, input float64, req billingexpr.RequestInput) (bool, bool) {
 	pd, snap := info.PriceData, info.TieredBillingSnapshot
-	completion, ok := price["completion_ratio"].(float64)
-	if !ok {
-		completion = 1
-	}
-	cache, hasCache := price["cache_ratio"].(float64)
+	completion, cache := model.PurchaseTokenRatios(price)
 	// Probe each billable unit independently at the request's context length.
 	// Use settlement normalization when the two expressions price different
 	// token subsets (for example cached tokens included in the input price).
@@ -248,7 +266,7 @@ func tokenPriceBelow(info *relaycommon.RelayInfo, price map[string]any, scale de
 		{"ao", dto.Usage{CompletionTokens: 1, CompletionTokenDetails: dto.OutputTokenDetails{AudioTokens: 1}}, 0, pd.AudioRatio * pd.AudioCompletionRatio},
 	}
 	for _, probe := range probes {
-		if probe.key != "p" && probe.key != "c" && !used[probe.key] && !(probe.key == "cr" && hasCache && expr == "") {
+		if probe.key != "p" && probe.key != "c" && !used[probe.key] && probe.key != "cr" {
 			continue
 		}
 		buy := input * 2 * probe.upstream
@@ -287,7 +305,10 @@ func distributionReserve(info *relaycommon.RelayInfo) (int, error) {
 	if pd.UsePrice {
 		return pd.QuotaToPreConsume, nil
 	}
-	output, _ := distributionOutput(info)
+	output, _, err := distributionOutput(info)
+	if err != nil {
+		return 0, err
+	}
 	if output == 0 {
 		return max(pd.QuotaToPreConsume, 1), nil
 	}
@@ -311,22 +332,22 @@ func distributionReserve(info *relaycommon.RelayInfo) (int, error) {
 	return max(1, target, pd.QuotaToPreConsume), err
 }
 
-func distributionOutput(info *relaycommon.RelayInfo) (float64, bool) {
+func distributionOutput(info *relaycommon.RelayInfo) (float64, bool, error) {
 	var limit uint
 	n := 1
 	switch r := info.Request.(type) {
 	case *dto.GeneralOpenAIRequest:
 		limit = max(lo.FromPtr(r.MaxTokens), lo.FromPtr(r.MaxCompletionTokens))
-		n = max(1, lo.FromPtr(r.N))
+		n = lo.FromPtrOr(r.N, 1)
 	case *dto.OpenAIResponsesRequest:
 		limit = lo.FromPtr(r.MaxOutputTokens)
 	case *dto.ClaudeRequest:
 		limit = max(lo.FromPtr(r.MaxTokens), lo.FromPtr(r.MaxTokensToSample))
 	case *dto.GeminiChatRequest:
 		limit = lo.FromPtr(r.GenerationConfig.MaxOutputTokens)
-		n = max(1, lo.FromPtr(r.GenerationConfig.CandidateCount))
+		n = lo.FromPtrOr(r.GenerationConfig.CandidateCount, 1)
 	default:
-		return 0, false
+		return 0, false, nil
 	}
 	explicit := limit > 0
 	if limit == 0 {
@@ -335,5 +356,9 @@ func distributionOutput(info *relaycommon.RelayInfo) (float64, bool) {
 			limit = uint(max(1, model_setting.GetClaudeSettings().GetDefaultMaxTokens(info.OriginModelName)))
 		}
 	}
-	return float64(limit) * float64(n), explicit
+	// Bound the combined quantity before multiplication, including default ceilings.
+	if n < 1 || uint(n) > common.MaxQuota/limit {
+		return 0, false, fmt.Errorf("n/candidateCount must be positive and total output tokens must not exceed %d", common.MaxQuota)
+	}
+	return float64(limit * uint(n)), explicit, nil
 }

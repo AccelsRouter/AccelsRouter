@@ -183,7 +183,12 @@ export type CreateOrgPayload = {
   remark: string
 }
 
+export type RoutingDraft = Pick<
+  ResellerRouting,
+  'channel_ids' | 'rules' | 'fallback' | 'affinity_off'
+>
 export type UpdateOrgPayload = {
+  routing?: RoutingDraft
   model_scope?: string
   config_version?: number
   manage_children?: boolean

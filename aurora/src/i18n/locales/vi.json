@@ -8550,7 +8550,8 @@
     "Parent limits: {{limits}}": "Hạn mức cấp trên {{limits}}",
     "Potentially affected distributors and customers: {{children}} / {{customers}}": "Có thể ảnh hưởng đến {{children}} nhà phân phối cấp dưới và {{customers}} khách hàng",
     "Price changes": "Thay đổi giá",
-    "Review distribution changes": "Xem lại thay đổi phân phối"
+    "Review distribution changes": "Xem lại thay đổi phân phối",
+    "Settings changed. Review the latest differences before saving.": "Cài đặt đã thay đổi. Hãy xem lại các khác biệt mới nhất trước khi lưu."
   },
   "Only an account or organization with zero balance and no prior platform payments can join a prepaid distributor": "Chỉ tài khoản hoặc tổ chức có số dư bằng 0 và chưa từng thanh toán cho nền tảng mới có thể tham gia nhà phân phối trả trước",
   "Let new or zero-balance accounts with no prior platform payments join as your prepaid customers, by email invitation or with your join link.": "Cho phép tài khoản mới hoặc số dư bằng 0 chưa từng thanh toán tham gia làm khách hàng trả trước qua lời mời email hoặc liên kết tham gia.",

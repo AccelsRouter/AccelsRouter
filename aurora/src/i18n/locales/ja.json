@@ -8550,7 +8550,8 @@
     "Parent limits: {{limits}}": "上位の制限 {{limits}}",
     "Potentially affected distributors and customers: {{children}} / {{customers}}": "影響を受ける可能性のある下位販売店 {{children}} 社、顧客 {{customers}} 社",
     "Price changes": "価格変更",
-    "Review distribution changes": "販売設定の変更を確認"
+    "Review distribution changes": "販売設定の変更を確認",
+    "Settings changed. Review the latest differences before saving.": "設定が変更されました。最新の差分を確認してから保存してください。"
   },
   "Only an account or organization with zero balance and no prior platform payments can join a prepaid distributor": "残高がゼロでプラットフォームへの支払い履歴がないアカウントまたは組織のみが前払い販売代理店に参加できます",
   "Let new or zero-balance accounts with no prior platform payments join as your prepaid customers, by email invitation or with your join link.": "メール招待または参加リンクを使って、新規または残高ゼロ・支払い履歴なしのアカウントを前払い顧客として受け入れます。",

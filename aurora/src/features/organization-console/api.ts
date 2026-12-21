@@ -1118,25 +1118,27 @@ export async function getResellerEarnings(): Promise<ResellerEarnings> {
   return unwrap(res, 'Failed to load earnings')
 }
 
-async function resellerPage<T>(path: string): Promise<T[]> {
+async function resellerPage<T>(
+  path: string,
+  page: number
+): Promise<PagedResponse<T>> {
   const res = await api.get<ApiResp<PagedResponse<T>>>(
-    `${path}?p=1&page_size=100`
+    `${path}?p=${page}&page_size=20`
   )
-  return unwrap(res, 'Failed to load earnings').items ?? []
+  return unwrap(res, 'Failed to load earnings')
 }
 
-export function listResellerSettlements(): Promise<ResellerSettlementItem[]> {
-  return resellerPage('/api/reseller/settlements')
+export function listResellerSettlements(page: number) {
+  return resellerPage<ResellerSettlementItem>('/api/reseller/settlements', page)
 }
-
-export function listResellerSettlementAdjustments(): Promise<
-  ResellerSettlementAdjustment[]
-> {
-  return resellerPage('/api/reseller/settlements/adjustments')
+export function listResellerSettlementAdjustments(page: number) {
+  return resellerPage<ResellerSettlementAdjustment>(
+    '/api/reseller/settlements/adjustments',
+    page
+  )
 }
-
-export function listResellerPayouts(): Promise<ResellerPayoutRow[]> {
-  return resellerPage('/api/reseller/payouts')
+export function listResellerPayouts(page: number) {
+  return resellerPage<ResellerPayoutRow>('/api/reseller/payouts', page)
 }
 
 export async function updateMyOrgLowBalanceThreshold(

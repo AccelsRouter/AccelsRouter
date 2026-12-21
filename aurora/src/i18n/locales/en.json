@@ -10085,7 +10085,8 @@
     "Parent limits: {{limits}}": "Parent limits: {{limits}}",
     "Potentially affected distributors and customers: {{children}} / {{customers}}": "Potentially affected distributors and customers: {{children}} / {{customers}}",
     "Price changes": "Price changes",
-    "Review distribution changes": "Review distribution changes"
+    "Review distribution changes": "Review distribution changes",
+    "Settings changed. Review the latest differences before saving.": "Settings changed. Review the latest differences before saving."
   },
   "Only an account or organization with zero balance and no prior platform payments can join a prepaid distributor": "Only an account or organization with zero balance and no prior platform payments can join a prepaid distributor",
   "Let new or zero-balance accounts with no prior platform payments join as your prepaid customers, by email invitation or with your join link.": "Let new or zero-balance accounts with no prior platform payments join as your prepaid customers, by email invitation or with your join link.",

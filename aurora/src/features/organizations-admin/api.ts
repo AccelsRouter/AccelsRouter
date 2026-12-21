@@ -63,6 +63,7 @@ export async function getResellerRouting(
 export async function setResellerRouting(
   orgId: number,
   payload: {
+    config_version?: number
     channel_ids: number[]
     rules: ResellerRoutingRule[]
     fallback: boolean
@@ -375,6 +376,7 @@ export async function adminUserOrgRelations(
 }
 
 export type DistributionImpact = {
+  config_version: number
   models: string[]
   allowed: string[] | null
   selected: string[] | null

@@ -49,6 +49,7 @@ export function DistributionAlerts(props: {
 }
 
 export function ImpactDialog(props: {
+  stale?: boolean
   data: DistributionImpact
   cancel: () => void
   save: () => void
@@ -80,6 +81,11 @@ export function ImpactDialog(props: {
         { children: count(impact.children), customers: count(impact.customers) }
       )}
     >
+      {props.stale && (
+        <p role='alert' className='text-destructive text-sm'>
+          {t('Settings changed. Review the latest differences before saving.')}
+        </p>
+      )}
       <div className='flex flex-wrap items-center gap-3 text-sm'>
         <span>
           {t('Added')} · {count(added.size)}

@@ -147,6 +147,7 @@ func AdminCreateOrganization(c *gin.Context) {
 }
 
 type adminUpdateOrgRequest struct {
+	Routing         *setResellerRoutingRequest      `json:"routing"`
 	ManageChildren  *bool                           `json:"manage_children"`
 	ModelScope      *string                         `json:"model_scope"`
 	ConfigVersion   *int64                          `json:"config_version"`
@@ -300,11 +301,19 @@ func AdminUpdateOrganization(c *gin.Context) {
 		fields["pending_percent"] = 0
 		fields["pending_models"] = ""
 	}
-	if len(fields) == 0 {
+	var route *model.ResellerRouting
+	if req.Routing != nil {
+		if before.Type != model.OrgTypeReseller || req.ConfigVersion == nil {
+			distributorFailure(c, model.ErrDistributor)
+			return
+		}
+		route = req.Routing.config(id)
+	}
+	if len(fields) == 0 && route == nil {
 		common.ApiSuccess(c, nil)
 		return
 	}
-	if err := model.UpdateOrganizationVersion(id, req.ConfigVersion, fields); err != nil {
+	if err := model.UpdateDistributorConfig(id, req.ConfigVersion, fields, route); err != nil {
 		common.ApiError(c, err)
 		return
 	}

@@ -72,13 +72,11 @@ export function CreditOrgDialog(props: {
   const usd = Number(dollars) || 0
   const amount = quotaFromUSD(usd)
   const current = org?.wallet_quota ?? 0
-  const resulting =
-    op === 'add'
-      ? current + amount
-      : op === 'reduce'
-        ? current - amount
-        : amount
-
+  const resulting = {
+    add: current + amount,
+    reduce: current - amount,
+    set: amount,
+  }[op]
   const mutation = useMutation({
     mutationFn: () =>
       creditOrganization(org!.id, {

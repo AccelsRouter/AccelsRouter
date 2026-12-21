@@ -1,6 +1,10 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { initialChannels, selectedRouting } from './reseller-model-routing'
+import {
+  initialChannels,
+  selectedRouting,
+  needsBoundChannel,
+} from './reseller-model-routing'
 import type { ResellerUpstreamOffer } from './types'
 
 const live: ResellerUpstreamOffer = {
@@ -53,4 +57,12 @@ test('save drops removed and vanished routes and reports all uncovered selection
       },
     ],
   })
+})
+
+test('strict routing requires private coverage while fallback permits a server preview', () => {
+  assert.equal(needsBoundChannel(false, ['chat'], 1, 1), true)
+  assert.equal(needsBoundChannel(false, [], 1, 0), true)
+  assert.equal(needsBoundChannel(false, [], 1, 1), false)
+  assert.equal(needsBoundChannel(true, ['chat'], 1, 1), false)
+  assert.equal(needsBoundChannel(true, ['chat'], 1, 0), false)
 })

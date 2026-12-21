@@ -626,20 +626,16 @@ func affordableDistributorModels(parent, reseller *model.Organization, catalog [
 }
 
 func distributorRouteCatalog(reseller *model.Organization, group string) []string {
+	var cfg *model.ResellerRouting
 	if setting.ResellerRoutingEnabled {
-		if cfg := model.GetResellerRoutingCached(model.DistributorRouteID(reseller.Id, reseller.ParentResellerId)); cfg != nil && len(cfg.ChannelIdList) > 0 && !cfg.Fallback {
-			if effective, _, err := model.ResellerEffectiveModels(reseller, cfg.ChannelIdList, cfg.RuleList); err == nil {
-				return effective
-			}
-			return []string{}
-		}
+		cfg = model.GetResellerRoutingCached(model.DistributorRouteID(reseller.Id, reseller.ParentResellerId))
 	}
-	if group == "" {
-		group = "default"
+	names, err := model.DistributorCatalog(cfg, group)
+	if err != nil {
+		common.SysError("distributor catalog lookup failed: " + err.Error())
+		return []string{}
 	}
-	// Exact-or-prefix, the request-time rule: a "deepseek-" offerable entry
-	// admits every deepseek-* model (see model.OfferableCatalog).
-	return model.OfferableCatalog(model.GetGroupEnabledModels(group), reseller.AllowedModelSet())
+	return model.OfferableCatalog(names, reseller.AllowedModelSet())
 }
 
 // GetMyCustomerModels — GET /api/reseller/customers/:id/models
