@@ -1,5 +1,10 @@
 {
   "translation": {
+    "Set up the invited secondary distributor’s organization and your default purchase rate for them.": "Set up the invited secondary distributor’s organization and your default purchase rate for them.",
+    "Secondary distributor organization name": "Secondary distributor organization name",
+    "This new organization is created for the invitee when they join. It is not your organization name or their username.": "This new organization is created for the invitee when they join. It is not your organization name or their username.",
+    "Secondary distributor default purchase rate (%)": "Secondary distributor default purchase rate (%)",
+    "Based on each model’s list price: 100% is full price, 80% is 80% of list price. This is what the secondary distributor pays you, not the price they charge customers. Models below your cost are unavailable.": "Based on each model’s list price: 100% is full price, 80% is 80% of list price. This is what the secondary distributor pays you, not the price they charge customers. Models below your cost are unavailable.",
     "Secondary distributor invitation": "Secondary distributor invitation",
     "Invite by email": "Invite by email",
     "Existing user ID": "Existing user ID",

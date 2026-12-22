@@ -86,7 +86,7 @@ export function InviteDistributorDialog(props: {
         onOpenChange={setOpen}
         title={t('Invite distributor')}
         desc={t(
-          'The rate is a percentage of list price. Requests below cost are blocked.'
+          'Set up the invited secondary distributor’s organization and your default purchase rate for them.'
         )}
         disabled={
           !isValid || unavailable.length === props.data?.catalog?.length
@@ -148,21 +148,40 @@ export function InviteDistributorDialog(props: {
               )}
             </>
           )}
-          <Label htmlFor={id + 'name'}>{t('Organization name')}</Label>
-          <Input id={id + 'name'} {...form.register('name')} />
+          <Label htmlFor={id + 'name'}>
+            {t('Secondary distributor organization name')}
+          </Label>
+          <Input
+            id={id + 'name'}
+            aria-describedby={id + 'name-help'}
+            {...form.register('name')}
+          />
+          <p id={id + 'name-help'} className='text-muted-foreground text-xs'>
+            {t(
+              'This new organization is created for the invitee when they join. It is not your organization name or their username.'
+            )}
+          </p>
           {errors.name && (
             <p role='alert' className='text-destructive text-xs'>
               {t('Use 3–64 letters, digits, spaces, underscores or hyphens.')}
             </p>
           )}
-          <Label htmlFor={id + 'rate'}>{t('Purchase rate (%)')}</Label>
+          <Label htmlFor={id + 'rate'}>
+            {t('Secondary distributor default purchase rate (%)')}
+          </Label>
           <Input
             id={id + 'rate'}
             type='number'
             min={1}
             max={200}
+            aria-describedby={id + 'rate-help'}
             {...form.register('rate')}
           />
+          <p id={id + 'rate-help'} className='text-muted-foreground text-xs'>
+            {t(
+              'Based on each model’s list price: 100% is full price, 80% is 80% of list price. This is what the secondary distributor pays you, not the price they charge customers. Models below your cost are unavailable.'
+            )}
+          </p>
           {errors.rate && (
             <p role='alert' className='text-destructive text-xs'>
               {t('Enter an integer from 1 to 200.')}

@@ -1,5 +1,10 @@
 {
   "translation": {
+    "Set up the invited secondary distributor’s organization and your default purchase rate for them.": "設定受邀二級分銷商的組織，以及您提供給他的預設進價。",
+    "Secondary distributor organization name": "二級分銷商組織名稱",
+    "This new organization is created for the invitee when they join. It is not your organization name or their username.": "受邀人接受邀請時會建立此二級分銷商組織；這不是您的一級組織名稱，也不是受邀人的使用者名稱。",
+    "Secondary distributor default purchase rate (%)": "二級分銷商預設進價比例 (%)",
+    "Based on each model’s list price: 100% is full price, 80% is 80% of list price. This is what the secondary distributor pays you, not the price they charge customers. Models below your cost are unavailable.": "依各模型標準價計算：100% 是原價，80% 是標準價的 80%。這是二級分銷商支付給您的預設進價，不是他向客戶收取的價格；低於您成本的模型不可用。",
     "Secondary distributor invitation": "二級分銷商邀請",
     "Invite by email": "透過電子郵件邀請",
     "Existing user ID": "現有使用者 ID",
