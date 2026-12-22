@@ -86,7 +86,38 @@ func MySubResellers(c *gin.Context) {
 			return
 		}
 	}
-	common.ApiSuccess(c, gin.H{"children": rows, "pending": pending, "manage_children": p.ManageChildren, "wallet_quota": p.WalletQuota, "catalog": resellerOfferableModels(p, "default"), "rates": model.ParseWholesaleRatios(p.WholesaleRatios)})
+	catalog := resellerOfferableModels(p, "default")
+	channels, err := model.DistributorChannels(distributorRouting(p), []string{"default"})
+	if err != nil {
+		distributorFailure(c, err)
+		return
+	}
+	sources, err := model.DistributorModelSources(channels, catalog)
+	if err != nil {
+		distributorFailure(c, err)
+		return
+	}
+	rates := model.ParseWholesaleRatios(p.WholesaleRatios)
+	type costRange struct {
+		Min float64 `json:"min"`
+		Max float64 `json:"max"`
+	}
+	costRanges := make(map[string]costRange, len(catalog))
+	for _, name := range catalog {
+		available := sources[strings.ToLower(name)]
+		if len(available) == 0 {
+			available = []string{""}
+		}
+		first := model.SourceWholesaleRatio(name, available[0], rates)
+		cost := costRange{Min: first, Max: first}
+		for _, source := range available[1:] {
+			rate := model.SourceWholesaleRatio(name, source, rates)
+			cost.Min = min(cost.Min, rate)
+			cost.Max = max(cost.Max, rate)
+		}
+		costRanges[name] = cost
+	}
+	common.ApiSuccess(c, gin.H{"children": rows, "pending": pending, "manage_children": p.ManageChildren, "wallet_quota": p.WalletQuota, "catalog": catalog, "rates": rates, "cost_ranges": costRanges})
 }
 
 func CancelDistributorOffer(c *gin.Context) {

@@ -1,5 +1,8 @@
 {
   "translation": {
+    "Your purchase cost (available models and sources)": "你的进价范围（可用模型及来源）",
+    "Secondary distributor’s default purchase rate": "给二级分销商的默认报价",
+    "Costs vary by model and source; the secondary rate is a default quote, not your cost or the customer price.": "进价随模型和来源变化；给二级的比例是默认报价，不等于你的进价，也不是最终客户售价。",
     "Set up the invited secondary distributor’s organization and your default purchase rate for them.": "设置受邀二级分销商的组织，以及你给他的默认进价。",
     "Secondary distributor organization name": "二级分销商组织名称",
     "This new organization is created for the invitee when they join. It is not your organization name or their username.": "受邀人接受邀请时会创建此二级分销商组织；这不是你的一级组织名称，也不是受邀人的用户名。",

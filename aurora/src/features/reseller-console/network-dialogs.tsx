@@ -2,11 +2,13 @@ import { useId, useState } from 'react'
 import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { toIntlLocale } from '@/i18n/languages'
 import { Plus } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import { v4 as uuid } from 'uuid'
 import { formatQuotaWithCurrency, quotaFromUSD } from '@/lib/currency'
+import { formatNumber } from '@/lib/format'
 import { handleServerError } from '@/lib/handle-server-error'
 import { ratioForModel } from '@/lib/wholesale-ratio'
 import { Button } from '@/components/ui/button'
@@ -28,6 +30,43 @@ import {
   type InviteFields,
   type AmountFields,
 } from './lib/distributor-forms'
+
+export function InvitePriceComparison(props: {
+  costRanges?: Record<string, { min: number; max: number }>
+  quote: number
+}) {
+  const { t, i18n } = useTranslation()
+  const locale = toIntlLocale(i18n.resolvedLanguage || i18n.language)
+  const ranges = Object.values(props.costRanges ?? {}).filter(
+    (range) => Number.isFinite(range.min) && Number.isFinite(range.max)
+  )
+  const min = Math.min(...ranges.map((range) => range.min))
+  const max = Math.max(...ranges.map((range) => range.max))
+  const cost = ranges.length
+    ? `${formatNumber(min * 100, locale)}%${min === max ? '' : `–${formatNumber(max * 100, locale)}%`}`
+    : '—'
+  const quote = Number.isFinite(props.quote)
+    ? `${formatNumber(props.quote, locale)}%`
+    : '—'
+
+  return (
+    <div className='bg-muted/40 grid gap-1.5 rounded-md border p-3 text-sm'>
+      <div className='flex items-center justify-between gap-2'>
+        <span>{t('Your purchase cost (available models and sources)')}</span>
+        <strong className='tabular-nums'>{cost}</strong>
+      </div>
+      <div className='flex items-center justify-between gap-2'>
+        <span>{t('Secondary distributor’s default purchase rate')}</span>
+        <strong className='tabular-nums'>{quote}</strong>
+      </div>
+      <p className='text-muted-foreground text-xs'>
+        {t(
+          'Costs vary by model and source; the secondary rate is a default quote, not your cost or the customer price.'
+        )}
+      </p>
+    </div>
+  )
+}
 
 export function InviteDistributorDialog(props: {
   id: number
@@ -187,6 +226,10 @@ export function InviteDistributorDialog(props: {
               {t('Enter an integer from 1 to 200.')}
             </p>
           )}
+          <InvitePriceComparison
+            costRanges={props.data?.cost_ranges}
+            quote={percent}
+          />
           <p className='text-sm'>
             {t('Available models')} · {catalog.length - unavailable.length} /{' '}
             {catalog.length}

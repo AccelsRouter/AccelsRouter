@@ -1,8 +1,13 @@
+import { createElement } from 'react'
 import en from '@/i18n/locales/en.json'
 import zhTW from '@/i18n/locales/zh-TW.json'
 import zh from '@/i18n/locales/zh.json'
+import { createInstance } from 'i18next'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import { renderToStaticMarkup } from 'react-dom/server'
+import { I18nextProvider } from 'react-i18next'
+import { InvitePriceComparison } from '../network-dialogs'
 
 const nameKey = 'Secondary distributor organization name'
 const nameHelpKey =
@@ -29,4 +34,41 @@ test('invitation explains the purchase rate without claiming to set customer pri
     assert.match(explanation, /80%/)
     assert.match(explanation, /客户|客戶/)
   }
+})
+
+test('invitation compares active source cost 80–90% with a separate 100% secondary quote', async () => {
+  const i18n = createInstance()
+  await i18n.init({
+    lng: 'en',
+    resources: { en: { translation: en.translation } },
+  })
+  const markup = renderToStaticMarkup(
+    createElement(
+      I18nextProvider,
+      { i18n },
+      createElement(InvitePriceComparison, {
+        costRanges: { chat: { min: 0.8, max: 0.9 } },
+        quote: 100,
+      })
+    )
+  )
+  assert.match(markup, /Your purchase cost.*80%–90%/s)
+  assert.match(markup, /Secondary distributor’s default purchase rate.*100%/s)
+})
+
+test('invitation does not invent a cost range when no active models are available', async () => {
+  const i18n = createInstance()
+  await i18n.init({
+    lng: 'en',
+    resources: { en: { translation: en.translation } },
+  })
+  const markup = renderToStaticMarkup(
+    createElement(
+      I18nextProvider,
+      { i18n },
+      createElement(InvitePriceComparison, { costRanges: {}, quote: 80 })
+    )
+  )
+  assert.match(markup, /Your purchase cost.*—/s)
+  assert.match(markup, /Secondary distributor’s default purchase rate.*80%/s)
 })

@@ -1206,6 +1206,7 @@ export type DistributorNetworkData = {
   wallet_quota: number
   catalog: string[]
   rates: Record<string, number>
+  cost_ranges?: Record<string, { min: number; max: number }>
 }
 export async function distributorOffers(): Promise<DistributorOffer[]> {
   return unwrap(
