@@ -74,6 +74,34 @@ async function fetchLogStats<T>(
 // Common Log APIs
 // ============================================================================
 
+export type UsageBodySummary = {
+  content_type: string
+  bytes: number
+  structure?: unknown
+  omitted?: 'empty' | 'binary' | 'size_limit' | 'non_json'
+}
+
+export type UsageBodyRecord = {
+  request: UsageBodySummary
+  response: UsageBodySummary
+  status: number
+}
+
+export async function getUsageBodyStructure(
+  requestId: string,
+  signal?: AbortSignal
+): Promise<UsageBodyRecord | null> {
+  const response = await api.get<{
+    success: boolean
+    message?: string
+    data: UsageBodyRecord | null
+  }>(`/api/log/body-structure/${encodeURIComponent(requestId)}`, { signal })
+  if (!response.data.success) {
+    throw createServerError(response.data, 'Failed to load body structures')
+  }
+  return response.data.data
+}
+
 export const getAllLogs = (params: GetLogsParams = {}) =>
   fetchLogs('/api/log', params, true)
 

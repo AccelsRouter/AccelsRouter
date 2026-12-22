@@ -116,6 +116,8 @@ export function auditFieldLabel(key: string, t: TFunction): string {
       return t('IP Whitelist (supports CIDR)')
     case 'allow_user_quota_query':
       return t('Allow querying user quota')
+    case 'debug_enabled':
+      return t('Capture body structure')
     case 'auto_groups':
       return t('Auto Group Chain')
     case 'cross_group_retry':

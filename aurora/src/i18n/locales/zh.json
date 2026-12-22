@@ -1,5 +1,18 @@
 {
   "translation": {
+    "Capture body structure": "采集报文结构",
+    "When enabled, calls made with this API key record the field structure of request and response bodies. Values are never stored and each record expires after one hour.": "开启后，使用该 API Key 的请求会记录请求与响应报文的字段结构；不保存字段值，每条记录保留一小时。",
+    "Request body structure": "请求报文结构",
+    "Response body structure": "响应报文结构",
+    "The body is empty": "报文为空",
+    "Binary or multipart body omitted": "二进制或文件上传报文已省略",
+    "Body exceeds the structure capture limit": "报文或结构摘要超出采集上限，已省略",
+    "Non-JSON body omitted": "非 JSON 报文已省略",
+    "Body structures are shown for API keys with the switch on. Values are omitted; arrays and stream events are sampled.": "仅展示已开启开关的 API Key 的报文结构；字段值已省略，数组和流式事件仅保留部分示例。",
+    "Failed to load body structures": "加载报文结构失败",
+    "Body structures unavailable": "暂无报文结构",
+    "Only new HTTP requests are captured. Structures expire after one hour; WebSocket and background task results are not captured.": "仅采集功能开启后的 HTTP 请求，结构保留一小时；不采集 WebSocket 和后台异步任务结果。",
+    "Invalid request ID": "请求 ID 无效",
     "Request secondary distributor management": "申请开通二级分销商管理权限",
     "Secondary distributor management": "二级分销商管理权限",
     "Pending platform review": "等待平台审核",

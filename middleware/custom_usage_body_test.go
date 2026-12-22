@@ -1,0 +1,116 @@
+package middleware
+
+import (
+	"context"
+	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/service"
+	"github.com/gin-gonic/gin"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+func TestUsageBodyStructurePrivacyAndLimits(t *testing.T) {
+	capture := service.NewUsageBodyCapture("application/json; charset=utf-8")
+	payload := `{"model":"private-model","api_key":"private-key","messages":[{"role":"user","content":"private-prompt"},{"role":"assistant","content":"private-output"},{"role":"user","content":"other"}],"temperature":0,"stream":false,"metadata":null}`
+	n, err := capture.Write([]byte(payload))
+	require.NoError(t, err)
+	assert.Equal(t, len(payload), n)
+	summary := capture.Summary()
+	assert.Equal(t, "application/json", summary.ContentType)
+	assert.Equal(t, int64(len(payload)), summary.Bytes)
+	data, err := json.Marshal(summary.Structure)
+	require.NoError(t, err)
+	assert.NotContains(t, string(data), "private-")
+	var fields map[string]any
+	require.NoError(t, json.Unmarshal(data, &fields))
+	assert.Equal(t, "<redacted>", fields["api_key"])
+	assert.Equal(t, "<number>", fields["temperature"])
+	assert.Equal(t, "<boolean>", fields["stream"])
+	assert.Nil(t, fields["metadata"])
+	messages := fields["messages"].([]any)
+	assert.Len(t, messages, 3)
+	assert.Equal(t, "<1 items omitted>", messages[2])
+
+	binary := service.NewUsageBodyCapture("image/png")
+	_, err = binary.Write([]byte("private-image"))
+	require.NoError(t, err)
+	assert.Equal(t, "binary", binary.Summary().Omitted)
+	assert.Nil(t, binary.Summary().Structure)
+	large := service.NewUsageBodyCapture("application/json")
+	_, err = large.Write([]byte(strings.Repeat("x", (2<<20)+1)))
+	require.NoError(t, err)
+	assert.Equal(t, "size_limit", large.Summary().Omitted)
+	invalid := service.NewUsageBodyCapture("text/plain")
+	_, err = invalid.Write([]byte("private-error"))
+	require.NoError(t, err)
+	assert.Equal(t, "non_json", invalid.Summary().Omitted)
+}
+
+func TestUsageBodyMiddlewarePreservesHTTPAndStream(t *testing.T) {
+	redisEnabled := common.RedisEnabled
+	common.RedisEnabled = false
+	t.Cleanup(func() { common.RedisEnabled = redisEnabled })
+	requestBody := `{"model":"private-model","messages":[{"content":"private-input"}]}`
+	for _, stream := range []bool{false, true} {
+		t.Run(map[bool]string{false: "json", true: "stream"}[stream], func(t *testing.T) {
+			requestID := common.NewRequestId()
+			response := `{"choices":[{"message":{"content":"private-output"}}]}`
+			if stream {
+				response = "data: {\"choices\":[{\"delta\":{\"content\":\"private-output\"}}]}\r\n\r\ndata: {\"usage\":{\"completion_tokens\":1}}\n\ndata: [DONE]\n\n"
+			}
+			engine := gin.New()
+			engine.Use(UsageBodyStructure())
+			engine.POST("/v1/chat/completions", func(c *gin.Context) {
+				c.Set("id", 1)
+				c.Set("token_id", 1)
+				c.Set(common.UsageBodyDebugKey, true)
+				c.Set(common.RequestIdKey, requestID)
+				body, err := io.ReadAll(c.Request.Body)
+				require.NoError(t, err)
+				assert.Equal(t, requestBody, string(body))
+				c.Header("Content-Type", "application/json")
+				if stream {
+					c.Header("Content-Type", "text/event-stream")
+				}
+				for _, part := range []string{response[:7], response[7:]} {
+					_, err := c.Writer.WriteString(part)
+					require.NoError(t, err)
+					c.Writer.Flush()
+				}
+			})
+			recorder := httptest.NewRecorder()
+			request := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", strings.NewReader(requestBody))
+			request.Header.Set("Content-Type", "application/json")
+			engine.ServeHTTP(recorder, request)
+			assert.Equal(t, response, recorder.Body.String())
+			assert.Equal(t, http.StatusOK, recorder.Code)
+			// Recording is asynchronous, so wait for the worker instead of
+			// assuming the record is visible as soon as the handler returns.
+			var record *service.UsageBodyRecord
+			require.Eventually(t, func() bool {
+				stored, err := service.GetUsageBodyRecord(context.Background(), requestID)
+				if err != nil {
+					return false
+				}
+				record = stored
+				return stored != nil
+			}, 5*time.Second, 10*time.Millisecond)
+			encoded, err := json.Marshal(record)
+			require.NoError(t, err)
+			assert.NotContains(t, string(encoded), "private-")
+			if stream {
+				assert.Contains(t, string(encoded), "sampled_events")
+				assert.Contains(t, string(encoded), "completion_tokens")
+				assert.Contains(t, string(encoded), `"done":true`)
+			}
+		})
+	}
+}

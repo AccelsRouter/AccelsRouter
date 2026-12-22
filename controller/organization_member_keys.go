@@ -22,6 +22,7 @@ import (
 // limit is optional: on create, an absent field means "unlimited / never /
 // all callable models"; on update, an absent field is left unchanged.
 type orgKeyRequest struct {
+	DebugEnabled       *bool    `json:"debug_enabled"` // Fork: defaults off; absent updates preserve it.
 	Name               *string  `json:"name"`
 	UnlimitedQuota     *bool    `json:"unlimited_quota"`
 	RemainQuota        *int     `json:"remain_quota"`
@@ -62,6 +63,9 @@ func orgCallableModels(org *model.Organization) []string {
 // applyOrgKeyRequest validates req against the org's callable catalog and
 // writes it onto token. Quota bounds mirror the personal-key rules.
 func applyOrgKeyRequest(token *model.Token, req orgKeyRequest, callable []string) error {
+	if req.DebugEnabled != nil { // Fork: per-key diagnostics.
+		token.DebugEnabled = *req.DebugEnabled
+	}
 	if req.Name != nil {
 		name := strings.TrimSpace(*req.Name)
 		if name == "" {
@@ -230,6 +234,7 @@ func listOrgKeys(c *gin.Context, orgId, ownerUserId int) {
 				"status":               tk.Status,
 				"key_masked":           "sk-" + maskChannelKey(tk.Key),
 				"unlimited_quota":      tk.UnlimitedQuota,
+				"debug_enabled":        tk.DebugEnabled,
 				"remain_quota":         tk.RemainQuota,
 				"used_quota":           tk.UsedQuota,
 				"expired_time":         tk.ExpiredTime,
