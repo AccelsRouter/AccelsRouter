@@ -1,5 +1,18 @@
 {
   "translation": {
+    "Capture body structure": "Capture body structure",
+    "When enabled, calls made with this API key record the field structure of request and response bodies. Values are never stored and each record expires after one hour.": "When enabled, calls made with this API key record the field structure of request and response bodies. Values are never stored and each record expires after one hour.",
+    "Request body structure": "Request body structure",
+    "Response body structure": "Response body structure",
+    "The body is empty": "The body is empty",
+    "Binary or multipart body omitted": "Binary or multipart body omitted",
+    "Body exceeds the structure capture limit": "Body exceeds the structure capture limit",
+    "Non-JSON body omitted": "Non-JSON body omitted",
+    "Body structures are shown for API keys with the switch on. Values are omitted; arrays and stream events are sampled.": "Body structures are shown for API keys with the switch on. Values are omitted; arrays and stream events are sampled.",
+    "Failed to load body structures": "Failed to load body structures",
+    "Body structures unavailable": "Body structures unavailable",
+    "Only new HTTP requests are captured. Structures expire after one hour; WebSocket and background task results are not captured.": "Only new HTTP requests are captured. Structures expire after one hour; WebSocket and background task results are not captured.",
+    "Invalid request ID": "Invalid request ID",
     "Models synced: {{added}} added, {{linked}} linked, {{removed}} removed.": "Models synced: {{added}} added, {{linked}} linked, {{removed}} removed.",
     "Sync with the channel model list. Removed channel models are deleted; existing terms and other channels are preserved.": "Sync with the channel model list. Removed channel models are deleted; existing terms and other channels are preserved.",
     "Sync channel {{name}}? Models no longer in this channel will be deleted, including their contract links. Existing discounts and tested status will be kept. Other channels and unrelated manual models are unchanged. An empty channel list removes all models linked to it.": "Sync channel {{name}}? Models no longer in this channel will be deleted, including their contract links. Existing discounts and tested status will be kept. Other channels and unrelated manual models are unchanged. An empty channel list removes all models linked to it.",

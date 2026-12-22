@@ -1,5 +1,18 @@
 {
   "translation": {
+    "Capture body structure": "擷取本文結構",
+    "When enabled, calls made with this API key record the field structure of request and response bodies. Values are never stored and each record expires after one hour.": "開啟後，使用此 API Key 的請求會記錄請求與回應本文的欄位結構；不儲存欄位值，每筆記錄保留一小時。",
+    "Request body structure": "請求本文結構",
+    "Response body structure": "回應本文結構",
+    "The body is empty": "本文為空",
+    "Binary or multipart body omitted": "已省略二進位或檔案上傳本文",
+    "Body exceeds the structure capture limit": "本文或結構摘要超出擷取上限，已省略",
+    "Non-JSON body omitted": "已省略非 JSON 本文",
+    "Body structures are shown for API keys with the switch on. Values are omitted; arrays and stream events are sampled.": "僅顯示已開啟開關的 API Key 的本文結構；欄位值已省略，陣列和串流事件僅保留部分範例。",
+    "Failed to load body structures": "載入本文結構失敗",
+    "Body structures unavailable": "暫無本文結構",
+    "Only new HTTP requests are captured. Structures expire after one hour; WebSocket and background task results are not captured.": "僅擷取功能啟用後的 HTTP 請求，結構保留一小時；不擷取 WebSocket 和背景非同步工作結果。",
+    "Invalid request ID": "請求 ID 無效",
     "Models synced: {{added}} added, {{linked}} linked, {{removed}} removed.": "模型同步完成：新增 {{added}} 個，關聯 {{linked}} 個，刪除 {{removed}} 個。",
     "Sync with the channel model list. Removed channel models are deleted; existing terms and other channels are preserved.": "依渠道目前模型清單同步，刪除已下架模型；保留現有模型的手動資訊，不影響其他渠道。",
     "Sync channel {{name}}? Models no longer in this channel will be deleted, including their contract links. Existing discounts and tested status will be kept. Other channels and unrelated manual models are unchanged. An empty channel list removes all models linked to it.": "確認同步渠道 {{name}}？將刪除該渠道已下架的模型及其合約關聯，保留仍存在模型的折扣、已測試狀態等資訊。其他渠道和未關聯的手動模型不變。渠道清單為空時，將刪除所有關聯該渠道的模型。",

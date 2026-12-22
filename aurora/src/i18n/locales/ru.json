@@ -1,5 +1,18 @@
 {
   "translation": {
+    "Capture body structure": "Записывать структуру тел",
+    "When enabled, calls made with this API key record the field structure of request and response bodies. Values are never stored and each record expires after one hour.": "Если включено, запросы с этим API-ключом сохраняют структуру полей тел запроса и ответа. Значения не сохраняются, каждая запись живёт один час.",
+    "Request body structure": "Структура тела запроса",
+    "Response body structure": "Структура тела ответа",
+    "The body is empty": "Тело пустое",
+    "Binary or multipart body omitted": "Двоичное или multipart-тело опущено",
+    "Body exceeds the structure capture limit": "Тело или его структура превышает лимит захвата",
+    "Non-JSON body omitted": "Тело не в формате JSON опущено",
+    "Body structures are shown for API keys with the switch on. Values are omitted; arrays and stream events are sampled.": "Структуры показываются для API-ключей с включённой опцией. Значения опущены; массивы и события потока показаны выборочно.",
+    "Failed to load body structures": "Не удалось загрузить структуры тела",
+    "Body structures unavailable": "Структуры тела недоступны",
+    "Only new HTTP requests are captured. Structures expire after one hour; WebSocket and background task results are not captured.": "Сохраняются только новые HTTP-запросы на один час. WebSocket и результаты фоновых задач не сохраняются.",
+    "Invalid request ID": "Недопустимый идентификатор запроса",
     "Models synced: {{added}} added, {{linked}} linked, {{removed}} removed.": "Модели синхронизированы: добавлено {{added}}, привязано {{linked}}, удалено {{removed}}.",
     "Sync with the channel model list. Removed channel models are deleted; existing terms and other channels are preserved.": "Синхронизация со списком моделей канала. Удалённые из канала модели убираются; текущие условия и другие каналы сохраняются.",
     "Sync channel {{name}}? Models no longer in this channel will be deleted, including their contract links. Existing discounts and tested status will be kept. Other channels and unrelated manual models are unchanged. An empty channel list removes all models linked to it.": "Синхронизировать канал {{name}}? Отсутствующие в канале модели и их связи с договорами будут удалены. Скидки и статус проверки сохранятся. Другие каналы и несвязанные ручные модели не изменятся. Пустой список удаляет все модели этого канала.",

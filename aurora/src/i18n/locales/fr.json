@@ -1,5 +1,18 @@
 {
   "translation": {
+    "Capture body structure": "Capturer la structure des corps",
+    "When enabled, calls made with this API key record the field structure of request and response bodies. Values are never stored and each record expires after one hour.": "Une fois activé, les appels effectués avec cette clé API enregistrent la structure des champs des corps de requête et de réponse. Les valeurs ne sont jamais stockées et chaque enregistrement expire au bout d'une heure.",
+    "Request body structure": "Structure du corps de la requête",
+    "Response body structure": "Structure du corps de la réponse",
+    "The body is empty": "Le corps est vide",
+    "Binary or multipart body omitted": "Corps binaire ou multipart omis",
+    "Body exceeds the structure capture limit": "Le corps ou son résumé dépasse la limite de capture",
+    "Non-JSON body omitted": "Corps non JSON omis",
+    "Body structures are shown for API keys with the switch on. Values are omitted; arrays and stream events are sampled.": "Les structures sont affichées pour les clés API dont l'option est activée. Valeurs omises ; tableaux et événements de flux échantillonnés.",
+    "Failed to load body structures": "Échec du chargement des structures",
+    "Body structures unavailable": "Structures indisponibles",
+    "Only new HTTP requests are captured. Structures expire after one hour; WebSocket and background task results are not captured.": "Seules les nouvelles requêtes HTTP sont capturées, pendant une heure. Les résultats WebSocket et des tâches en arrière-plan sont exclus.",
+    "Invalid request ID": "Identifiant de requête invalide",
     "Models synced: {{added}} added, {{linked}} linked, {{removed}} removed.": "Modèles synchronisés : {{added}} ajoutés, {{linked}} liés, {{removed}} supprimés.",
     "Sync with the channel model list. Removed channel models are deleted; existing terms and other channels are preserved.": "Synchronisez avec la liste du canal. Les modèles retirés sont supprimés ; les conditions existantes et les autres canaux sont préservés.",
     "Sync channel {{name}}? Models no longer in this channel will be deleted, including their contract links. Existing discounts and tested status will be kept. Other channels and unrelated manual models are unchanged. An empty channel list removes all models linked to it.": "Synchroniser le canal {{name}} ? Les modèles absents du canal seront supprimés avec leurs liens contractuels. Les remises et le statut de test existants sont conservés. Les autres canaux et les modèles manuels non liés restent inchangés. Une liste vide supprime tous les modèles liés à ce canal.",

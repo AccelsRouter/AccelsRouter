@@ -1,5 +1,18 @@
 {
   "translation": {
+    "Capture body structure": "Ghi cấu trúc nội dung",
+    "When enabled, calls made with this API key record the field structure of request and response bodies. Values are never stored and each record expires after one hour.": "Khi bật, các lời gọi dùng API key này sẽ ghi cấu trúc trường của nội dung yêu cầu và phản hồi. Giá trị không được lưu và mỗi bản ghi hết hạn sau một giờ.",
+    "Request body structure": "Cấu trúc nội dung yêu cầu",
+    "Response body structure": "Cấu trúc nội dung phản hồi",
+    "The body is empty": "Nội dung trống",
+    "Binary or multipart body omitted": "Đã bỏ qua nội dung nhị phân hoặc multipart",
+    "Body exceeds the structure capture limit": "Nội dung hoặc bản tóm tắt cấu trúc vượt giới hạn thu thập",
+    "Non-JSON body omitted": "Đã bỏ qua nội dung không phải JSON",
+    "Body structures are shown for API keys with the switch on. Values are omitted; arrays and stream events are sampled.": "Chỉ hiển thị cấu trúc cho các API key đã bật tùy chọn. Giá trị bị bỏ qua; mảng và sự kiện luồng chỉ giữ một số mẫu.",
+    "Failed to load body structures": "Không thể tải cấu trúc nội dung",
+    "Body structures unavailable": "Không có cấu trúc nội dung",
+    "Only new HTTP requests are captured. Structures expire after one hour; WebSocket and background task results are not captured.": "Chỉ thu thập yêu cầu HTTP mới và giữ cấu trúc một giờ. Không thu thập WebSocket hoặc kết quả tác vụ nền.",
+    "Invalid request ID": "ID yêu cầu không hợp lệ",
     "Models synced: {{added}} added, {{linked}} linked, {{removed}} removed.": "Đã đồng bộ mô hình: thêm {{added}}, liên kết {{linked}}, xóa {{removed}}.",
     "Sync with the channel model list. Removed channel models are deleted; existing terms and other channels are preserved.": "Đồng bộ với danh sách mô hình của kênh. Xóa mô hình không còn trong kênh; giữ thông tin hiện có và các kênh khác.",
     "Sync channel {{name}}? Models no longer in this channel will be deleted, including their contract links. Existing discounts and tested status will be kept. Other channels and unrelated manual models are unchanged. An empty channel list removes all models linked to it.": "Đồng bộ kênh {{name}}? Mô hình không còn trong kênh và liên kết hợp đồng của chúng sẽ bị xóa. Giữ mức chiết khấu và trạng thái kiểm tra hiện có. Không thay đổi các kênh khác và mô hình nhập tay không liên quan. Danh sách trống sẽ xóa tất cả mô hình liên kết với kênh này.",
