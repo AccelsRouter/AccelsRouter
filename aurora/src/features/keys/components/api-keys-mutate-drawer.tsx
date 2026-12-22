@@ -780,11 +780,11 @@ export function ApiKeysMutateDrawer({
                         <FormItem className={sideDrawerSwitchItemClassName()}>
                           <div className='flex flex-col gap-0.5'>
                             <FormLabel className='text-sm'>
-                              {t('Capture body structure')}
+                              {t('Enable debug')}
                             </FormLabel>
                             <FormDescription className='text-xs'>
                               {t(
-                                'When enabled, calls made with this API key record the field structure of request and response bodies. Values are never stored and each record expires after one hour.'
+                                'Debug for this API key. It records the field structure of request and response bodies; prompts, message content and credentials are masked, other values are kept, and each record expires after one hour.'
                               )}
                             </FormDescription>
                           </div>

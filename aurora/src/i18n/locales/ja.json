@@ -1,14 +1,14 @@
 {
   "translation": {
-    "Capture body structure": "本文の構造を記録",
-    "When enabled, calls made with this API key record the field structure of request and response bodies. Values are never stored and each record expires after one hour.": "有効にすると、この API キーでのリクエストはリクエスト本文とレスポンス本文のフィールド構造のみを記録します。値は保存されず、記録は 1 時間で失効します。",
+    "Enable debug": "デバッグを有効化",
+    "Debug for this API key. It records the field structure of request and response bodies; prompts, message content and credentials are masked, other values are kept, and each record expires after one hour.": "この API キーのデバッグを有効にします。リクエスト本文とレスポンス本文のフィールド構造を記録し、プロンプト・メッセージ内容・認証情報はマスクし、それ以外の値は保持します。記録は 1 時間で失効します。",
     "Request body structure": "リクエスト本文の構造",
     "Response body structure": "レスポンス本文の構造",
     "The body is empty": "本文は空です",
     "Binary or multipart body omitted": "バイナリまたはマルチパート本文は省略されています",
     "Body exceeds the structure capture limit": "本文または構造の要約が取得上限を超えています",
     "Non-JSON body omitted": "JSON 以外の本文は省略されています",
-    "Body structures are shown for API keys with the switch on. Values are omitted; arrays and stream events are sampled.": "スイッチを有効にした API キーの構造のみを表示します。値は省略し、配列とストリームイベントは一部のみ表示します。",
+    "Body structures are shown for API keys with debug on. Prompts, message content and credentials are masked; arrays and stream events are sampled.": "デバッグを有効にした API キーの構造のみを表示します。プロンプト・メッセージ内容・認証情報はマスクし、配列とストリームイベントは一部のみ表示します。",
     "Failed to load body structures": "本文の構造を読み込めませんでした",
     "Body structures unavailable": "本文の構造は利用できません",
     "Only new HTTP requests are captured. Structures expire after one hour; WebSocket and background task results are not captured.": "新しい HTTP リクエストのみ取得し、構造は1時間保持します。WebSocket とバックグラウンドタスクの結果は取得しません。",

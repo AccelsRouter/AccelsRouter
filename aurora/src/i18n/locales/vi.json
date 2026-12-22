@@ -1,14 +1,14 @@
 {
   "translation": {
-    "Capture body structure": "Ghi cấu trúc nội dung",
-    "When enabled, calls made with this API key record the field structure of request and response bodies. Values are never stored and each record expires after one hour.": "Khi bật, các lời gọi dùng API key này sẽ ghi cấu trúc trường của nội dung yêu cầu và phản hồi. Giá trị không được lưu và mỗi bản ghi hết hạn sau một giờ.",
+    "Enable debug": "Bật gỡ lỗi",
+    "Debug for this API key. It records the field structure of request and response bodies; prompts, message content and credentials are masked, other values are kept, and each record expires after one hour.": "Bật gỡ lỗi cho API key này. Hệ thống ghi cấu trúc trường của nội dung yêu cầu và phản hồi; prompt, nội dung tin nhắn và thông tin xác thực được che, các giá trị khác được giữ lại, mỗi bản ghi hết hạn sau một giờ.",
     "Request body structure": "Cấu trúc nội dung yêu cầu",
     "Response body structure": "Cấu trúc nội dung phản hồi",
     "The body is empty": "Nội dung trống",
     "Binary or multipart body omitted": "Đã bỏ qua nội dung nhị phân hoặc multipart",
     "Body exceeds the structure capture limit": "Nội dung hoặc bản tóm tắt cấu trúc vượt giới hạn thu thập",
     "Non-JSON body omitted": "Đã bỏ qua nội dung không phải JSON",
-    "Body structures are shown for API keys with the switch on. Values are omitted; arrays and stream events are sampled.": "Chỉ hiển thị cấu trúc cho các API key đã bật tùy chọn. Giá trị bị bỏ qua; mảng và sự kiện luồng chỉ giữ một số mẫu.",
+    "Body structures are shown for API keys with debug on. Prompts, message content and credentials are masked; arrays and stream events are sampled.": "Chỉ hiển thị cấu trúc cho các API key đã bật gỡ lỗi. Prompt, nội dung tin nhắn và thông tin xác thực được che; mảng và sự kiện luồng chỉ giữ một số mẫu.",
     "Failed to load body structures": "Không thể tải cấu trúc nội dung",
     "Body structures unavailable": "Không có cấu trúc nội dung",
     "Only new HTTP requests are captured. Structures expire after one hour; WebSocket and background task results are not captured.": "Chỉ thu thập yêu cầu HTTP mới và giữ cấu trúc một giờ. Không thu thập WebSocket hoặc kết quả tác vụ nền.",

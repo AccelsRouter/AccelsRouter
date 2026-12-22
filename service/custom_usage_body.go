@@ -34,9 +34,12 @@ const (
 	usageBodyWorkers    = 2
 	usageBodyQueueDepth = 128
 	usageBodyQueueBytes = 64 << 20
+
+	// Longest identifier kept verbatim; anything longer becomes a length marker.
+	usageBodyValueLimit = 128
 )
 
-// UsageBodySummary contains structural placeholders, never original scalar values.
+// UsageBodySummary contains sampled body structures with content and credentials masked.
 type UsageBodySummary struct {
 	ContentType string `json:"content_type"`
 	Bytes       int64  `json:"bytes"`
@@ -236,10 +239,14 @@ func usageJSONStructure(data []byte) (any, error) {
 		return nil, fmt.Errorf("invalid JSON suffix")
 	}
 	nodes := 0
-	return usageValueStructure(value, 0, &nodes), nil
+	return usageValueStructure(value, 0, &nodes, ""), nil
 }
 
-func usageValueStructure(value any, depth int, nodes *int) any {
+// usageValueStructure keeps values that are useful for debugging (model names,
+// token counts, flags, ids, status codes) and masks only user content and
+// credentials. Masking is field-name based: prompt and file payloads become a
+// length marker, while the surrounding structure stays fully visible.
+func usageValueStructure(value any, depth int, nodes *int, field string) any {
 	(*nodes)++
 	if depth > 8 || *nodes > 600 {
 		return "<structure omitted>"
@@ -263,26 +270,29 @@ func usageValueStructure(value any, depth int, nodes *int) any {
 			}
 			if usageSensitiveField(key) {
 				result[name] = "<redacted>"
-			} else {
-				result[name] = usageValueStructure(typed[key], depth+1, nodes)
+				continue
 			}
+			result[name] = usageValueStructure(typed[key], depth+1, nodes, key)
 		}
 		return result
 	case []any:
 		result := make([]any, 0, min(len(typed), 3))
 		for index := 0; index < min(len(typed), 2); index++ {
-			result = append(result, usageValueStructure(typed[index], depth+1, nodes))
+			result = append(result, usageValueStructure(typed[index], depth+1, nodes, field))
 		}
 		if len(typed) > 2 {
 			result = append(result, fmt.Sprintf("<%d items omitted>", len(typed)-2))
 		}
 		return result
 	case string:
-		return "<string>"
+		if usageContentField(field) || len(typed) > usageBodyValueLimit {
+			return fmt.Sprintf("<text %d chars>", len(typed))
+		}
+		return typed
 	case json.Number:
-		return "<number>"
+		return typed
 	case bool:
-		return "<boolean>"
+		return typed
 	case nil:
 		return nil
 	default:
@@ -290,12 +300,29 @@ func usageValueStructure(value any, depth int, nodes *int) any {
 	}
 }
 
+func usageNormalizeField(key string) string {
+	return strings.NewReplacer("_", "", "-", "", " ", "").Replace(strings.ToLower(key))
+}
+
 func usageSensitiveField(key string) bool {
-	normalized := strings.NewReplacer("_", "", "-", "", " ", "").Replace(strings.ToLower(key))
+	normalized := usageNormalizeField(key)
 	for _, part := range []string{"authorization", "apikey", "password", "secret", "cookie", "accesstoken", "refreshtoken", "credential"} {
 		if strings.Contains(normalized, part) {
 			return true
 		}
+	}
+	return false
+}
+
+// usageContentField reports the text payload field names that must never be
+// stored: prompts and message text. Everything else keeps its value and is only
+// bounded by usageBodyValueLimit. Token counters such as text_tokens or
+// prompt_tokens are deliberately absent.
+func usageContentField(key string) bool {
+	switch usageNormalizeField(key) {
+	case "text", "content", "contents", "prompt", "system", "instruction", "instructions",
+		"input", "outputtext", "completion", "completions", "arguments":
+		return true
 	}
 	return false
 }

@@ -99,7 +99,7 @@ export function BodyStructuresSection(props: {
     <div className='min-w-0 space-y-2'>
       <p className='text-muted-foreground text-xs'>
         {t(
-          'Body structures are shown for API keys with the switch on. Values are omitted; arrays and stream events are sampled.'
+          'Body structures are shown for API keys with debug on. Prompts, message content and credentials are masked; arrays and stream events are sampled.'
         )}
       </p>
       {query.isFetching && (

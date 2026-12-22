@@ -117,7 +117,7 @@ export function auditFieldLabel(key: string, t: TFunction): string {
     case 'allow_user_quota_query':
       return t('Allow querying user quota')
     case 'debug_enabled':
-      return t('Capture body structure')
+      return t('Enable debug')
     case 'auto_groups':
       return t('Auto Group Chain')
     case 'cross_group_retry':
