@@ -48,6 +48,7 @@ var accessTokenRouteRules = map[string]accessTokenRouteRule{
 	"GET /api/perf-metrics/summary":       accessTokenAnyRule,
 	"GET /api/perf-metrics":               accessTokenAnyRule,
 	"GET /api/rankings":                   accessTokenAnyRule,
+	"GET /api/distributor/invitation":     accessTokenSessionRule, // Fork: emailed one-time secret, not a PAT operation.
 	"POST /api/oauth/state":               accessTokenSessionRule,
 	"POST /api/oauth/email/bind/start":    accessTokenScopeRule("account_security:write"),
 	"POST /api/oauth/email/bind/resend":   accessTokenScopeRule("account_security:write"),
@@ -523,6 +524,7 @@ var accessTokenRouteRules = map[string]accessTokenRouteRule{
 	"GET /api/reseller/children":                accessTokenSessionRule,
 	"POST /api/reseller/children":               accessTokenSessionRule,
 	"POST /api/reseller/children/cancel":        accessTokenSessionRule,
+	"POST /api/reseller/children/accept-email":  accessTokenSessionRule,
 	"POST /api/reseller/children/manage":        accessTokenSessionRule,
 	"POST /api/reseller/children/grant":         accessTokenSessionRule,
 }

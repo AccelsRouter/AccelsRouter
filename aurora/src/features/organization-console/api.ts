@@ -1173,6 +1173,7 @@ export async function updateMyResellerLowBalanceThreshold(
 
 export type DistributorOffer = {
   user_id: number
+  email?: string
   id: number
   name: string
   parent_name: string
@@ -1230,13 +1231,40 @@ export async function listSubResellers(): Promise<DistributorNetworkData> {
   )
 }
 
+export type EmailDistributorInvitation = {
+  parent_name: string
+  name: string
+  email: string
+  percent: number
+  expires_at: number
+}
+export async function previewEmailDistributorInvitation(
+  code: string
+): Promise<EmailDistributorInvitation> {
+  return unwrap(
+    await api.get<ApiResp<EmailDistributorInvitation>>(
+      '/api/distributor/invitation',
+      { params: { code } }
+    ),
+    'Distributor operation unavailable'
+  )
+}
+export async function acceptEmailDistributorInvitation(
+  code: string
+): Promise<void> {
+  assertOk(
+    await api.post(childrenUrl + '/accept-email', { code }),
+    'Distributor operation unavailable'
+  )
+}
+
 export async function inviteDistributor(
-  user_id: number,
+  recipient: { user_id: number } | { email: string },
   name: string,
   percent: number
 ): Promise<void> {
   assertOk(
-    await api.post(childrenUrl, { user_id, name, percent }),
+    await api.post(childrenUrl, { ...recipient, name, percent }),
     'Distributor operation unavailable'
   )
 }

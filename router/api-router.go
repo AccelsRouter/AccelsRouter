@@ -79,6 +79,10 @@ func SetApiRouter(router *gin.Engine) {
 		apiRouter.GET("/verify/methods", middleware.UserAuth(), middleware.DisableCache(), controller.GetVerificationMethods)
 		apiRouter.POST("/verify", middleware.UserAuth(), middleware.CriticalRateLimit(), middleware.UserCriticalRateLimit("security-verification"), middleware.DisableCache(), controller.UniversalVerify)
 
+		// Fork: public preview requires the emailed one-time code; acceptance and
+		// creation still require the invited identity (or password registration).
+		apiRouter.GET("/distributor/invitation", middleware.CriticalRateLimit(), middleware.DisableCache(), controller.PreviewEmailDistributorOffer)
+
 		userRoute := apiRouter.Group("/user")
 		{
 			userRoute.POST("/auth/refresh", middleware.SessionCookieOriginGuard(), middleware.CriticalRateLimit(), middleware.DisableCache(), controller.RefreshAuth)
@@ -412,6 +416,7 @@ func SetApiRouter(router *gin.Engine) {
 			resellerRoute.GET("/children", controller.MySubResellers)
 			resellerRoute.POST("/children", middleware.CriticalRateLimit(), middleware.UserCriticalRateLimit("invite"), controller.InviteSubReseller)
 			resellerRoute.POST("/children/cancel", middleware.CriticalRateLimit(), controller.CancelDistributorOffer)
+			resellerRoute.POST("/children/accept-email", middleware.CriticalRateLimit(), middleware.UserCriticalRateLimit("invite"), controller.AcceptEmailDistributorOffer)
 			// Fork: distributor operating controls require a session.
 			resellerRoute.POST("/children/manage", middleware.CriticalRateLimit(), controller.ManageDistributor)
 			resellerRoute.POST("/children/grant", middleware.CriticalRateLimit(), controller.GrantSubReseller)

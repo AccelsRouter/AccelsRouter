@@ -1,5 +1,17 @@
 {
   "translation": {
+    "Secondary distributor invitation": "Secondary distributor invitation",
+    "Invite by email": "Invite by email",
+    "Existing user ID": "Existing user ID",
+    "Invitation email sent. The link expires in 7 days.": "Invitation email sent. The link expires in 7 days.",
+    "New users join as secondary distributors when they register with this email through the link. Existing users sign in and accept.": "New users join as secondary distributors when they register with this email through the link. Existing users sign in and accept.",
+    "Loading invitation...": "Loading invitation...",
+    "You are invited to become a secondary distributor of {{parent}}.": "You are invited to become a secondary distributor of {{parent}}.",
+    "Sign in with the invited email address to accept this invitation.": "Sign in with the invited email address to accept this invitation.",
+    "Register and join": "Register and join",
+    "Already have an account? Sign in": "Already have an account? Sign in",
+    "Use another account": "Use another account",
+    "Register with the invited email address.": "Register with the invited email address.",
     "Missing supplier discount": "Missing supplier discount",
     "Below the highest supplier discount": "Below the highest supplier discount",
     "Supplier discount range": "Supplier discount range",

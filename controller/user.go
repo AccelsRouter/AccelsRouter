@@ -245,11 +245,15 @@ func Register(c *gin.Context) {
 		common.ApiError(c, err)
 		return
 	}
-	var user model.User
-	if err := common.DecodeJson(c.Request.Body, &user); err != nil {
+	var request struct {
+		model.User
+		DistributorInviteCode string `json:"distributor_invite_code"`
+	}
+	if err := common.DecodeJson(c.Request.Body, &request); err != nil {
 		common.ApiErrorT(c, "Invalid parameters")
 		return
 	}
+	user := request.User
 	user.Username = strings.TrimSpace(user.Username)
 	user.Email = model.NormalizeEmail(user.Email)
 	if user.Username == "" {
@@ -265,6 +269,14 @@ func Register(c *gin.Context) {
 		return
 	}
 	verifiedEmail := ""
+	if request.DistributorInviteCode != "" {
+		invitation, err := model.EmailDistributorOffer(request.DistributorInviteCode)
+		if err != nil || user.Email == "" || user.Email != invitation.Email {
+			common.ApiErrorT(c, "Distributor operation unavailable")
+			return
+		}
+		verifiedEmail = user.Email // The emailed single-use secret proves the address.
+	}
 	if requireEmail {
 		if user.Email == "" || user.VerificationCode == "" {
 			common.ApiErrorT(c, "Email verification is enabled, please enter email address and verification code")
@@ -309,7 +321,12 @@ func Register(c *gin.Context) {
 		InviterId:   inviterId,
 		Role:        common.RoleCommonUser, // 明确设置角色为普通用户
 	}
-	if err := cleanUser.Insert(inviterId); err != nil {
+	if request.DistributorInviteCode != "" {
+		err = model.RegisterInvitedSubReseller(&cleanUser, inviterId, request.DistributorInviteCode)
+	} else {
+		err = cleanUser.Insert(inviterId)
+	}
+	if err != nil {
 		if errors.Is(err, model.ErrEmailAlreadyTaken) {
 			common.ApiErrorT(c, "Email address is already in use")
 			return
@@ -325,7 +342,7 @@ func Register(c *gin.Context) {
 		return
 	}
 	// 生成默认令牌
-	if constant.GenerateDefaultToken {
+	if constant.GenerateDefaultToken && request.DistributorInviteCode == "" {
 		key, err := common.GenerateKey()
 		if err != nil {
 			common.ApiErrorT(c, "Failed to generate default token")

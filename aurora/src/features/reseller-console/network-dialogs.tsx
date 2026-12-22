@@ -12,6 +12,7 @@ import { ratioForModel } from '@/lib/wholesale-ratio'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { ConfirmDialog } from '@/components/confirm-dialog'
 import {
   inviteDistributor,
@@ -36,10 +37,11 @@ export function InviteDistributorDialog(props: {
   const id = useId()
   const client = useQueryClient()
   const [open, setOpen] = useState(false)
+  const [recipientMode, setRecipientMode] = useState<'email' | 'user'>('email')
   const form = useForm<InviteFields>({
     resolver: zodResolver(invitation),
     mode: 'onChange',
-    defaultValues: { user: '', name: '', rate: '100' },
+    defaultValues: { user: '', email: '', name: '', rate: '100' },
   })
   const { errors, isValid } = form.formState
   const percent = Number(form.watch('rate'))
@@ -49,11 +51,19 @@ export function InviteDistributorDialog(props: {
   )
   const submit = useMutation({
     mutationFn: (values: InviteFields) =>
-      inviteDistributor(Number(values.user), values.name, Number(values.rate)),
+      inviteDistributor(
+        recipientMode === 'email'
+          ? { email: values.email.trim() }
+          : { user_id: Number(values.user) },
+        values.name,
+        Number(values.rate)
+      ),
     onSuccess: () => {
       void client.invalidateQueries({ queryKey: ['sub-resellers', props.id] })
       toast.success(
-        t('Eligible users can accept in Organization within 7 days.')
+        recipientMode === 'email'
+          ? t('Invitation email sent. The link expires in 7 days.')
+          : t('Eligible users can accept in Organization within 7 days.')
       )
       setOpen(false)
     },
@@ -64,6 +74,7 @@ export function InviteDistributorDialog(props: {
       <Button
         onClick={() => {
           form.reset()
+          setRecipientMode('email')
           setOpen(true)
         }}
       >
@@ -85,16 +96,57 @@ export function InviteDistributorDialog(props: {
         handleConfirm={form.handleSubmit((values) => submit.mutate(values))}
       >
         <div className='grid gap-2'>
-          <Label htmlFor={id + 'uid'}>{t('User ID')}</Label>
-          <Input
-            id={id + 'uid'}
-            inputMode='numeric'
-            {...form.register('user')}
-          />
-          {errors.user && (
-            <p role='alert' className='text-destructive text-xs'>
-              {t('Invalid user ID')}
-            </p>
+          <Tabs
+            value={recipientMode}
+            onValueChange={(value) => {
+              setRecipientMode(value as 'email' | 'user')
+              form.setValue('user', '', { shouldValidate: true })
+              form.setValue('email', '', { shouldValidate: true })
+            }}
+          >
+            <TabsList className='w-full'>
+              <TabsTrigger value='email' className='flex-1'>
+                {t('Invite by email')}
+              </TabsTrigger>
+              <TabsTrigger value='user' className='flex-1'>
+                {t('Existing user ID')}
+              </TabsTrigger>
+            </TabsList>
+          </Tabs>
+          {recipientMode === 'email' ? (
+            <>
+              <Label htmlFor={id + 'email'}>{t('Invited email')}</Label>
+              <Input
+                id={id + 'email'}
+                type='email'
+                autoComplete='email'
+                {...form.register('email')}
+              />
+              {errors.email && (
+                <p role='alert' className='text-destructive text-xs'>
+                  {t('Please enter a valid email address')}
+                </p>
+              )}
+              <p className='text-muted-foreground text-xs'>
+                {t(
+                  'New users join as secondary distributors when they register with this email through the link. Existing users sign in and accept.'
+                )}
+              </p>
+            </>
+          ) : (
+            <>
+              <Label htmlFor={id + 'uid'}>{t('User ID')}</Label>
+              <Input
+                id={id + 'uid'}
+                inputMode='numeric'
+                {...form.register('user')}
+              />
+              {errors.user && (
+                <p role='alert' className='text-destructive text-xs'>
+                  {t('Invalid user ID')}
+                </p>
+              )}
+            </>
           )}
           <Label htmlFor={id + 'name'}>{t('Organization name')}</Label>
           <Input id={id + 'name'} {...form.register('name')} />

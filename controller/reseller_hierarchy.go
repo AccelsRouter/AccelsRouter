@@ -3,14 +3,18 @@ package controller
 import (
 	"errors"
 	"fmt"
+	"html"
 	"maps"
+	"net/url"
 	"slices"
+	"strings"
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/middleware"
 	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/setting"
 	"github.com/QuantumNous/new-api/setting/ratio_setting"
+	"github.com/QuantumNous/new-api/setting/system_setting"
 	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
 )
@@ -119,6 +123,7 @@ func InviteSubReseller(c *gin.Context) {
 	}
 	var req struct {
 		User    int    `json:"user_id"`
+		Email   string `json:"email"`
 		Name    string `json:"name"`
 		Percent int    `json:"percent"`
 	}
@@ -130,8 +135,64 @@ func InviteSubReseller(c *gin.Context) {
 		distributorFailure(c, model.ErrDistributor)
 		return
 	}
+	email := strings.TrimSpace(req.Email)
+	if (email == "" && req.User <= 0) || (email != "" && req.User != 0) {
+		distributorFailure(c, model.ErrDistributor)
+		return
+	}
+	if email != "" {
+		base, err := url.Parse(strings.TrimRight(system_setting.ServerAddress, "/"))
+		if err != nil || base.Scheme != "https" || base.Host == "" || base.User != nil || base.RawQuery != "" || base.Fragment != "" {
+			common.ApiErrorT(c, "Distributor operation unavailable")
+			return
+		}
+		offer, code, err := model.InviteSubResellerByEmail(p.Id, c.GetInt("id"), email, req.Name, req.Percent)
+		if err != nil {
+			distributorFailure(c, err)
+			return
+		}
+		link := strings.TrimRight(base.String(), "/") + "/distributor-invite?code=" + code
+		safeLink := html.EscapeString(link)
+		content := fmt.Sprintf("<p>%s 邀请您注册成为其二级分销商（%s），进价比例为 %d%%。</p><p><a href=\"%s\">查看邀请并注册</a>。链接 7 天内有效，仅限此邮箱使用一次。</p><p>如果无法点击，请复制链接：<br/>%s</p>", html.EscapeString(p.Name), html.EscapeString(offer.Name), offer.Percent, safeLink, safeLink)
+		if err := common.SendEmail("二级分销商邀请", offer.Email, content); err != nil {
+			if cleanup := model.DB.Where("id = ? AND parent_id = ? AND code_hash IS NOT NULL", offer.Id, p.Id).Delete(&model.SubResellerOffer{}).Error; cleanup != nil {
+				common.SysError("distributor invitation cleanup failed: " + cleanup.Error())
+			}
+			common.SysError("distributor invitation delivery failed: " + err.Error())
+			common.ApiErrorT(c, "Distributor operation unavailable")
+			return
+		}
+		common.ApiSuccess(c, true)
+		return
+	}
 	if err := model.InviteSubReseller(p.Id, c.GetInt("id"), req.User, req.Name, req.Percent); err != nil {
 		distributorFailure(c, err)
+		return
+	}
+	common.ApiSuccess(c, true)
+}
+
+func PreviewEmailDistributorOffer(c *gin.Context) {
+	c.Header("Cache-Control", "no-store")
+	c.Header("Referrer-Policy", "no-referrer")
+	offer, err := model.EmailDistributorOffer(c.Query("code"))
+	if err != nil {
+		distributorFailure(c, model.ErrDistributor)
+		return
+	}
+	common.ApiSuccess(c, gin.H{"parent_name": offer.ParentName, "name": offer.Name, "email": offer.Email, "percent": offer.Percent, "expires_at": offer.ExpiresAt})
+}
+
+func AcceptEmailDistributorOffer(c *gin.Context) {
+	if _, ok := middleware.GetSessionAuthIdentity(c); !ok {
+		distributorFailure(c, model.ErrDistributor)
+		return
+	}
+	var req struct {
+		Code string `json:"code"`
+	}
+	if c.ShouldBindJSON(&req) != nil || model.ResolveEmailDistributorOffer(req.Code, c.GetInt("id")) != nil {
+		distributorFailure(c, model.ErrDistributor)
 		return
 	}
 	common.ApiSuccess(c, true)

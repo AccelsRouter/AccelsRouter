@@ -16,23 +16,20 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
+import { useEffect, useMemo, useState, type ReactNode } from 'react'
+import type { z } from 'zod'
+import { useForm, useWatch } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { useQuery } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
 import { Loader2 } from 'lucide-react'
-import { useEffect, useMemo, useState, type ReactNode } from 'react'
-import { useForm, useWatch } from 'react-hook-form'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
-import type { z } from 'zod'
-
-import { Dialog } from '@/components/dialog'
-import { PasswordInput } from '@/components/password-input'
-import {
-  PasswordConfirmationStatus,
-  PasswordStrength,
-} from '@/components/password-strength'
-import { Turnstile } from '@/components/turnstile'
+import { handleServerError } from '@/lib/handle-server-error'
+import { AuthOperationError } from '@/lib/secure-verification'
+import { createServerError } from '@/lib/server-error-message'
+import { cn } from '@/lib/utils'
+import { useStatus } from '@/hooks/use-status'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import {
@@ -45,23 +42,28 @@ import {
 } from '@/components/ui/form'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { Dialog } from '@/components/dialog'
+import { PasswordInput } from '@/components/password-input'
+import {
+  PasswordConfirmationStatus,
+  PasswordStrength,
+} from '@/components/password-strength'
+import { Turnstile } from '@/components/turnstile'
 import { register, wechatLoginByCode } from '@/features/auth/api'
 import { LegalConsent } from '@/features/auth/components/legal-consent'
 import { OAuthProviders } from '@/features/auth/components/oauth-providers'
 import { registerFormSchema } from '@/features/auth/constants'
 import { useAuthRedirect } from '@/features/auth/hooks/use-auth-redirect'
 import { useEmailVerification } from '@/features/auth/hooks/use-email-verification'
-import { previewInvitation } from '@/features/organization-console/api'
 import { useTurnstile } from '@/features/auth/hooks/use-turnstile'
 import {
   getAffiliateCode,
   saveAffiliateCode,
 } from '@/features/auth/lib/storage'
-import { useStatus } from '@/hooks/use-status'
-import { handleServerError } from '@/lib/handle-server-error'
-import { AuthOperationError } from '@/lib/secure-verification'
-import { createServerError } from '@/lib/server-error-message'
-import { cn } from '@/lib/utils'
+import {
+  previewInvitation,
+  previewEmailDistributorInvitation,
+} from '@/features/organization-console/api'
 
 export function SignUpForm({
   className,
@@ -119,6 +121,20 @@ export function SignUpForm({
     if (!qs) return ''
     return new URLSearchParams(qs).get('code')?.trim() ?? ''
   }, [redirectTo])
+  const distributorInviteCode = useMemo(() => {
+    if (!redirectTo?.startsWith('/distributor-invite?')) return ''
+    return (
+      new URLSearchParams(redirectTo.slice(redirectTo.indexOf('?') + 1))
+        .get('code')
+        ?.trim() ?? ''
+    )
+  }, [redirectTo])
+  const { data: distributorPreview } = useQuery({
+    queryKey: ['distributor-invitation-preview', distributorInviteCode],
+    queryFn: () => previewEmailDistributorInvitation(distributorInviteCode),
+    enabled: distributorInviteCode.length > 0,
+    retry: false,
+  })
   const { data: invitePreview } = useQuery({
     queryKey: ['invitation-preview', inviteCode],
     queryFn: () => previewInvitation(inviteCode),
@@ -126,11 +142,12 @@ export function SignUpForm({
     retry: false,
   })
   useEffect(() => {
-    const invited = invitePreview?.invited_email?.trim()
-    if (invited && !form.getValues('email')) {
+    const invited =
+      distributorPreview?.email?.trim() || invitePreview?.invited_email?.trim()
+    if (invited && (!form.getValues('email') || distributorPreview)) {
       form.setValue('email', invited)
     }
-  }, [invitePreview, form])
+  }, [distributorPreview, invitePreview, form])
   const registrationEnabled =
     status?.register_enabled ?? status?.data?.register_enabled ?? true
   const passwordRegisterEnabled =
@@ -191,6 +208,18 @@ export function SignUpForm({
       return
     }
 
+    if (distributorInviteCode && !distributorPreview) {
+      toast.error(t('This invitation is invalid or has expired.'))
+      return
+    }
+    if (
+      distributorPreview &&
+      data.email?.trim().toLowerCase() !==
+        distributorPreview.email.toLowerCase()
+    ) {
+      toast.error(t('Register with the invited email address.'))
+      return
+    }
     // Validate email verification if required
     if (emailVerificationRequired) {
       if (!data.email) {
@@ -213,6 +242,7 @@ export function SignUpForm({
         password: data.password,
         email: data.email || undefined,
         verification_code: verificationCode || undefined,
+        distributor_invite_code: distributorInviteCode || undefined,
         aff_code: getAffiliateCode(),
         turnstile: turnstileToken,
       })
@@ -221,7 +251,13 @@ export function SignUpForm({
         toast.success(t('Account created! Please sign in'))
         // Preserve the post-login destination (e.g. an invite join link) so the
         // user lands back there after signing in instead of the dashboard.
-        if (redirectTo) {
+        if (distributorInviteCode) {
+          navigate({
+            to: '/sign-in',
+            search: { redirect: '/organization' },
+            replace: true,
+          })
+        } else if (redirectTo) {
           navigate({
             to: '/sign-in',
             search: { redirect: redirectTo },
@@ -372,7 +408,7 @@ export function SignUpForm({
         />
 
         {/* Email Verification Section */}
-        {emailVerificationRequired && (
+        {(emailVerificationRequired || distributorInviteCode) && (
           <>
             {/* Email Field */}
             <FormField
@@ -381,12 +417,15 @@ export function SignUpForm({
               render={({ field }) => (
                 <FormItem>
                   <FormLabel>
-                    {t('Email (required for verification)')}
+                    {distributorInviteCode
+                      ? t('Invited email')
+                      : t('Email (required for verification)')}
                   </FormLabel>
                   <FormControl>
                     <Input
                       placeholder={t('name@example.com')}
                       type='email'
+                      readOnly={!!distributorPreview}
                       {...field}
                     />
                   </FormControl>
@@ -396,29 +435,31 @@ export function SignUpForm({
             />
 
             {/* Verification Code Field */}
-            <div className='flex items-end gap-2'>
-              <div className='flex-1'>
-                <Input
-                  placeholder={t('Verification code')}
-                  value={verificationCode}
-                  onChange={(e) => setVerificationCode(e.target.value)}
-                />
+            {emailVerificationRequired && (
+              <div className='flex items-end gap-2'>
+                <div className='flex-1'>
+                  <Input
+                    placeholder={t('Verification code')}
+                    value={verificationCode}
+                    onChange={(e) => setVerificationCode(e.target.value)}
+                  />
+                </div>
+                <Button
+                  variant='outline'
+                  type='button'
+                  disabled={
+                    isLoading ||
+                    isSendingCode ||
+                    isActive ||
+                    !emailValue ||
+                    !turnstileReady
+                  }
+                  onClick={() => void sendCode(emailValue || '')}
+                >
+                  {verificationCodeAction}
+                </Button>
               </div>
-              <Button
-                variant='outline'
-                type='button'
-                disabled={
-                  isLoading ||
-                  isSendingCode ||
-                  isActive ||
-                  !emailValue ||
-                  !turnstileReady
-                }
-                onClick={() => void sendCode(emailValue || '')}
-              >
-                {verificationCodeAction}
-              </Button>
-            </div>
+            )}
           </>
         )}
 

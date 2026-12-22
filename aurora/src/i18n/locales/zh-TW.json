@@ -1,5 +1,17 @@
 {
   "translation": {
+    "Secondary distributor invitation": "二級分銷商邀請",
+    "Invite by email": "透過電子郵件邀請",
+    "Existing user ID": "現有使用者 ID",
+    "Invitation email sent. The link expires in 7 days.": "邀請郵件已寄送，連結將於 7 天後失效。",
+    "New users join as secondary distributors when they register with this email through the link. Existing users sign in and accept.": "新使用者透過郵件連結以受邀信箱註冊後，即成為二級分銷商；現有使用者登入後確認接受。",
+    "Loading invitation...": "正在載入邀請…",
+    "You are invited to become a secondary distributor of {{parent}}.": "您受邀成為 {{parent}} 的二級分銷商。",
+    "Sign in with the invited email address to accept this invitation.": "請使用受邀信箱登入後接受邀請。",
+    "Register and join": "註冊並加入",
+    "Already have an account? Sign in": "已有帳號？登入",
+    "Use another account": "切換帳號",
+    "Register with the invited email address.": "請使用受邀信箱註冊。",
     "Missing supplier discount": "供應商折扣缺失",
     "Below the highest supplier discount": "報價低於最高進價比例",
     "Supplier discount range": "供應商折扣範圍",

@@ -81,8 +81,16 @@ export function DistributorNetwork(props: { id: number }) {
               {offer.name} · {formatNumber(offer.percent, locale)}%
             </p>
             <p className='text-muted-foreground text-sm'>
-              {t('User ID')} #{offer.user_id} · {t('Expires at')}{' '}
-              {formatTimestamp(offer.expires_at)}
+              {offer.email ? (
+                <>
+                  {t('Invited email')} · {offer.email}
+                </>
+              ) : (
+                <>
+                  {t('User ID')} #{offer.user_id}
+                </>
+              )}{' '}
+              · {t('Expires at')} {formatTimestamp(offer.expires_at)}
             </p>
           </div>
           <Button

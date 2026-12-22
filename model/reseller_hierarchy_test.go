@@ -16,6 +16,19 @@ import (
 	"gorm.io/gorm"
 )
 
+// This is the released offer layout before email-bound invitations were added.
+type priorSubResellerOffer struct {
+	CreatedAt int64  `gorm:"autoCreateTime"`
+	Id        int    `gorm:"primaryKey"`
+	ParentId  int    `gorm:"index;not null"`
+	UserId    int    `gorm:"index;not null"`
+	Name      string `gorm:"type:varchar(128)"`
+	Percent   int
+	ExpiresAt int64
+}
+
+func (priorSubResellerOffer) TableName() string { return "sub_reseller_offers" }
+
 func TestResellerHierarchy(t *testing.T) {
 	for _, dialect := range []string{"sqlite", "mysql", "postgres"} {
 		t.Run(dialect, func(t *testing.T) {
@@ -68,6 +81,10 @@ func TestResellerHierarchy(t *testing.T) {
 			schemas := []any{&Organization{}, &OrgUsageDaily{}, &User{}, &Token{}, &WorkspaceToken{}, &ResellerAdmin{}, &CreditLedger{}, &OrgAuditLog{}}
 
 			schemas = append(schemas, &Supplier{}, &SupplierChannel{}, &SupplierModel{}, &OrgAccount{}, &ResellerCustomerLink{}, &DistributorTeamInvite{}, &SubResellerOffer{}, &UserSession{}, &ResellerSettlementItem{}, &ResellerSettlementAdjustment{}, &TopUp{}, &OrgTopUp{}, &CustomChannelPrice{}, &QuotaData{}, &Channel{}, &ResellerPayout{}, &Ability{}, &ResellerRouting{}, &ChannelModel{})
+			// Upgrade a pre-email-invitation offer table and preserve legacy rows.
+			require.NoError(t, db.AutoMigrate(&priorSubResellerOffer{}))
+			legacy := priorSubResellerOffer{ParentId: 1, UserId: 99, Name: "Legacy expired", Percent: 90, ExpiresAt: 1}
+			require.NoError(t, db.Create(&legacy).Error)
 			var changes []string
 			require.NoError(t, db.Callback().Raw().Before("gorm:raw").Register("test:distributor_ddl", func(tx *gorm.DB) {
 				sql := strings.ToLower(tx.Statement.SQL.String())
@@ -82,6 +99,12 @@ func TestResellerHierarchy(t *testing.T) {
 				require.NoError(t, migrateDistributorUsageIndex(db))
 			}
 			assert.Empty(t, changes, "repeated migration altered distributor flags")
+			var migrated SubResellerOffer
+			require.NoError(t, db.First(&migrated, legacy.Id).Error)
+			assert.Equal(t, legacy.UserId, migrated.UserId)
+			assert.Empty(t, migrated.Email)
+			assert.Nil(t, migrated.CodeHash)
+			assert.True(t, db.Migrator().HasIndex(&SubResellerOffer{}, "CodeHash"))
 			if os.Getenv("TIER_UPGRADE") != "1" {
 
 				require.NoError(t, db.Create(&Organization{Name: "Primary", Type: OrgTypeReseller, Status: OrgStatusActive, WalletQuota: 1000}).Error)
@@ -630,6 +653,90 @@ func TestResellerHierarchy(t *testing.T) {
 			require.NoError(t, err)
 			require.Len(t, margins, 1)
 			assert.Equal(t, []int{route.Id}, margins[0].Missing)
+
+			// Email invitations require the mailed secret, not a guessable offer ID.
+			existing := User{Id: 72, Username: "existing-invitee", Email: "existing@example.org", AffCode: "existing-invitee", Status: common.UserStatusEnabled, AuthVersion: 1, CreatedAt: common.GetTimestamp() - 60}
+			require.NoError(t, db.Create(&existing).Error)
+			emailOffer, emailCode, err := InviteSubResellerByEmail(1, 10, " Existing@Example.org ", "Email Secondary", 90)
+			require.NoError(t, err)
+			assert.Equal(t, "existing@example.org", emailOffer.Email)
+			assert.NotEqual(t, emailCode, *emailOffer.CodeHash)
+			listed, err := PendingDistributorOffers(1)
+			require.NoError(t, err)
+			for _, entry := range listed {
+				if entry.Id == emailOffer.Id {
+					assert.Equal(t, existing.Email, entry.Email)
+					body, err := common.Marshal(entry)
+					require.NoError(t, err)
+					assert.NotContains(t, string(body), emailCode)
+					assert.NotContains(t, string(body), *emailOffer.CodeHash)
+				}
+			}
+			preview, err := EmailDistributorOffer(emailCode)
+			require.NoError(t, err)
+			assert.Equal(t, "Primary", preview.ParentName)
+			require.Error(t, ResolveSubResellerOffer(emailOffer.Id, existing.Id, true))
+			require.Error(t, ResolveEmailDistributorOffer(strings.Repeat("a", 64), existing.Id))
+			require.Error(t, ResolveEmailDistributorOffer(emailCode, 42))
+			require.Error(t, RegisterInvitedSubReseller(&User{Username: "wrong-mail", Email: "other@example.org", Password: "SecurePass123!"}, 0, emailCode))
+			_, _, err = InviteSubResellerByEmail(1, 10, existing.Email, "Duplicate Pending", 90)
+			require.Error(t, err)
+			require.NoError(t, ResolveEmailDistributorOffer(emailCode, existing.Id))
+			require.Error(t, ResolveEmailDistributorOffer(emailCode, existing.Id))
+			joined, err = GetResellerAdminOrg(existing.Id)
+			require.NoError(t, err)
+			require.NotNil(t, joined)
+			assert.Equal(t, 1, joined.ParentResellerId)
+
+			freshOffer, freshCode, err := InviteSubResellerByEmail(1, 10, "fresh@example.org", "Fresh Secondary", 90)
+			require.NoError(t, err)
+			assert.NotNil(t, freshOffer.CodeHash)
+			require.NoError(t, db.Model(&Organization{}).Where("id = ?", 1).Update("status", OrgStatusSuspended).Error)
+			require.Error(t, RegisterInvitedSubReseller(&User{Username: "fresh-invitee", Email: freshOffer.Email, Password: "SecurePass123!"}, 0, freshCode))
+			var accountCount int64
+			require.NoError(t, db.Model(&User{}).Where("username = ?", "fresh-invitee").Count(&accountCount).Error)
+			assert.Zero(t, accountCount, "failed activation must roll back account creation")
+			require.NoError(t, db.Model(&Organization{}).Where("id = ?", 1).Update("status", OrgStatusActive).Error)
+			newUser := User{Username: "fresh-invitee", Email: freshOffer.Email, Password: "SecurePass123!", Role: common.RoleCommonUser}
+			require.NoError(t, RegisterInvitedSubReseller(&newUser, 0, freshCode))
+			require.Error(t, RegisterInvitedSubReseller(&User{Username: "replay", Email: freshOffer.Email, Password: "SecurePass123!"}, 0, freshCode))
+			joined, err = GetResellerAdminOrg(newUser.Id)
+			require.NoError(t, err)
+			require.NotNil(t, joined)
+			assert.Equal(t, 1, joined.ParentResellerId)
+			assert.Equal(t, 0.9, WholesaleRatioFor("chat", ParseWholesaleRatios(joined.WholesaleRatios)))
+
+			expiredOffer, expiredCode, err := InviteSubResellerByEmail(1, 10, "expired@example.org", "Expired Secondary", 90)
+			require.NoError(t, err)
+			require.NoError(t, db.Model(expiredOffer).Update("expires_at", common.GetTimestamp()-1).Error)
+			_, err = EmailDistributorOffer(expiredCode)
+			require.Error(t, err)
+			require.Error(t, RegisterInvitedSubReseller(&User{Username: "expired-invitee", Email: expiredOffer.Email, Password: "SecurePass123!"}, 0, expiredCode))
+			cancelOffer, cancelCode, err := InviteSubResellerByEmail(1, 10, "cancel@example.org", "Cancelled Secondary", 90)
+			require.NoError(t, err)
+			require.NoError(t, CancelDistributorOffer(1, 10, cancelOffer.Id))
+			_, err = EmailDistributorOffer(cancelCode)
+			require.Error(t, err)
+
+			// Racing registrations may create at most one account and organization.
+			concurrent, raceCode, err := InviteSubResellerByEmail(1, 10, "race@example.org", "Racing Secondary", 90)
+			require.NoError(t, err)
+			results := make(chan error, 2)
+			for _, name := range []string{"racer-one", "racer-two"} {
+				go func() {
+					results <- RegisterInvitedSubReseller(&User{Username: name, Email: concurrent.Email, Password: "SecurePass123!", Role: common.RoleCommonUser}, 0, raceCode)
+				}()
+			}
+			success := 0
+			for range 2 {
+				if <-results == nil {
+					success++
+				}
+			}
+			assert.Equal(t, 1, success)
+			var racedUsers int64
+			require.NoError(t, db.Model(&User{}).Where("email = ?", concurrent.Email).Count(&racedUsers).Error)
+			assert.EqualValues(t, 1, racedUsers)
 		})
 	}
 }

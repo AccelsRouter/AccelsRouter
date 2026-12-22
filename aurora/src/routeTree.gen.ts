@@ -16,6 +16,7 @@ import { Route as EnterpriseRouteImport } from './routes/enterprise'
 import { Route as PrivacyPolicyRouteImport } from './routes/privacy-policy'
 import { Route as UserAgreementRouteImport } from './routes/user-agreement'
 import { Route as authActivateRouteImport } from './routes/(auth)/activate'
+import { Route as authDistributorInviteRouteImport } from './routes/(auth)/distributor-invite'
 import { Route as authForgotPasswordRouteImport } from './routes/(auth)/forgot-password'
 import { Route as authOauthRouteImport } from './routes/(auth)/oauth'
 import { Route as authOtpRouteImport } from './routes/(auth)/otp'
@@ -128,6 +129,11 @@ const UserAgreementRoute = UserAgreementRouteImport.update({
 const authActivateRoute = authActivateRouteImport.update({
   id: '/activate',
   path: '/activate',
+  getParentRoute: () => authRouteRoute,
+} as any)
+const authDistributorInviteRoute = authDistributorInviteRouteImport.update({
+  id: '/distributor-invite',
+  path: '/distributor-invite',
   getParentRoute: () => authRouteRoute,
 } as any)
 const authForgotPasswordRoute = authForgotPasswordRouteImport.update({
@@ -592,6 +598,7 @@ export interface FileRoutesByFullPath {
   '/user-agreement': typeof UserAgreementRoute
   '/system-settings': typeof AuthenticatedSystemSettingsRouteRouteWithChildren
   '/activate': typeof authActivateRoute
+  '/distributor-invite': typeof authDistributorInviteRoute
   '/forgot-password': typeof authForgotPasswordRoute
   '/oauth': typeof authOauthRoute
   '/otp': typeof authOtpRoute
@@ -678,6 +685,7 @@ export interface FileRoutesByTo {
   '/privacy-policy': typeof PrivacyPolicyRoute
   '/user-agreement': typeof UserAgreementRoute
   '/activate': typeof authActivateRoute
+  '/distributor-invite': typeof authDistributorInviteRoute
   '/forgot-password': typeof authForgotPasswordRoute
   '/oauth': typeof authOauthRoute
   '/otp': typeof authOtpRoute
@@ -768,6 +776,7 @@ export interface FileRoutesById {
   '/user-agreement': typeof UserAgreementRoute
   '/_authenticated/system-settings': typeof AuthenticatedSystemSettingsRouteRouteWithChildren
   '/(auth)/activate': typeof authActivateRoute
+  '/(auth)/distributor-invite': typeof authDistributorInviteRoute
   '/(auth)/forgot-password': typeof authForgotPasswordRoute
   '/(auth)/oauth': typeof authOauthRoute
   '/(auth)/otp': typeof authOtpRoute
@@ -857,6 +866,7 @@ export interface FileRouteTypes {
     | '/user-agreement'
     | '/system-settings'
     | '/activate'
+    | '/distributor-invite'
     | '/forgot-password'
     | '/oauth'
     | '/otp'
@@ -943,6 +953,7 @@ export interface FileRouteTypes {
     | '/privacy-policy'
     | '/user-agreement'
     | '/activate'
+    | '/distributor-invite'
     | '/forgot-password'
     | '/oauth'
     | '/otp'
@@ -1032,6 +1043,7 @@ export interface FileRouteTypes {
     | '/user-agreement'
     | '/_authenticated/system-settings'
     | '/(auth)/activate'
+    | '/(auth)/distributor-invite'
     | '/(auth)/forgot-password'
     | '/(auth)/oauth'
     | '/(auth)/otp'
@@ -1184,6 +1196,13 @@ declare module '@tanstack/react-router' {
       path: '/activate'
       fullPath: '/activate'
       preLoaderRoute: typeof authActivateRouteImport
+      parentRoute: typeof authRouteRoute
+    }
+    '/(auth)/distributor-invite': {
+      id: '/(auth)/distributor-invite'
+      path: '/distributor-invite'
+      fullPath: '/distributor-invite'
+      preLoaderRoute: typeof authDistributorInviteRouteImport
       parentRoute: typeof authRouteRoute
     }
     '/(auth)/forgot-password': {
@@ -1751,6 +1770,7 @@ declare module '@tanstack/react-router' {
 
 interface authRouteRouteChildren {
   authActivateRoute: typeof authActivateRoute
+  authDistributorInviteRoute: typeof authDistributorInviteRoute
   authForgotPasswordRoute: typeof authForgotPasswordRoute
   authOauthRoute: typeof authOauthRoute
   authOtpRoute: typeof authOtpRoute
@@ -1763,6 +1783,7 @@ interface authRouteRouteChildren {
 
 const authRouteRouteChildren: authRouteRouteChildren = {
   authActivateRoute: authActivateRoute,
+  authDistributorInviteRoute: authDistributorInviteRoute,
   authForgotPasswordRoute: authForgotPasswordRoute,
   authOauthRoute: authOauthRoute,
   authOtpRoute: authOtpRoute,

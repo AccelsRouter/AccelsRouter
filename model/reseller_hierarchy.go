@@ -2,8 +2,12 @@ package model
 
 import (
 	"cmp"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
+	"net/mail"
 	"slices"
 	"strconv"
 	"strings"
@@ -32,17 +36,19 @@ func migrateDistributorFlags(db *gorm.DB) error {
 	return nil
 }
 
-// An offer is addressed to an existing account. No role or key changes until
-// that account accepts; the parent cannot attach an existing distributor.
+// Existing users accept their offers; a new account may be opened through an
+// email-bound single-use invitation, atomically with its secondary organization.
 type SubResellerOffer struct {
-	CreatedAt  int64  `json:"created_at" gorm:"autoCreateTime"`
-	Id         int    `json:"id" gorm:"primaryKey"`
-	ParentId   int    `json:"parent_id" gorm:"index;not null"`
-	ParentName string `json:"parent_name" gorm:"-"`
-	UserId     int    `json:"user_id" gorm:"index;not null"`
-	Name       string `json:"name" gorm:"type:varchar(128)"`
-	Percent    int    `json:"percent"`
-	ExpiresAt  int64  `json:"expires_at"`
+	CreatedAt  int64   `json:"created_at" gorm:"autoCreateTime"`
+	Id         int     `json:"id" gorm:"primaryKey"`
+	ParentId   int     `json:"parent_id" gorm:"index;not null"`
+	ParentName string  `json:"parent_name" gorm:"-"`
+	UserId     int     `json:"user_id" gorm:"index;not null"`
+	Email      string  `json:"email,omitempty" gorm:"type:varchar(128);index"`
+	CodeHash   *string `json:"-" gorm:"type:char(64);uniqueIndex"`
+	Name       string  `json:"name" gorm:"type:varchar(128)"`
+	Percent    int     `json:"percent"`
+	ExpiresAt  int64   `json:"expires_at"`
 }
 
 const distributorOfferTTL = 7 * 86400
@@ -100,6 +106,75 @@ func InviteSubReseller(parent, actor, user int, name string, percent int) error 
 	})
 }
 
+func InviteSubResellerByEmail(parent, actor int, email, name string, percent int) (*SubResellerOffer, string, error) {
+	email, name = NormalizeEmail(email), strings.TrimSpace(name)
+	address, err := mail.ParseAddress(email)
+	if err != nil || address.Address != email || len(email) > 50 || ValidateOrgName(name) != nil || percent < 1 || percent > 200 {
+		return nil, "", ErrDistributor
+	}
+	secret := make([]byte, 32)
+	if _, err := rand.Read(secret); err != nil {
+		return nil, "", err
+	}
+	code := hex.EncodeToString(secret)
+	digest := sha256.Sum256([]byte(code))
+	hash := hex.EncodeToString(digest[:])
+	var offer *SubResellerOffer
+	err = DB.Transaction(func(tx *gorm.DB) error {
+		if _, err := lockPrimaryDistributor(tx, parent, actor); err != nil {
+			return err
+		}
+		now := common.GetTimestamp()
+		var pending int64
+		if err := tx.Model(&SubResellerOffer{}).Where("parent_id = ? AND email = ? AND expires_at > ?", parent, email, now).Count(&pending).Error; err != nil {
+			return err
+		}
+		if pending > 0 {
+			return ErrDistributor
+		}
+		if taken, err := orgNameTaken(tx, name, 0); err != nil || taken {
+			return ErrDistributor
+		}
+		offer = &SubResellerOffer{ParentId: parent, Email: email, CodeHash: &hash, Name: name, Percent: percent, ExpiresAt: now + distributorOfferTTL}
+		return tx.Create(offer).Error
+	})
+	if err != nil {
+		return nil, "", err
+	}
+	return offer, code, nil
+}
+
+// The raw secret is never stored, returned in offer lists, or written to an audit log.
+func EmailDistributorOffer(code string) (*SubResellerOffer, error) {
+	if len(code) != 64 {
+		return nil, ErrDistributor
+	}
+	if _, err := hex.DecodeString(code); err != nil {
+		return nil, ErrDistributor
+	}
+	digest := sha256.Sum256([]byte(code))
+	hash := hex.EncodeToString(digest[:])
+	var offer SubResellerOffer
+	if err := DB.Where("code_hash = ? AND email <> '' AND expires_at > ?", hash, common.GetTimestamp()).First(&offer).Error; err != nil {
+		return nil, ErrDistributor
+	}
+	var parent Organization
+	if err := DB.Select("name").Where("id = ? AND type = ? AND status = ? AND parent_reseller_id = 0", offer.ParentId, OrgTypeReseller, OrgStatusActive).First(&parent).Error; err != nil {
+		return nil, ErrDistributor
+	}
+	offer.ParentName = parent.Name
+	return &offer, nil
+}
+
+// An existing account must authenticate as the invited address, then accept.
+func ResolveEmailDistributorOffer(code string, user int) error {
+	offer, err := EmailDistributorOffer(code)
+	if err != nil {
+		return err
+	}
+	return resolveSubResellerOffer(offer.Id, user, true, offer.CodeHash)
+}
+
 func CancelDistributorOffer(parent, actor, id int) error {
 	return DB.Transaction(func(tx *gorm.DB) error {
 		var offer SubResellerOffer
@@ -143,15 +218,26 @@ func DistributorOffers(user int) ([]SubResellerOffer, error) {
 }
 
 func ResolveSubResellerOffer(id, user int, accept bool) error {
+	return resolveSubResellerOffer(id, user, accept, nil)
+}
+
+func resolveSubResellerOffer(id, user int, accept bool, emailCodeHash *string) error {
 	var opened *Organization
 	err := DB.Transaction(func(tx *gorm.DB) error {
 		var o SubResellerOffer
-		if err := lockForUpdate(tx).Where("id = ? AND user_id = ? AND expires_at > ?", id, user, common.GetTimestamp()).First(&o).Error; err != nil {
+		if err := lockForUpdate(tx).Where("id = ? AND expires_at > ?", id, common.GetTimestamp()).First(&o).Error; err != nil {
 			return err
 		}
 		var u User
-		if err := tx.Select("id").Where("id = ? AND status = ? AND created_at <= ?", user, common.UserStatusEnabled, o.CreatedAt).First(&u).Error; err != nil {
+		if err := tx.Select("id", "email").Where("id = ? AND status = ? AND created_at <= ?", user, common.UserStatusEnabled, o.CreatedAt).First(&u).Error; err != nil {
 			return err
+		}
+		if emailCodeHash == nil {
+			if o.UserId != user || o.CodeHash != nil {
+				return ErrDistributor
+			}
+		} else if o.UserId != 0 || o.CodeHash == nil || *o.CodeHash != *emailCodeHash || NormalizeEmail(u.Email) != o.Email {
+			return ErrDistributor
 		}
 		res := tx.Delete(&o)
 		if res.Error != nil {
@@ -163,34 +249,12 @@ func ResolveSubResellerOffer(id, user int, accept bool) error {
 		if !accept {
 			return nil
 		}
-		var p Organization
-		if err := lockForUpdate(tx).Where("id = ? AND type = ? AND status = ? AND parent_reseller_id = 0", o.ParentId, OrgTypeReseller, OrgStatusActive).First(&p).Error; err != nil {
-			return err
-		}
-		if err := validateOfferCatalog(tx, &p, o.Percent); err != nil {
-			return err
-		}
-		org, err := openOrganizationFor(tx, user, o.Name, OrgTypeReseller, "default", "")
+		org, err := activateSubResellerOffer(tx, &o, user)
 		if err != nil {
-			return err
-		}
-		rates, err := MarshalWholesaleRatios(map[string]float64{"*": float64(o.Percent) / 100})
-		if err != nil {
-			return err
-		}
-		if err = tx.Model(org).Updates(map[string]any{"parent_reseller_id": p.Id, "wholesale_ratios": rates, "model_scope": "inherit"}).Error; err != nil {
 			return err
 		}
 		opened = org
-		now := common.GetTimestamp()
-		if err := tx.Create(&[]OrgAuditLog{
-			{OrgId: p.Id, ActorUserId: user, Action: "distributor.created", Target: fmt.Sprintf("org:%d", org.Id), Detail: strconv.Itoa(o.Percent) + "%", CreatedTime: now},
-			{OrgId: org.Id, ActorUserId: user, Action: "distributor.joined", Target: fmt.Sprintf("org:%d", p.Id), Detail: strconv.Itoa(o.Percent) + "%", CreatedTime: now},
-		}).Error; err != nil {
-			return err
-		}
-		_, err = IncrementUserAuthVersionWithTx(tx, user)
-		return err
+		return nil
 	})
 	if err == nil && opened != nil {
 		settleOpenedOrganization(opened)
@@ -202,6 +266,83 @@ func ResolveSubResellerOffer(id, user int, accept bool) error {
 		}
 	}
 	return err
+}
+
+func activateSubResellerOffer(tx *gorm.DB, o *SubResellerOffer, user int) (*Organization, error) {
+	var p Organization
+	if err := lockForUpdate(tx).Where("id = ? AND type = ? AND status = ? AND parent_reseller_id = 0", o.ParentId, OrgTypeReseller, OrgStatusActive).First(&p).Error; err != nil {
+		return nil, err
+	}
+	if err := validateOfferCatalog(tx, &p, o.Percent); err != nil {
+		return nil, err
+	}
+	org, err := openOrganizationFor(tx, user, o.Name, OrgTypeReseller, "default", "")
+	if err != nil {
+		return nil, err
+	}
+	rates, err := MarshalWholesaleRatios(map[string]float64{"*": float64(o.Percent) / 100})
+	if err != nil {
+		return nil, err
+	}
+	if err = tx.Model(org).Updates(map[string]any{"parent_reseller_id": p.Id, "wholesale_ratios": rates, "model_scope": "inherit"}).Error; err != nil {
+		return nil, err
+	}
+	now := common.GetTimestamp()
+	if err := tx.Create(&[]OrgAuditLog{
+		{OrgId: p.Id, ActorUserId: user, Action: "distributor.created", Target: fmt.Sprintf("org:%d", org.Id), Detail: strconv.Itoa(o.Percent) + "%", CreatedTime: now},
+		{OrgId: org.Id, ActorUserId: user, Action: "distributor.joined", Target: fmt.Sprintf("org:%d", p.Id), Detail: strconv.Itoa(o.Percent) + "%", CreatedTime: now},
+	}).Error; err != nil {
+		return nil, err
+	}
+	if _, err := IncrementUserAuthVersionWithTx(tx, user); err != nil {
+		return nil, err
+	}
+	return org, nil
+}
+
+// Registration and acceptance commit together; invalid, expired or replayed
+// invites cannot leave a newly created account behind without its reseller.
+func RegisterInvitedSubReseller(user *User, inviterID int, code string) error {
+	if user == nil || user.Email == "" || len(code) != 64 {
+		return ErrDistributor
+	}
+	if _, err := hex.DecodeString(code); err != nil {
+		return ErrDistributor
+	}
+	digest := sha256.Sum256([]byte(code))
+	hash := hex.EncodeToString(digest[:])
+	var opened *Organization
+	err := DB.Transaction(func(tx *gorm.DB) error {
+		var offer SubResellerOffer
+		if err := lockForUpdate(tx).Where("code_hash = ? AND expires_at > ?", hash, common.GetTimestamp()).First(&offer).Error; err != nil {
+			return ErrDistributor
+		}
+		if offer.Email == "" || NormalizeEmail(user.Email) != offer.Email || offer.UserId != 0 {
+			return ErrDistributor
+		}
+		if err := user.InsertWithTx(tx, inviterID); err != nil {
+			return err
+		}
+		res := tx.Where("id = ? AND code_hash = ? AND expires_at > ?", offer.Id, hash, common.GetTimestamp()).Delete(&offer)
+		if res.Error != nil {
+			return res.Error
+		}
+		if res.RowsAffected != 1 {
+			return ErrDistributor
+		}
+		org, err := activateSubResellerOffer(tx, &offer, user.Id)
+		opened = org
+		return err
+	})
+	if err != nil {
+		return err
+	}
+	user.FinishInsert(inviterID)
+	settleOpenedOrganization(opened)
+	if err := PublishUserAuthCache(user.Id); err != nil {
+		common.SysError("distributor registration cache refresh failed: " + err.Error())
+	}
+	return nil
 }
 
 // Use the locked parent's current terms and the transaction's route data,
