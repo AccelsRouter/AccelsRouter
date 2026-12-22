@@ -334,18 +334,32 @@ func parseCustomBytePlusVendorPricing(page []byte) (map[string]customVendorPrice
 		case rows != nil && audio == nil && !hasProvider && !hasOutput && customColumn(table.Header, "model id") >= 0:
 			audio = readCustomArkTable(table, map[string]string{"model": "model id", "condition": "prompt length", "audio": "input"})
 		case videoInput != "" && len(table.Rows) > 1 && customColumn(table.Header, "online inference") == 1:
-			// The first row names the resolutions of the online inference columns.
+			// 480p and 720p may share a column. Stop before offline inference
+			// even if it repeats an online resolution in the second header.
 			labels := table.Rows[0]
+			end := customColumn(table.Header, "offline inference")
+			if end < 0 {
+				end = len(table.Header)
+			}
+			if end <= 1 || len(labels) < end {
+				continue
+			}
 			for _, row := range table.Rows[1:] {
-				name := customArkModelName(customCell(row, 0))
-				// One price across merged resolution cells holds for every resolution.
-				if amount, ok := customFirstDollar(customCell(row, 1)); ok && videoInput == "none" && customCell(row, 2) == "" && customCell(row, 3) == "" {
-					video[name] = customArkVideoTiers(nil, videoInput, amount)
+				if len(row) < end {
 					continue
 				}
-				for column := 1; column <= 3; column++ {
-					if amount, ok := customFirstDollar(customCell(row, column)); ok {
-						video[name] = append(video[name], customArkVideoTiers(customArkResolution.FindAllString(customCell(labels, column), -1), videoInput, amount)...)
+				name := customArkModelName(row[0])
+				// Only legacy Seedance 1.0 has a flat price across merged cells.
+				if videoInput == "none" && strings.HasPrefix(name, "seedance-1-0-") && strings.Join(row[2:end], "") == "" {
+					if amount, ok := customFirstDollar(row[1]); ok {
+						video[name] = customArkVideoTiers(nil, videoInput, amount)
+					}
+					continue
+				}
+				for column := 1; column < end; column++ {
+					resolutions := customArkResolution.FindAllString(labels[column], -1)
+					if amount, ok := customFirstDollar(row[column]); ok && len(resolutions) > 0 {
+						video[name] = append(video[name], customArkVideoTiers(resolutions, videoInput, amount)...)
 					}
 				}
 			}

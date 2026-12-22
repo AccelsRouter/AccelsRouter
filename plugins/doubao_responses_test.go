@@ -422,6 +422,10 @@ func TestDoubaoSeedanceUsageFacts(t *testing.T) {
 		{[]string{v20, "dreamina-seedance-2-0-260128"}, []string{"480p", "720p", "1080p", "4k"}, []string{"resolution", "tokens", "video_input"}},
 		{[]string{fast20, mini20, "dreamina-seedance-2-0-fast-260128", "dreamina-seedance-2-0-mini-260615"}, []string{"480p", "720p"}, []string{"resolution", "tokens", "video_input"}},
 		{[]string{v25, "dreamina-seedance-2-5-260628"}, []string{"480p", "720p", "1080p"}, []string{"resolution", "tokens", "video_input"}},
+		// Fork: the two BytePlus Flash models support different resolutions.
+		{[]string{"dreamina-seedance-2-5-flash-261115"}, []string{"480p", "720p"}, []string{"resolution", "tokens", "video_input"}},
+		{[]string{"dreamina-seedance-2-6-261215"}, []string{"720p", "1080p", "4k"}, []string{"resolution", "tokens", "video_input"}},
+		{[]string{"dreamina-seedance-2-6-flash-261215"}, []string{"720p", "1080p"}, []string{"resolution", "tokens", "video_input"}},
 	}
 	profiled := make([]string, 0, len(plugin.Meta.Models))
 	for _, family := range families {

@@ -10,6 +10,7 @@ import (
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/model"
+	"github.com/QuantumNous/new-api/pkg/billingexpr"
 	"github.com/QuantumNous/new-api/setting/billing_setting"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -156,6 +157,60 @@ func TestConvertCustomBytePlusPricesToBillingExpr(t *testing.T) {
 	assert.Contains(t, exprs["dreamina-seedance-2-0-fast-260128"], `u("video_input")`)
 	assert.Contains(t, exprs["dola-seedream-5-0-pro-260628"], `u("layer_decomposition")`)
 	assert.Contains(t, exprs["skylark-embedding-vision"], "img * 0.325")
+}
+
+func TestBytePlusSeedanceOnlineVideoPrices(t *testing.T) {
+	// Separate 480p and 720p columns push 4K to the fourth online column.
+	// A repeated resolution in the offline column must not override its price.
+	const page = `**Input without video**
+
+|Model |<br>Online inference<br> ||||Offline inference |
+|---|---|---|---|---|---|
+| |480p |720p |1080p |<br>4K<br> |720p |
+|dreamina\-seedance\-2\-5\-flash\-261115 |$7.00 |$7.00 |Not supported |Not supported |$1 |
+|dreamina-seedance-2-6-261215 |Not supported |$11.70 |$12.80 |$5.20 |$1 |
+|dreamina-seedance-2-6-flash-261215 |Not supported |$4.70 |$4.20 |Not supported |$1 |
+
+**Input with video**
+
+|Model |Online inference ||||Offline inference |
+|---|---|---|---|---|---|
+| |480p |720p |1080p |4K |720p |
+|dreamina-seedance-2-5-flash-261115 |$4.30 |$4.30 |Not supported |Not supported |$1 |
+|dreamina-seedance-2-6-261215 |Not supported |$7.00 |$7.70 |$3.20 |$1 |
+|dreamina-seedance-2-6-flash-261215 |Not supported |$2.80 |$2.50 |Not supported |$1 |`
+	prices, err := parseCustomBytePlusVendorPricing([]byte(page))
+	require.NoError(t, err)
+	syncData := convertCustomBytePlusPricesToBillingExpr(nil, prices)
+	require.NotNil(t, syncData)
+	exprs := syncData[billing_setting.BillingExprField].(map[string]string)
+	for _, tc := range []struct {
+		model, resolution string
+		none, video       float64
+	}{
+		{"dreamina-seedance-2-5-flash-261115", "480p", 7, 4.3},
+		{"dreamina-seedance-2-5-flash-261115", "720p", 7, 4.3},
+		{"dreamina-seedance-2-6-261215", "720p", 11.7, 7},
+		{"dreamina-seedance-2-6-261215", "1080p", 12.8, 7.7},
+		{"dreamina-seedance-2-6-261215", "4k", 5.2, 3.2},
+		{"dreamina-seedance-2-6-flash-261215", "720p", 4.7, 2.8},
+		{"dreamina-seedance-2-6-flash-261215", "1080p", 4.2, 2.5},
+	} {
+		require.Contains(t, exprs, tc.model)
+		for input, want := range map[string]float64{"none": tc.none, "video": tc.video} {
+			facts := map[string]any{"tokens": 1_000_000.0, "resolution": tc.resolution, "video_input": input}
+			cost, trace, err := billingexpr.RunExprWithRequest(exprs[tc.model], billingexpr.TokenParams{}, billingexpr.RequestInput{Usage: facts})
+			require.NoError(t, err)
+			assert.Equal(t, tc.resolution+"·"+input, trace.MatchedTier, tc.model)
+			assert.InDelta(t, want, cost, 1e-9, "%s %s %s", tc.model, tc.resolution, input)
+		}
+	}
+
+	incomplete, err := parseCustomBytePlusVendorPricing([]byte(strings.Replace(page, "$3.20", "-", 1)))
+	require.NoError(t, err)
+	partial := convertCustomBytePlusPricesToBillingExpr(nil, incomplete)
+	require.NotNil(t, partial)
+	assert.NotContains(t, partial[billing_setting.BillingExprField], "dreamina-seedance-2-6-261215", "do not offer an incomplete 4K price")
 }
 
 func TestFetchCustomBytePlusPricesFollowsReportedTotal(t *testing.T) {
