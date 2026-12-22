@@ -315,6 +315,8 @@ func (s *BillingSession) reserveFunding(delta int, requireAvailableQuota bool) e
 			// debt before the upstream call. PreConsume tracks funding.consumed
 			// itself, so do NOT adjust consumed here.
 			if err := funding.PreConsume(delta); err != nil {
+				// Fork: notify the payer that actually failed a top-up reservation.
+				funding.notifyBlocked(err)
 				return orgReserveError(err)
 			}
 			return nil

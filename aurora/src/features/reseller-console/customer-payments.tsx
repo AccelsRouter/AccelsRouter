@@ -9,10 +9,10 @@ import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { formatQuotaWithCurrency } from '@/lib/currency'
 import { Badge } from '@/components/ui/badge'
-import { Button } from '@/components/ui/button'
 import { listResellerCustomerPayments } from '@/features/organization-console/api'
 import { Td, Th, fmtTime } from '@/features/organization-console/shared'
 import { paymentChannelName } from '@/features/reconciliation/finance-api'
+import { StatementPager } from './statement-pager'
 
 const PAGE_SIZE = 20
 
@@ -29,8 +29,6 @@ export function CustomerPayments() {
     placeholderData: keepPreviousData,
   })
   const payments = data?.items ?? []
-  const total = data?.total ?? 0
-  const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE))
 
   return (
     <section className='flex flex-col gap-3'>
@@ -119,29 +117,7 @@ export function CustomerPayments() {
           </table>
         </div>
       )}
-      {total > PAGE_SIZE && (
-        <div className='flex items-center justify-center gap-3'>
-          <Button
-            variant='outline'
-            size='sm'
-            disabled={page <= 1 || isFetching}
-            onClick={() => setPage(Math.max(1, page - 1))}
-          >
-            {t('Previous')}
-          </Button>
-          <span className='text-muted-foreground text-xs tabular-nums'>
-            {page} / {totalPages} · {total}
-          </span>
-          <Button
-            variant='outline'
-            size='sm'
-            disabled={page >= totalPages || isFetching}
-            onClick={() => setPage(Math.min(totalPages, page + 1))}
-          >
-            {t('Next')}
-          </Button>
-        </div>
-      )}
+      <StatementPager data={data} busy={isFetching} onPage={setPage} />
     </section>
   )
 }

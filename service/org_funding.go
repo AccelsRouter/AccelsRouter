@@ -50,6 +50,7 @@ var (
 
 // OrgWalletFunding charges the managing organization's wallet.
 type OrgWalletFunding struct {
+	sourceRates    *sourceRates
 	legacyRounding bool // Preserve pre-minimum asynchronous reservations.
 	failedOrgID    int
 	directID       int
@@ -254,7 +255,29 @@ func (o *OrgWalletFunding) moveChain(total int, amounts orgAmounts, reserve bool
 
 func (o *OrgWalletFunding) PreConsume(stdAmount int) error {
 	o.failedOrgID = 0
-	if stdAmount <= 0 {
+	if stdAmount < 0 {
+		return errOrgWalletInsufficient
+	}
+	if stdAmount == 0 {
+		// A zero estimate is not proof that the upstream call is free.
+		deltas := []model.WalletDelta{{OrgID: o.orgId}}
+		if o.debitsReseller() {
+			deltas = append(deltas, model.WalletDelta{OrgID: o.resellerOrgId})
+		}
+		if !o.directPay && o.parentID > 0 {
+			deltas = append(deltas, model.WalletDelta{OrgID: o.parentID})
+		}
+		failed, err := model.CheckDistributorBalances(o.directID, deltas...)
+		o.failedOrgID = failed
+		if err != nil {
+			return err
+		}
+		if failed == o.orgId {
+			return errOrgWalletInsufficient
+		}
+		if failed > 0 {
+			return errResellerBalanceInsufficient
+		}
 		return nil
 	}
 	// One request never costs more than a single-request quota; past it the
@@ -506,11 +529,13 @@ func tryOrgBillingSession(c *gin.Context, relayInfo *relaycommon.RelayInfo, preC
 	// A reseller's OWN key pays the reseller's cost basis: standard × its
 	// per-model wholesale ratio, from the reseller wallet alone. Reuses the
 	// discount lever so the wallet charge and the logged charged price agree.
+	// Before routing, hold the lowest possible rate. CheckDistributorRisk
+	// replaces the hold with the actual channel rate before every submission.
+	rates := model.ParseWholesaleRatios(info.WholesaleRatios)
+	minimum, bySource := model.MinimumSourceRate(relayInfo.OriginModelName, rates)
+	var parentRates map[string]float64
 	if info.OrgType == model.OrgTypeReseller && info.WholesaleRatios != "" {
-		discountRatio = model.WholesaleRatioFor(
-			relayInfo.OriginModelName,
-			model.ParseWholesaleRatios(info.WholesaleRatios),
-		)
+		discountRatio = minimum
 	}
 	// Surface the applied discount so the consume log can show the discounted
 	// price (see attachOrgRetailDiscount).
@@ -520,10 +545,10 @@ func tryOrgBillingSession(c *gin.Context, relayInfo *relaycommon.RelayInfo, preC
 	// wholesale map is parsed with the same {token->ratio} validator as retail.
 	wholesaleRatio := 1.0
 	if info.ResellerOrgId > 0 && info.WholesaleRatios != "" {
-		wholesaleRatio = model.WholesaleRatioFor(
-			relayInfo.OriginModelName,
-			model.ParseWholesaleRatios(info.WholesaleRatios),
-		)
+		wholesaleRatio = minimum
+	}
+	if info.ResellerOrgId > 0 && discountRatio < wholesaleRatio {
+		return nil, types.NewErrorWithStatusCode(errors.New(i18n.T(c, i18n.MsgDistributorPrice)), types.ErrorCodeInsufficientUserQuota, http.StatusForbidden, types.ErrOptionWithSkipRetry())
 	}
 	directID := 0
 	relayInfo.ParentResellerId, relayInfo.ParentRatio = 0, 0
@@ -537,12 +562,14 @@ func tryOrgBillingSession(c *gin.Context, relayInfo *relaycommon.RelayInfo, preC
 		if invalidParent || childSuspended || !model.ModelAllowedBy(parent.AllowedModelSet(), relayInfo.OriginModelName, ratio_setting.FormatMatchingModelName(relayInfo.OriginModelName)) {
 			return nil, types.NewErrorWithStatusCode(errors.New(i18n.T(c, i18n.MsgDistributorUnavailable)), types.ErrorCodeInsufficientUserQuota, http.StatusForbidden, types.ErrOptionWithSkipRetry())
 		}
-		parentRatio := model.WholesaleRatioFor(relayInfo.OriginModelName, model.ParseWholesaleRatios(parent.WholesaleRatios))
+		parentRates = model.ParseWholesaleRatios(parent.WholesaleRatios)
+		parentRatio, parentBySource := model.MinimumSourceRate(relayInfo.OriginModelName, parentRates)
+		bySource = bySource || parentBySource
 		buy := wholesaleRatio
 		if info.OrgType == model.OrgTypeReseller {
 			buy = discountRatio
 		}
-		if buy < parentRatio || discountRatio < buy {
+		if !bySource && (buy < parentRatio || discountRatio < buy) {
 			return nil, types.NewErrorWithStatusCode(errors.New(i18n.T(c, i18n.MsgDistributorPrice)), types.ErrorCodeInsufficientUserQuota, http.StatusForbidden, types.ErrOptionWithSkipRetry())
 		}
 		if info.DirectWallet && !info.DirectPay {
@@ -579,26 +606,15 @@ func tryOrgBillingSession(c *gin.Context, relayInfo *relaycommon.RelayInfo, preC
 		wholesaleRatio: wholesaleRatio,
 		directPay:      info.DirectPay,
 	}
+	if bySource {
+		funding.sourceRates = &sourceRates{own: info.OrgType == model.OrgTypeReseller, buy: rates, parent: parentRates}
+		c.Set(sourceFundingKey, funding)
+	} else {
+		c.Set(sourceFundingKey, (*OrgWalletFunding)(nil))
+	}
 	session := &BillingSession{relayInfo: relayInfo, funding: funding}
 	if apiErr := session.preConsume(c, preConsumedQuota); apiErr != nil {
-		// Alert the org owner about the block (best-effort, rate-limited).
-		switch {
-		case errors.Is(apiErr.Err, errOrgWalletInsufficient):
-			notifyOrgOwnerBudget(info.OrgId, "wallet")
-		case errors.Is(apiErr.Err, errOrgBudgetExceeded):
-			notifyOrgOwnerBudget(info.OrgId, "member")
-		case errors.Is(apiErr.Err, errWorkspaceBudgetExceeded):
-			notifyOrgOwnerBudget(info.OrgId, "workspace")
-		case errors.Is(apiErr.Err, errResellerBalanceInsufficient):
-			// The reseller (upstream) is out of balance; alert the reseller owner.
-			target := info.ResellerOrgId
-			if failed := funding.failedOrgID; failed > 0 {
-				target = failed
-			}
-			if target > 0 {
-				notifyOrgOwnerBudget(target, "wallet")
-			}
-		}
+		funding.notifyBlocked(apiErr.Err)
 		return nil, orgFundingError(apiErr)
 	}
 	logger.LogInfo(c.Request.Context(), fmt.Sprintf("org billing: token %d (user %d) charged to org %d workspace %d", relayInfo.TokenId, relayInfo.UserId, info.OrgId, info.WorkspaceId))
@@ -641,4 +657,33 @@ func orgReserveError(err error) *types.NewAPIError {
 	default:
 		return types.NewError(err, types.ErrorCodeUpdateDataError, types.ErrOptionWithSkipRetry())
 	}
+}
+
+func (funding *OrgWalletFunding) notifyBlocked(err error) {
+	// Alert the org owner about the block (best-effort, rate-limited).
+	switch {
+	case errors.Is(err, errOrgWalletInsufficient):
+		notifyOrgOwnerBudget(funding.orgId, "wallet")
+	case errors.Is(err, errOrgBudgetExceeded):
+		notifyOrgOwnerBudget(funding.orgId, "member")
+	case errors.Is(err, errWorkspaceBudgetExceeded):
+		notifyOrgOwnerBudget(funding.orgId, "workspace")
+	case errors.Is(err, errResellerBalanceInsufficient):
+		// The reseller (upstream) is out of balance; alert the reseller owner.
+		target := funding.resellerOrgId
+		if failed := funding.failedOrgID; failed > 0 {
+			target = failed
+		}
+		if target > 0 {
+			notifyOrgOwnerBudget(target, "wallet")
+		}
+	}
+
+}
+
+// ValidateFreeOrgRequest runs the same status, price and wallet gates without
+// attaching a paid session or altering personal free-model billing.
+func ValidateFreeOrgRequest(c *gin.Context, info *relaycommon.RelayInfo) *types.NewAPIError {
+	_, apiErr := tryOrgBillingSession(c, info, 0)
+	return apiErr
 }

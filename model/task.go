@@ -207,7 +207,7 @@ type TaskBillingContext struct {
 	UsageAmount int64  `json:"usage_amount,omitempty"`
 }
 
-// TaskOrgFunding is the fork's serialisable snapshot of an org-wallet funded
+// Fork: TaskOrgFunding is the fork's serialisable snapshot of an org-wallet funded
 // task's funding: the wallets reserved from, the ratios applied, and the
 // amounts reserved, so settlement after the request is gone can unwind or
 // extend exactly what the submission charged.

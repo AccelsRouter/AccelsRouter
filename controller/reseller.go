@@ -17,7 +17,7 @@ import (
 	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/service"
 	"github.com/QuantumNous/new-api/setting"
-	"github.com/QuantumNous/new-api/setting/ratio_setting"
+
 	"github.com/gin-gonic/gin"
 	"github.com/xuri/excelize/v2"
 )
@@ -610,36 +610,19 @@ func resellerOfferableModels(reseller *model.Organization, group string) []strin
 	if parent == nil || parent.Type != model.OrgTypeReseller || parent.ParentResellerId != 0 {
 		return []string{}
 	}
-	return affordableDistributorModels(parent, reseller, catalog)
+	return model.AffordableDistributorModels(parent, reseller, catalog)
 }
-func affordableDistributorModels(parent, reseller *model.Organization, catalog []string) []string {
-	allowed := parent.AllowedModelSet()
-	cost := model.ParseWholesaleRatios(parent.WholesaleRatios)
-	buy := model.ParseWholesaleRatios(reseller.WholesaleRatios)
-	filtered := make([]string, 0, len(catalog))
-	for _, name := range catalog {
-		if model.ModelAllowedBy(allowed, name, ratio_setting.FormatMatchingModelName(name)) && model.WholesaleRatioFor(name, buy) >= model.WholesaleRatioFor(name, cost) {
-			filtered = append(filtered, name)
-		}
-	}
-	return filtered
-}
-
 func distributorRouteCatalog(reseller *model.Organization, group string) []string {
+	var cfg *model.ResellerRouting
 	if setting.ResellerRoutingEnabled {
-		if cfg := model.GetResellerRoutingCached(model.DistributorRouteID(reseller.Id, reseller.ParentResellerId)); cfg != nil && len(cfg.ChannelIdList) > 0 && !cfg.Fallback {
-			if effective, _, err := model.ResellerEffectiveModels(reseller, cfg.ChannelIdList, cfg.RuleList); err == nil {
-				return effective
-			}
-			return []string{}
-		}
+		cfg = model.GetResellerRoutingCached(model.DistributorRouteID(reseller.Id, reseller.ParentResellerId))
 	}
-	if group == "" {
-		group = "default"
+	names, err := model.DistributorCatalog(cfg, group)
+	if err != nil {
+		common.SysError("distributor catalog lookup failed: " + err.Error())
+		return []string{}
 	}
-	// Exact-or-prefix, the request-time rule: a "deepseek-" offerable entry
-	// admits every deepseek-* model (see model.OfferableCatalog).
-	return model.OfferableCatalog(model.GetGroupEnabledModels(group), reseller.AllowedModelSet())
+	return model.OfferableCatalog(names, reseller.AllowedModelSet())
 }
 
 // GetMyCustomerModels — GET /api/reseller/customers/:id/models

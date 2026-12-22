@@ -118,6 +118,19 @@ var customChannelUsageFacts = map[string]string{
 	UsageUnitToken: "tokens", UsageUnitSecond: "seconds", UsageUnitImage: "image_count", UsageUnitClip: "clips",
 }
 
+// PurchaseTokenRatios is shared by the live price floor and historical
+// reconciliation. Absent cache pricing means full-price input, not free input.
+func PurchaseTokenRatios(pricing map[string]any) (completion, cache float64) {
+	completion, cache = 1, 1
+	if v, ok := pricing["completion_ratio"].(float64); ok && v >= 0 && !math.IsInf(v, 0) {
+		completion = v
+	}
+	if v, ok := pricing["cache_ratio"].(float64); ok && v >= 0 && !math.IsInf(v, 0) {
+		cache = v
+	}
+	return
+}
+
 // customChannelCost prices an hour of recorded usage at an upstream price, in
 // USD. The hourly record does not keep what a price may depend on per request
 // (the input length of each call, a video's resolution), so the cost is the
@@ -142,13 +155,7 @@ func customChannelCost(pricing map[string]any, usage customChannelUsage, name st
 		}
 		// A ratio of 1 is USD 2 per 1M tokens.
 		input := ratio * 2 / 1e6
-		completion, cache := 1.0, 1.0
-		if value, set := number("completion_ratio"); set {
-			completion = value
-		}
-		if value, set := number("cache_ratio"); set {
-			cache = value
-		}
+		completion, cache := PurchaseTokenRatios(pricing)
 		fresh := max(usage.PromptTokens-usage.CacheReadTokens, 0)
 		cost := input * (float64(fresh) + float64(usage.CacheReadTokens)*cache + float64(usage.CompletionTokens)*completion)
 		return cost, cost, true
@@ -270,9 +277,13 @@ func ChannelPurchasePrice(channel int, name string, at int64) (map[string]any, e
 	if err := DB.Where("channel_id = ? AND model_name = ? AND effective_at <= ?", channel, name, at).Order("effective_at DESC, id DESC").Limit(1).Find(&row).Error; err != nil {
 		return nil, err
 	}
+	return row.decodePricing(), nil
+}
+
+func (row CustomChannelPrice) decodePricing() map[string]any {
 	var price map[string]any
 	if row.Pricing == "" || common.UnmarshalJsonStr(row.Pricing, &price) != nil {
-		return nil, nil
+		return nil
 	}
-	return price, nil
+	return price
 }

@@ -63,6 +63,7 @@ export async function getResellerRouting(
 export async function setResellerRouting(
   orgId: number,
   payload: {
+    config_version?: number
     channel_ids: number[]
     rules: ResellerRoutingRule[]
     fallback: boolean
@@ -266,6 +267,11 @@ export async function listApplications(params: {
   return res.data.data
 }
 
+export async function reviewDistributorManagement(id: number, approve: boolean, note: string): Promise<void> {
+  const res = await api.post<ApiResp<unknown>>(`/api/admin/organizations/applications/${id}/management-review`, { approve, note })
+  if (!res.data?.success) throw new Error(res.data?.message || 'Distributor operation unavailable')
+}
+
 export async function approveApplication(
   id: number,
   payload: {
@@ -372,4 +378,54 @@ export async function adminUserOrgRelations(
     `/api/admin/organizations/user-relations?ids=${ids.join(',')}`
   )
   return res.data?.data ?? {}
+}
+
+export type DistributionImpact = {
+  source_prices?: Record<string, Record<string, [number, number]>>
+  costs?: Record<
+    string,
+    { min: number | null; max: number | null; missing: boolean }
+  >
+  rates?: Record<string, number>
+  sources?: Record<string, string[]>
+  config_version: number
+  models: string[]
+  allowed: string[] | null
+  selected: string[] | null
+  routed: string[] | null
+  below: string[] | null
+  added: string[] | null
+  removed: string[] | null
+  prices: Record<string, [number, number]>
+  repriced: string[] | null
+  customers: number
+  children: number
+  limits: NonNullable<UpdateOrgPayload['model_limits']>
+  parent_limits: UpdateOrgPayload['model_limits'] | null
+}
+
+export async function previewDistribution(
+  id: number,
+  body: UpdateOrgPayload & Partial<ResellerRouting> & { reset?: boolean }
+) {
+  const response = await api.post<ApiResp<DistributionImpact>>(
+    `/api/admin/organizations/${id}/distribution-preview`,
+    body
+  )
+  if (!response.data?.success || !response.data.data)
+    throw new Error(
+      response.data?.message || 'Distributor operation unavailable'
+    )
+  return response.data.data
+}
+
+export async function getDistributionAlerts() {
+  const response = await api.get<ApiResp<Record<string, number>>>(
+    '/api/admin/organizations/distribution-alerts'
+  )
+  if (!response.data?.success || !response.data.data)
+    throw new Error(
+      response.data?.message || 'Distributor operation unavailable'
+    )
+  return response.data.data
 }

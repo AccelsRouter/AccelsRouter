@@ -31,6 +31,7 @@ export function DistributorInvitations() {
     onSuccess: (_, v) => {
       if (v.accept) {
         useAuthStore.getState().auth.reset()
+        // Membership changes revoke this session. Drop the in-memory user cache.
         window.location.assign('/sign-in')
       } else {
         void client.invalidateQueries({
@@ -53,12 +54,22 @@ export function DistributorInvitations() {
               {o.parent_name} · {t('Distributor')} · {o.name}
             </p>
             <p className='text-muted-foreground text-sm'>
-              {t('Purchase rate')}{' '}
-              {formatNumber(
-                o.percent,
-                toIntlLocale(i18n.resolvedLanguage || i18n.language)
+              {o.percent > 0 ? (
+                <>
+                  {t('Purchase rate')}{' '}
+                  {formatNumber(
+                    o.percent,
+                    toIntlLocale(i18n.resolvedLanguage || i18n.language)
+                  )}
+                  % ·{' '}
+                </>
+              ) : (
+                <>
+                  {t('Per-model prices will be configured after you join.')}{' '}
+                  ·{' '}
+                </>
               )}
-              % · {t('Expires at')} {formatTimestamp(o.expires_at)}
+              {t('Expires at')} {formatTimestamp(o.expires_at)}
             </p>
           </div>
           <div className='flex gap-2'>

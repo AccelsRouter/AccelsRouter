@@ -14,26 +14,26 @@ import {
 import { Th, Td, fmtTime } from '@/features/organization-console/shared'
 import { useTeamAction } from './team-actions'
 
-export function DistributorTeam({ id, owner }: { id: number; owner: boolean }) {
+export function DistributorTeam(props: { id: number; owner: boolean }) {
   const { t } = useTranslation()
   const user = useAuthStore((s) => s.auth.user?.id)
   const [input, setInput] = useState('')
   const { pending, choose, dialogs } = useTeamAction()
   const target = Number(input)
   const sent = useQuery({
-    queryKey: ['team-invites', 'sent', id, user],
+    queryKey: ['team-invites', 'sent', props.id, user],
     queryFn: () => teamInvitations(true),
-    enabled: owner,
+    enabled: props.owner,
   })
   const team = useQuery({
-    queryKey: ['reseller-team', id],
+    queryKey: ['reseller-team', props.id],
     queryFn: getDistributorTeam,
   })
   if (team.isLoading) return <LoadingState />
   if (team.isError) return <ErrorState onRetry={() => void team.refetch()} />
   return (
     <section className='space-y-3'>
-      {owner && (
+      {props.owner && (
         <>
           <div className='flex flex-wrap gap-2'>
             <Input
@@ -54,7 +54,7 @@ export function DistributorTeam({ id, owner }: { id: number; owner: boolean }) {
               }
               onClick={() =>
                 choose({
-                  request: { action: 'invite', org_id: id, target },
+                  request: { action: 'invite', org_id: props.id, target },
                   title: t('Invite administrator') + ' · #' + target,
                   description: t(
                     'Administrators can manage customers, pricing and business funds. Only the owner can manage team access.'
@@ -93,7 +93,11 @@ export function DistributorTeam({ id, owner }: { id: number; owner: boolean }) {
                 disabled={pending}
                 onClick={() =>
                   choose({
-                    request: { action: 'cancel', target: row.id, org_id: id },
+                    request: {
+                      action: 'cancel',
+                      target: row.id,
+                      org_id: props.id,
+                    },
                     title: t('Revoke invitation'),
                     description: '#' + row.user_id,
                   })
@@ -114,7 +118,7 @@ export function DistributorTeam({ id, owner }: { id: number; owner: boolean }) {
               <Th>{t('User ID')}</Th>
               <Th>{t('Status')}</Th>
               <Th>{t('Created At')}</Th>
-              {owner && <Th>{t('Action')}</Th>}
+              {props.owner && <Th>{t('Action')}</Th>}
             </tr>
           </thead>
           <tbody className='divide-y'>
@@ -122,7 +126,7 @@ export function DistributorTeam({ id, owner }: { id: number; owner: boolean }) {
               <tr key={m.user_id}>
                 <Td>
                   {m.username}{' '}
-                  {owner && m.user_id === user && (
+                  {props.owner && m.user_id === user && (
                     <Badge variant='outline'>{t('Owner')}</Badge>
                   )}
                 </Td>
@@ -137,9 +141,9 @@ export function DistributorTeam({ id, owner }: { id: number; owner: boolean }) {
                   </Badge>
                 </Td>
                 <Td>{m.created_time ? fmtTime(m.created_time) : '—'}</Td>
-                {owner && (
+                {props.owner && (
                   <Td>
-                    {m.user_id !== user && m.status !== 'suspended' && (
+                    {m.user_id !== user && (
                       <Button
                         size='sm'
                         variant='outline'
@@ -148,7 +152,7 @@ export function DistributorTeam({ id, owner }: { id: number; owner: boolean }) {
                           choose({
                             request: {
                               action: 'remove',
-                              org_id: id,
+                              org_id: props.id,
                               target: m.user_id,
                             },
                             title:

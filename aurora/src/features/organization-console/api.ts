@@ -854,6 +854,10 @@ async function downloadFile(
     responseType: 'blob',
     skipErrorHandler: true,
   })
+  if (res.data instanceof Blob && res.data.type.includes('json')) {
+    const response = JSON.parse(await res.data.text())
+    throw new Error(response.message || 'Export failed')
+  }
   const blob = new Blob([res.data as BlobPart], { type })
   const objUrl = window.URL.createObjectURL(blob)
   const a = document.createElement('a')
@@ -863,6 +867,17 @@ async function downloadFile(
   a.click()
   a.remove()
   window.URL.revokeObjectURL(objUrl)
+}
+
+export async function exportDistributorStatement(range?: {
+  from: string
+  to: string
+}) {
+  const query = range ? '?' + new URLSearchParams(range).toString() : ''
+  await downloadFile(
+    '/api/reseller/settlements/export' + query,
+    range ? 'earnings.csv' : 'settlements.csv'
+  )
 }
 
 // Every customer of the distributor in one spreadsheet: funding, owner,
@@ -1103,25 +1118,27 @@ export async function getResellerEarnings(): Promise<ResellerEarnings> {
   return unwrap(res, 'Failed to load earnings')
 }
 
-async function resellerPage<T>(path: string): Promise<T[]> {
+async function resellerPage<T>(
+  path: string,
+  page: number
+): Promise<PagedResponse<T>> {
   const res = await api.get<ApiResp<PagedResponse<T>>>(
-    `${path}?p=1&page_size=100`
+    `${path}?p=${page}&page_size=20`
   )
-  return unwrap(res, 'Failed to load earnings').items ?? []
+  return unwrap(res, 'Failed to load earnings')
 }
 
-export function listResellerSettlements(): Promise<ResellerSettlementItem[]> {
-  return resellerPage('/api/reseller/settlements')
+export function listResellerSettlements(page: number) {
+  return resellerPage<ResellerSettlementItem>('/api/reseller/settlements', page)
 }
-
-export function listResellerSettlementAdjustments(): Promise<
-  ResellerSettlementAdjustment[]
-> {
-  return resellerPage('/api/reseller/settlements/adjustments')
+export function listResellerSettlementAdjustments(page: number) {
+  return resellerPage<ResellerSettlementAdjustment>(
+    '/api/reseller/settlements/adjustments',
+    page
+  )
 }
-
-export function listResellerPayouts(): Promise<ResellerPayoutRow[]> {
-  return resellerPage('/api/reseller/payouts')
+export function listResellerPayouts(page: number) {
+  return resellerPage<ResellerPayoutRow>('/api/reseller/payouts', page)
 }
 
 export async function updateMyOrgLowBalanceThreshold(
@@ -1156,6 +1173,7 @@ export async function updateMyResellerLowBalanceThreshold(
 
 export type DistributorOffer = {
   user_id: number
+  email?: string
   id: number
   name: string
   parent_name: string
@@ -1163,10 +1181,14 @@ export type DistributorOffer = {
   expires_at: number
 }
 export type SubReseller = {
+  sources?: Record<string, string[]>
   catalog?: string[]
   pending_models?: Record<string, number>
   parent_paused: boolean
   pending_percent: number
+  pricing_by_model?: boolean
+  quoted_models?: string[]
+  awaiting_prices?: boolean
   config_version: number
   id: number
   name: string
@@ -1180,7 +1202,12 @@ export type SubReseller = {
 const offersUrl = '/api/organization/distributor-offers'
 const childrenUrl = '/api/reseller/children'
 
+export async function requestDistributorManagement(reason: string): Promise<void> {
+  assertOk(await api.post(`${childrenUrl}/management-request`, { reason }), 'Distributor operation unavailable')
+}
+
 export type DistributorNetworkData = {
+  management_request?: { status: 'pending' | 'rejected' | 'approved'; review_note: string } | null
   children: SubReseller[]
   pending: DistributorOffer[]
   manage_children: boolean
@@ -1212,13 +1239,39 @@ export async function listSubResellers(): Promise<DistributorNetworkData> {
   )
 }
 
-export async function inviteDistributor(
-  user_id: number,
-  name: string,
+export type EmailDistributorInvitation = {
+  parent_name: string
+  name: string
+  email: string
   percent: number
+  expires_at: number
+}
+export async function previewEmailDistributorInvitation(
+  code: string
+): Promise<EmailDistributorInvitation> {
+  return unwrap(
+    await api.get<ApiResp<EmailDistributorInvitation>>(
+      '/api/distributor/invitation',
+      { params: { code } }
+    ),
+    'Distributor operation unavailable'
+  )
+}
+export async function acceptEmailDistributorInvitation(
+  code: string
 ): Promise<void> {
   assertOk(
-    await api.post(childrenUrl, { user_id, name, percent }),
+    await api.post(childrenUrl + '/accept-email', { code }),
+    'Distributor operation unavailable'
+  )
+}
+
+export async function inviteDistributor(
+  recipient: { user_id: number } | { email: string },
+  name: string
+): Promise<void> {
+  assertOk(
+    await api.post(childrenUrl, { ...recipient, name }),
     'Distributor operation unavailable'
   )
 }
@@ -1256,6 +1309,7 @@ export type DistributorAction =
 export async function changeDistributor(payload: {
   action: DistributorAction
   models?: Record<string, number>
+  confirmed_sources?: Record<string, string[]>
   child_id?: number
   request_id?: string
   quota?: number

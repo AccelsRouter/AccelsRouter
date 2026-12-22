@@ -66,11 +66,11 @@ import { ResellerTopUpDialog } from './reseller-topup-dialog'
 import { DistributorTeam } from './team'
 import { ResellerUsageTab } from './usage-tab'
 
-export function ResellerConsole({ initialTab }: { initialTab?: string }) {
+export function ResellerConsole(props: { initialTab?: string }) {
   const { t } = useTranslation()
   const navigate = useNavigate()
   const user = useAuthStore((s) => s.auth.user)
-  const requested = initialTab || 'customers'
+  const requested = props.initialTab || 'customers'
   const [auditPage, setAuditPage] = useState(1)
   const [topUpOpen, setTopUpOpen] = useState(false)
   const [inviteExistingOpen, setInviteExistingOpen] = useState(false)
@@ -103,6 +103,9 @@ export function ResellerConsole({ initialTab }: { initialTab?: string }) {
   const current = pages.find((item) => item.key === requested) ?? pages[0]
   const tab = current?.key
   const wallet = tab === 'wallet'
+  const childWallet = self?.direct_wallet
+    ? t('Platform balance')
+    : t('Credit allowance')
   const customers = tab === 'customers'
   const context = useQuery({
     queryKey: ['org-context', user?.id],
@@ -204,9 +207,7 @@ export function ResellerConsole({ initialTab }: { initialTab?: string }) {
                 <div className='space-y-2'>
                   <h2 className='text-muted-foreground text-sm'>
                     {self.parent_reseller_id
-                      ? self.direct_wallet
-                        ? t('Platform balance')
-                        : t('Credit allowance')
+                      ? childWallet
                       : t('Business wallet')}
                   </h2>
                   <div className='text-3xl font-semibold tabular-nums'>
@@ -256,7 +257,7 @@ export function ResellerConsole({ initialTab }: { initialTab?: string }) {
                 {t('Direct-pay customers keep access to their own balance.')}
               </p>
             )}
-            {requested !== tab && initialTab && (
+            {requested !== tab && props.initialTab && (
               <p role='status'>
                 {t('This page is unavailable for your current role.')}
               </p>

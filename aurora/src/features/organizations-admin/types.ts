@@ -106,6 +106,7 @@ export type ResellerRoutingChannel = {
 }
 
 export type ResellerUpstreamOffer = {
+  terms?: { source: string; discount_pct: number | null }[]
   channel_id: number
   channel_name: string
   channel_type: number
@@ -114,6 +115,7 @@ export type ResellerUpstreamOffer = {
   supplier_name?: string
   supplier_grade?: string
   discount_pct?: number
+  sources?: string[]
   source?: string
   variant?: string
   concurrency?: number
@@ -183,7 +185,13 @@ export type CreateOrgPayload = {
   remark: string
 }
 
+export type RoutingDraft = Pick<
+  ResellerRouting,
+  'channel_ids' | 'rules' | 'fallback' | 'affinity_off'
+>
 export type UpdateOrgPayload = {
+  confirmed_sources?: Record<string, string[]>
+  routing?: RoutingDraft
   model_scope?: string
   config_version?: number
   manage_children?: boolean
@@ -232,7 +240,7 @@ export type OrgApplicationStatus = 'pending' | 'approved' | 'rejected'
 export type OrgApplication = {
   id: number
   user_id: number
-  type: OrgType
+  type: OrgType | 'manage_children'
   org_name: string
   contact: string
   remark: string

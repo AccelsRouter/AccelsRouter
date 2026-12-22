@@ -3,11 +3,18 @@ package controller
 import (
 	"errors"
 	"fmt"
-	"github.com/QuantumNous/new-api/setting/ratio_setting"
+	"html"
+	"maps"
+	"net/url"
+	"slices"
+	"strings"
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/middleware"
 	"github.com/QuantumNous/new-api/model"
+	"github.com/QuantumNous/new-api/setting"
+	"github.com/QuantumNous/new-api/setting/ratio_setting"
+	"github.com/QuantumNous/new-api/setting/system_setting"
 	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
 )
@@ -41,22 +48,6 @@ func ResolveDistributorOffer(c *gin.Context) {
 		common.ApiErrorT(c, "Distributor operation unavailable")
 		return
 	}
-	if *req.Accept {
-		var offer model.SubResellerOffer
-		if err := model.DB.Where("id = ? AND user_id = ?", req.Id, c.GetInt("id")).First(&offer).Error; err != nil {
-			distributorFailure(c, err)
-			return
-		}
-		parent, err := model.GetOrganizationById(offer.ParentId)
-		if err != nil {
-			distributorFailure(c, err)
-			return
-		}
-		if !distributorQuoteAvailable(parent, nil, offer.Percent) {
-			distributorFailure(c, model.ErrDistributor)
-			return
-		}
-	}
 	if err := model.ResolveSubResellerOffer(req.Id, c.GetInt("id"), *req.Accept); err != nil {
 		distributorFailure(c, err)
 		return
@@ -89,9 +80,21 @@ func MySubResellers(c *gin.Context) {
 		return
 	}
 	for i := range rows {
-		rows[i].Catalog = childQuoteCatalog(p, &rows[i].Organization)
+		rows[i].Catalog, rows[i].Sources, err = childQuoteCatalog(p, &rows[i].Organization)
+		if err != nil {
+			distributorFailure(c, err)
+			return
+		}
 	}
-	common.ApiSuccess(c, gin.H{"children": rows, "pending": pending, "manage_children": p.ManageChildren, "wallet_quota": p.WalletQuota, "catalog": resellerOfferableModels(p, "default"), "rates": model.ParseWholesaleRatios(p.WholesaleRatios)})
+	var application *model.OrgApplication
+	if !p.ManageChildren {
+		application, err = model.LatestManagementRequest(p.Id)
+		if err != nil {
+			distributorFailure(c, err)
+			return
+		}
+	}
+	common.ApiSuccess(c, gin.H{"management_request": application, "children": rows, "pending": pending, "manage_children": p.ManageChildren, "wallet_quota": p.WalletQuota, "catalog": resellerOfferableModels(p, "default"), "rates": model.ParseWholesaleRatios(p.WholesaleRatios)})
 }
 
 func CancelDistributorOffer(c *gin.Context) {
@@ -128,6 +131,7 @@ func InviteSubReseller(c *gin.Context) {
 	}
 	var req struct {
 		User    int    `json:"user_id"`
+		Email   string `json:"email"`
 		Name    string `json:"name"`
 		Percent int    `json:"percent"`
 	}
@@ -135,12 +139,76 @@ func InviteSubReseller(c *gin.Context) {
 		common.ApiErrorT(c, "Distributor operation unavailable")
 		return
 	}
-	if !distributorQuoteAvailable(p, nil, req.Percent) {
+	if req.Percent > 0 && !distributorQuoteAvailable(p, nil, req.Percent) {
 		distributorFailure(c, model.ErrDistributor)
+		return
+	}
+	if req.Percent < 0 || req.Percent > 200 {
+		distributorFailure(c, model.ErrDistributor)
+		return
+	}
+	email := strings.TrimSpace(req.Email)
+	if (email == "" && req.User <= 0) || (email != "" && req.User != 0) {
+		distributorFailure(c, model.ErrDistributor)
+		return
+	}
+	if email != "" {
+		base, err := url.Parse(strings.TrimRight(system_setting.ServerAddress, "/"))
+		if err != nil || base.Scheme != "https" || base.Host == "" || base.User != nil || base.RawQuery != "" || base.Fragment != "" {
+			common.ApiErrorT(c, "Distributor operation unavailable")
+			return
+		}
+		offer, code, err := model.InviteSubResellerByEmail(p.Id, c.GetInt("id"), email, req.Name, req.Percent)
+		if err != nil {
+			distributorFailure(c, err)
+			return
+		}
+		link := strings.TrimRight(base.String(), "/") + "/distributor-invite?code=" + code
+		safeLink := html.EscapeString(link)
+		content := fmt.Sprintf("<p>%s 邀请您注册成为其二级分销商（%s）。</p><p>受邀加入后，模型需由一级分销商逐一配置进价并开放。</p><p><a href=\"%s\">查看邀请并注册</a>。链接 7 天内有效，仅限此邮箱使用一次。</p><p>如果无法点击，请复制链接：<br/>%s</p>", html.EscapeString(p.Name), html.EscapeString(offer.Name), safeLink, safeLink)
+		if offer.Percent > 0 {
+			// Existing API clients may still send a legacy quoted offer.
+			content = fmt.Sprintf("<p>%s 邀请您注册成为其二级分销商（%s），进价比例为 %d%%。</p><p><a href=\"%s\">查看邀请并注册</a>。链接 7 天内有效，仅限此邮箱使用一次。</p><p>如果无法点击，请复制链接：<br/>%s</p>", html.EscapeString(p.Name), html.EscapeString(offer.Name), offer.Percent, safeLink, safeLink)
+		}
+		if err := common.SendEmail("二级分销商邀请", offer.Email, content); err != nil {
+			if cleanup := model.DB.Where("id = ? AND parent_id = ? AND code_hash IS NOT NULL", offer.Id, p.Id).Delete(&model.SubResellerOffer{}).Error; cleanup != nil {
+				common.SysError("distributor invitation cleanup failed: " + cleanup.Error())
+			}
+			common.SysError("distributor invitation delivery failed: " + err.Error())
+			common.ApiErrorT(c, "Distributor operation unavailable")
+			return
+		}
+		common.ApiSuccess(c, true)
 		return
 	}
 	if err := model.InviteSubReseller(p.Id, c.GetInt("id"), req.User, req.Name, req.Percent); err != nil {
 		distributorFailure(c, err)
+		return
+	}
+	common.ApiSuccess(c, true)
+}
+
+func PreviewEmailDistributorOffer(c *gin.Context) {
+	c.Header("Cache-Control", "no-store")
+	c.Header("Referrer-Policy", "no-referrer")
+	offer, err := model.EmailDistributorOffer(c.Query("code"))
+	if err != nil {
+		distributorFailure(c, model.ErrDistributor)
+		return
+	}
+	common.ApiSuccess(c, gin.H{"parent_name": offer.ParentName, "name": offer.Name, "email": offer.Email, "percent": offer.Percent, "expires_at": offer.ExpiresAt})
+}
+
+func AcceptEmailDistributorOffer(c *gin.Context) {
+	if _, ok := middleware.GetSessionAuthIdentity(c); !ok {
+		distributorFailure(c, model.ErrDistributor)
+		return
+	}
+	var req struct {
+		Code string `json:"code"`
+	}
+	if c.ShouldBindJSON(&req) != nil || model.ResolveEmailDistributorOffer(req.Code, c.GetInt("id")) != nil {
+		distributorFailure(c, model.ErrDistributor)
 		return
 	}
 	common.ApiSuccess(c, true)
@@ -188,18 +256,40 @@ func distributorQuoteAvailable(parent, child *model.Organization, percent int) b
 	if draft.Id != 0 {
 		catalog = distributorRouteCatalog(&draft, "default")
 	}
-	return len(affordableDistributorModels(parent, &draft, catalog)) > 0
+	return len(model.AffordableDistributorModels(parent, &draft, catalog)) > 0
 }
 
-func childQuoteCatalog(parent, child *model.Organization) []string {
+func distributorRouting(org *model.Organization) *model.ResellerRouting {
+	if !setting.ResellerRoutingEnabled {
+		return nil
+	}
+	return model.GetResellerRoutingCached(model.DistributorRouteID(org.Id, org.ParentResellerId))
+}
+
+func childQuoteCatalog(parent, child *model.Organization) ([]string, map[string][]string, error) {
+	groups, err := model.DistributorGroups(child.Id)
+	if err != nil {
+		return nil, nil, err
+	}
+	channels, err := model.DistributorChannels(distributorRouting(child), groups)
+	if err != nil {
+		return nil, nil, err
+	}
 	allowed := parent.AllowedModelSet()
 	result := []string{}
-	for _, name := range distributorRouteCatalog(child, "default") {
+	childScope := child.AllowedModelSet()
+	if child.ModelScope == model.OrgModelScopeQuoted {
+		// The edit catalog includes not-yet-priced models while runtime routing
+		// still uses the child's closed allow-list.
+		childScope = nil
+	}
+	for _, name := range model.OfferableCatalog(slices.Sorted(maps.Keys(channels)), childScope) {
 		if model.ModelAllowedBy(allowed, name, ratio_setting.FormatMatchingModelName(name)) {
 			result = append(result, name)
 		}
 	}
-	return result
+	sources, err := model.DistributorModelSources(channels, result)
+	return result, sources, err
 }
 
 func ManageDistributor(c *gin.Context) {
@@ -212,21 +302,22 @@ func ManageDistributor(c *gin.Context) {
 		return
 	}
 	var req struct {
-		Child   int            `json:"child_id"`
-		Action  string         `json:"action"`
-		Percent int            `json:"percent"`
-		Models  map[string]int `json:"models"`
-		Version *int64         `json:"config_version"`
-		Reason  string         `json:"reason"`
-		Quota   int            `json:"quota"`
-		Request string         `json:"request_id"`
+		ConfirmedSources map[string][]string `json:"confirmed_sources"`
+		Child            int                 `json:"child_id"`
+		Action           string              `json:"action"`
+		Percent          int                 `json:"percent"`
+		Models           map[string]int      `json:"models"`
+		Version          *int64              `json:"config_version"`
+		Reason           string              `json:"reason"`
+		Quota            int                 `json:"quota"`
+		Request          string              `json:"request_id"`
 	}
 	if c.ShouldBindJSON(&req) != nil {
 		distributorFailure(c, model.ErrDistributor)
 		return
 	}
 	parent, child := org.Id, req.Child
-	if req.Action == "wallet_direct" || req.Action == "wallet_grant" || req.Action == "accept" || req.Action == "decline" || req.Action == "accept_models" || req.Action == "decline_models" {
+	if req.Action == model.DistributorActionWalletDirect || req.Action == model.DistributorActionWalletGrant || req.Action == model.DistributorActionAccept || req.Action == model.DistributorActionDecline || req.Action == model.DistributorActionAcceptModels || req.Action == model.DistributorActionDeclineModels {
 		parent, child = org.ParentResellerId, org.Id
 		if parent <= 0 {
 			distributorFailure(c, model.ErrDistributor)
@@ -246,7 +337,7 @@ func ManageDistributor(c *gin.Context) {
 			distributorFailure(c, model.ErrDistributor)
 			return
 		}
-		if req.Action == "price" || req.Action == "accept" {
+		if req.Action == model.DistributorActionPrice || req.Action == model.DistributorActionAccept {
 			p, err := model.GetOrganizationById(parent)
 			if err != nil {
 				distributorFailure(c, err)
@@ -257,20 +348,28 @@ func ManageDistributor(c *gin.Context) {
 				distributorFailure(c, err)
 				return
 			}
-			if sub == nil || sub.ParentResellerId != parent || !distributorQuoteAvailable(p, sub, req.Percent) {
+			if sub == nil || sub.ParentResellerId != parent || sub.ModelScope == model.OrgModelScopeQuoted || !distributorQuoteAvailable(p, sub, req.Percent) {
 				distributorFailure(c, model.ErrDistributor)
 				return
 			}
 		}
 		quote := model.DistributorQuote{Percent: req.Models}
-		if req.Action == "models" || req.Action == "accept_models" {
+		if req.Action == model.DistributorActionModels || req.Action == model.DistributorActionAcceptModels {
 			p, err := model.GetOrganizationById(parent)
 			sub, subErr := model.GetOrganizationById(child)
 			if err != nil || subErr != nil || p == nil || sub == nil || sub.ParentResellerId != parent {
 				distributorFailure(c, model.ErrDistributor)
 				return
 			}
-			quote.Catalog = childQuoteCatalog(p, sub)
+			quote.Catalog, quote.Sources, err = childQuoteCatalog(p, sub)
+			if err == nil && req.Action == model.DistributorActionModels && !sourcesConfirmed(slices.Collect(maps.Keys(req.Models)), quote.Sources, req.ConfirmedSources) {
+				common.ApiErrorT(c, "Settings changed. Reload before saving.")
+				return
+			}
+			if err != nil {
+				distributorFailure(c, err)
+				return
+			}
 		}
 		if err := model.ChangeDistributorTerms(parent, child, c.GetInt("id"), req.Action, req.Percent, *req.Version, req.Reason, quote); err != nil {
 			distributorFailure(c, err)

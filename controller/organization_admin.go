@@ -43,7 +43,17 @@ func AdminListOrgCustomers(c *gin.Context) {
 func AdminListOrganizations(c *gin.Context) {
 	page := common.GetPageQuery(c)
 	parent, _ := strconv.Atoi(c.Query("parent"))
-	orgs, total, err := model.SearchOrganizations(page.GetStartIdx(), page.GetPageSize(), c.Query("category"), c.Query("search"), parent, c.Query("state"))
+	var matches [][]int
+	switch state := c.Query("state"); state {
+	case "below", "empty", "debt", "unavailable":
+		groups, err := distributorAlerts()
+		if err != nil {
+			common.ApiError(c, err)
+			return
+		}
+		matches = append(matches, groups[state])
+	}
+	orgs, total, err := model.SearchOrganizations(page.GetStartIdx(), page.GetPageSize(), c.Query("category"), c.Query("search"), parent, c.Query("state"), matches...)
 	if err != nil {
 		common.ApiError(c, err)
 		return
@@ -137,17 +147,19 @@ func AdminCreateOrganization(c *gin.Context) {
 }
 
 type adminUpdateOrgRequest struct {
-	ManageChildren  *bool                           `json:"manage_children"`
-	ModelScope      *string                         `json:"model_scope"`
-	ConfigVersion   *int64                          `json:"config_version"`
-	Name            *string                         `json:"name"`
-	PriceGroup      *string                         `json:"price_group"`
-	Status          *string                         `json:"status"`
-	Remark          *string                         `json:"remark"`
-	WholesaleRatio  *float64                        `json:"wholesale_ratio"`
-	WholesaleRatios *map[string]float64             `json:"wholesale_ratios"`
-	AllowedModels   *[]string                       `json:"allowed_models"`
-	ModelLimits     *map[string]model.OrgModelLimit `json:"model_limits"`
+	ConfirmedSources map[string][]string             `json:"confirmed_sources"`
+	Routing          *setResellerRoutingRequest      `json:"routing"`
+	ManageChildren   *bool                           `json:"manage_children"`
+	ModelScope       *string                         `json:"model_scope"`
+	ConfigVersion    *int64                          `json:"config_version"`
+	Name             *string                         `json:"name"`
+	PriceGroup       *string                         `json:"price_group"`
+	Status           *string                         `json:"status"`
+	Remark           *string                         `json:"remark"`
+	WholesaleRatio   *float64                        `json:"wholesale_ratio"`
+	WholesaleRatios  *map[string]float64             `json:"wholesale_ratios"`
+	AllowedModels    *[]string                       `json:"allowed_models"`
+	ModelLimits      *map[string]model.OrgModelLimit `json:"model_limits"`
 	// DirectPayEnabled lets a reseller open customers that pay the platform
 	// themselves; it means nothing on any other organization.
 	DirectPayEnabled *bool `json:"direct_pay_enabled"`
@@ -290,11 +302,46 @@ func AdminUpdateOrganization(c *gin.Context) {
 		fields["pending_percent"] = 0
 		fields["pending_models"] = ""
 	}
-	if len(fields) == 0 {
+	var route *model.ResellerRouting
+	if req.Routing != nil {
+		if before.Type != model.OrgTypeReseller || req.ConfigVersion == nil {
+			distributorFailure(c, model.ErrDistributor)
+			return
+		}
+		route = req.Routing.config(id)
+	}
+	if before.Type == model.OrgTypeReseller && (req.WholesaleRatios != nil || req.AllowedModels != nil || req.ModelScope != nil || route != nil) {
+		draft := *before
+		if raw, ok := fields["wholesale_ratios"].(string); ok {
+			draft.WholesaleRatios = raw
+		}
+		if raw, ok := fields["allowed_models"].(string); ok {
+			draft.AllowedModels = raw
+		}
+		if req.ModelScope != nil {
+			draft.ModelScope = *req.ModelScope
+		}
+		impact, err := distributionImpact(before, &draft, route, nil)
+		if err != nil {
+			common.ApiError(c, err)
+			return
+		}
+		reviewed := slices.Clone(impact.Added)
+		for _, name := range impact.Repriced {
+			if prices := impact.Prices[name]; prices[0] != prices[1] {
+				reviewed = append(reviewed, name)
+			}
+		}
+		if !sourcesConfirmed(reviewed, impact.Sources, req.ConfirmedSources) {
+			common.ApiErrorT(c, "Settings changed. Reload before saving.")
+			return
+		}
+	}
+	if len(fields) == 0 && route == nil {
 		common.ApiSuccess(c, nil)
 		return
 	}
-	if err := model.UpdateOrganizationVersion(id, req.ConfigVersion, fields); err != nil {
+	if err := model.UpdateDistributorConfig(id, c.GetInt("id"), req.ConfigVersion, fields, route); err != nil {
 		common.ApiError(c, err)
 		return
 	}

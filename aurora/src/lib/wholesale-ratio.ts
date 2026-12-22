@@ -20,6 +20,23 @@ export function ratioForModel(
   }
   return best
 }
+// Match the server's exact source override; other sources keep the model price.
+export function sourceRateKey(model: string, source: string): string {
+  return '~source/' + source + '/' + model.trim().toLowerCase()
+}
+
+export function ratioForSource(
+  model: string,
+  source: string,
+  rates: Record<string, number>
+): number {
+  if (source) {
+    const exact = rates['=' + sourceRateKey(model, source)]
+    if (exact > 0 && exact <= 2) return exact
+  }
+  return ratioForModel(model, rates)
+}
+
 export function seriesFloor(
   token: string,
   catalog: string[],

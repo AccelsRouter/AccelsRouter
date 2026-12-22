@@ -10,28 +10,28 @@ import { Input } from '@/components/ui/input'
 import type { OrgSelf } from '@/features/organization-console/types'
 import { usePricingData } from '@/features/pricing/hooks'
 
-export function PurchasePricing({ self }: { self: OrgSelf }) {
+export function PurchasePricing(props: { self: OrgSelf }) {
   const { t } = useTranslation()
   const [wholesaleSearch, setWholesaleSearch] = useState('')
   const [wholesaleVendor, setWholesaleVendor] = useState('ALL')
   const pricing = usePricingData()
 
   const wholesaleItems = useMemo(() => {
-    const rates = self.wholesale_ratios ?? {}
+    const rates = props.self.wholesale_ratios ?? {}
     const vendorMap = new Map(
       pricing.models.map((m) => [
         m.model_name.toLowerCase(),
         m.vendor_name || t('Other'),
       ])
     )
-    return (self.catalog ?? [])
+    return (props.self.catalog ?? [])
       .map((model) => ({
         model,
         ratio: ratioForModel(model, rates),
         vendor: vendorMap.get(model.toLowerCase()) || t('Other'),
       }))
       .sort((a, b) => a.model.localeCompare(b.model))
-  }, [self.wholesale_ratios, self.catalog, pricing.models, t])
+  }, [props.self.wholesale_ratios, props.self.catalog, pricing.models, t])
   const wholesaleByVendor = useMemo(() => {
     const counts = new Map<string, number>()
     for (const item of wholesaleItems) {

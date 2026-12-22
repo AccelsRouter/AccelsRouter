@@ -8,8 +8,9 @@ import { ErrorState } from '@/components/error-state'
 import { LoadingState } from '@/components/loading-state'
 import { getDistributorPeriod } from '@/features/organization-console/api'
 import { DistributorMonth } from './month'
+import { StatementExport } from './statement-export'
 
-export function EarningsRange({ id }: { id: number }) {
+export function EarningsRange(props: { id: number }) {
   const { t } = useTranslation()
   // The picker represents calendar dates, independent of the browser time zone.
   const [today] = useState(() =>
@@ -20,7 +21,7 @@ export function EarningsRange({ id }: { id: number }) {
   const start = from.format('YYYY-MM-DD')
   const end = to.format('YYYY-MM-DD')
   const range = useQuery({
-    queryKey: ['distributor-period', id, start, end],
+    queryKey: ['distributor-period', props.id, start, end],
     queryFn: () => getDistributorPeriod(start, end),
   })
   return (
@@ -87,6 +88,10 @@ export function EarningsRange({ id }: { id: number }) {
           }}
         />
         <span className='text-muted-foreground text-xs'>UTC+8</span>
+        <StatementExport
+          range={{ from: start, to: end }}
+          disabled={!range.data}
+        />
       </div>
       {range.isError ? (
         <ErrorState onRetry={() => void range.refetch()} />

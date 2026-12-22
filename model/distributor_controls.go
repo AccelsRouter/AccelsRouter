@@ -2,6 +2,8 @@ package model
 
 import (
 	"fmt"
+	"maps"
+	"slices"
 	"strings"
 
 	"github.com/QuantumNous/new-api/common"
@@ -10,6 +12,19 @@ import (
 
 // ChangeDistributorTerms locks the primary before the child. A quote can
 // only be accepted by an active administrator of the receiving distributor.
+const (
+	DistributorActionWalletDirect  = "wallet_direct"
+	DistributorActionWalletGrant   = "wallet_grant"
+	DistributorActionAccept        = "accept"
+	DistributorActionDecline       = "decline"
+	DistributorActionAcceptModels  = "accept_models"
+	DistributorActionDeclineModels = "decline_models"
+	DistributorActionModels        = "models"
+	DistributorActionPrice         = "price"
+	DistributorActionPause         = "pause"
+	DistributorActionResume        = "resume"
+)
+
 func ChangeDistributorTerms(parent, child, actor int, action string, percent int, version int64, reason string, quotes ...DistributorQuote) error {
 	reason = strings.TrimSpace(reason)
 	if parent <= 0 || child <= 0 || actor <= 0 || len([]rune(reason)) > 200 {
@@ -17,14 +32,14 @@ func ChangeDistributorTerms(parent, child, actor int, action string, percent int
 	}
 	err := DB.Transaction(func(tx *gorm.DB) error {
 		var primary *Organization
-		wallet := action == "wallet_direct" || action == "wallet_grant"
-		decision := wallet || action == "accept" || action == "decline" || action == "accept_models" || action == "decline_models"
+		wallet := action == DistributorActionWalletDirect || action == DistributorActionWalletGrant
+		decision := wallet || action == DistributorActionAccept || action == DistributorActionDecline || action == DistributorActionAcceptModels || action == DistributorActionDeclineModels
 		if decision {
 			var p Organization
 			if err := lockForUpdate(tx).Where("id = ? AND type = ? AND parent_reseller_id = 0", parent, OrgTypeReseller).First(&p).Error; err != nil {
 				return err
 			}
-			if action != "wallet_direct" && p.Status != OrgStatusActive {
+			if action != DistributorActionWalletDirect && p.Status != OrgStatusActive {
 				return ErrDistributor
 			}
 			primary = &p
@@ -52,23 +67,23 @@ func ChangeDistributorTerms(parent, child, actor int, action string, percent int
 		updates := map[string]any{"config_version": gorm.Expr("config_version + 1"), "updated_time": common.GetTimestamp()}
 		detail := reason
 		switch action {
-		case "wallet_direct", "wallet_grant":
-			direct := action == "wallet_direct"
+		case DistributorActionWalletDirect, DistributorActionWalletGrant:
+			direct := action == DistributorActionWalletDirect
 			if org.Status != OrgStatusActive || org.DirectWallet == direct || org.SpendingBalance() < 0 || (direct && org.DirectQuota <= 0) || (!direct && (org.WalletQuota <= 0 || org.ParentPaused)) {
 				return ErrDistributor
 			}
 			updates["direct_wallet"] = direct
-		case "pause", "resume":
-			if reason == "" || org.ParentPaused == (action == "pause") {
+		case DistributorActionPause, DistributorActionResume:
+			if reason == "" || org.ParentPaused == (action == DistributorActionPause) {
 				return ErrDistributor
 			}
-			updates["parent_paused"] = action == "pause"
-		case "models", "accept_models", "decline_models":
+			updates["parent_paused"] = action == DistributorActionPause
+		case DistributorActionModels, DistributorActionAcceptModels, DistributorActionDeclineModels:
 			if org.Status != OrgStatusActive || org.ParentPaused || org.PendingPercent != 0 {
 				return ErrDistributor
 			}
 			patch := org.PendingModelRates()
-			if action == "models" {
+			if action == DistributorActionModels {
 				if len(patch) > 0 || len(quotes) != 1 {
 					return ErrDistributor
 				}
@@ -78,16 +93,37 @@ func ChangeDistributorTerms(parent, child, actor int, action string, percent int
 				return ErrDistributor
 			}
 			updates["pending_models"] = ""
-			if action != "decline_models" {
+			if action != DistributorActionDeclineModels {
 				if len(quotes) != 1 {
 					return ErrDistributor
 				}
-				live, pending, err := org.modelQuote(primary, quotes[0].Catalog, patch, decision)
+				live, pending, err := org.modelQuote(primary, quotes[0], patch, decision)
 				if err != nil {
 					return err
 				}
 				updates["wholesale_ratios"] = live
 				updates["pending_models"] = pending
+				if org.ModelScope == OrgModelScopeQuoted {
+					allowed := org.AllowedModelSet()
+					current := ParseWholesaleRatios(live)
+					for key := range patch {
+						name, _, _ := SplitSourceRate(key)
+						delete(allowed, "="+name)
+						if current["="+name] > 0 {
+							allowed["="+name] = true
+						}
+					}
+					models := make([]string, 0, len(allowed))
+					for exact := range allowed {
+						models = append(models, strings.TrimPrefix(exact, "="))
+					}
+					slices.Sort(models)
+					encoded, err := common.Marshal(models)
+					if err != nil {
+						return err
+					}
+					updates["allowed_models"] = string(encoded)
+				}
 			}
 			encoded, err := common.Marshal(patch)
 			if err != nil {
@@ -97,8 +133,8 @@ func ChangeDistributorTerms(parent, child, actor int, action string, percent int
 			if len(detail) > 512 {
 				detail = fmt.Sprintf("models=%d", len(patch))
 			}
-		case "price", "accept", "decline":
-			if org.PendingModels != "" {
+		case DistributorActionPrice, DistributorActionAccept, DistributorActionDecline:
+			if org.ModelScope == OrgModelScopeQuoted || org.PendingModels != "" {
 				return ErrDistributor
 			}
 			if org.Status != OrgStatusActive || org.ParentPaused || percent < 1 || percent > 200 {
@@ -115,9 +151,9 @@ func ChangeDistributorTerms(parent, child, actor int, action string, percent int
 			detail = fmt.Sprintf("previous=%g proposed=%d%%", old, percent)
 			updates["pending_percent"] = 0
 			next := float64(percent) / 100
-			if action == "price" && next > old {
+			if action == DistributorActionPrice && next > old {
 				updates["pending_percent"] = percent
-			} else if action != "decline" {
+			} else if action != DistributorActionDecline {
 				rates["*"] = next
 				stored, err := MarshalWholesaleRatios(rates)
 				if err != nil {
@@ -149,25 +185,50 @@ func ChangeDistributorTerms(parent, child, actor int, action string, percent int
 	return err
 }
 
-func UpdateOrganizationVersion(id int, version *int64, fields map[string]any) error {
-	fields["updated_time"] = common.GetTimestamp()
-	fields["config_version"] = gorm.Expr("config_version + 1")
-	q := DB.Model(&Organization{}).Where("id = ?", id)
-	if version != nil {
-		q = q.Where("config_version = ?", *version)
+func UpdateDistributorConfig(id, actor int, version *int64, fields map[string]any, route *ResellerRouting) error {
+	err := DB.Transaction(func(tx *gorm.DB) error {
+		fields["updated_time"] = common.GetTimestamp()
+		fields["config_version"] = gorm.Expr("config_version + 1")
+		q := tx.Model(&Organization{}).Where("id = ?", id)
+		if route != nil {
+			q = q.Where("type = ?", OrgTypeReseller)
+		}
+		if version != nil {
+			q = q.Where("config_version = ?", *version)
+		}
+		result := q.Updates(fields)
+		if result.Error != nil {
+			return result.Error
+		}
+		if result.RowsAffected != 1 {
+			return common.NewMessage("Settings changed. Reload before saving.")
+		}
+		// A manual permission decision also resolves open requests. Revoking the
+		// permission later must never make an old request actionable again.
+		if enabled, _ := fields["manage_children"].(bool); enabled {
+			if err := tx.Model(&OrgApplication{}).Where("org_id = ? AND type = ? AND status = ?", id, OrgApplicationManageChildren, OrgApplicationPending).
+				Updates(map[string]any{"status": OrgApplicationApproved, "reviewer_id": actor, "processed_at": common.GetTimestamp()}).Error; err != nil {
+				return err
+			}
+		}
+		if route != nil {
+			route.ResellerOrgId = id
+			return saveResellerRoutingTx(tx, route)
+		}
+		return nil
+	})
+	if err == nil && route != nil {
+		InvalidateResellerRoutingCache(id)
+		if common.MemoryCacheEnabled {
+			InitChannelCache()
+		}
 	}
-	result := q.Updates(fields)
-	if result.Error != nil {
-		return result.Error
-	}
-	if result.RowsAffected != 1 {
-		return common.NewMessage("Settings changed. Reload before saving.")
-	}
-	return nil
+	return err
 }
 
 // Catalog is resolved by the controller, never supplied by the client.
 type DistributorQuote struct {
+	Sources map[string][]string
 	Catalog []string
 	Percent map[string]int
 }
@@ -182,7 +243,8 @@ func (o *Organization) PendingModelRates() map[string]int {
 
 // Zero removes an override. Compare the effective fallback before deciding
 // whether the removal needs consent. Only increases await approval.
-func (o *Organization) modelQuote(parent *Organization, catalog []string, patch map[string]int, accepted bool) (string, string, error) {
+func (o *Organization) modelQuote(parent *Organization, quote DistributorQuote, patch map[string]int, accepted bool) (string, string, error) {
+	catalog := quote.Catalog
 	available := make(map[string]bool, len(catalog))
 	for _, name := range catalog {
 		available[strings.ToLower(strings.TrimSpace(name))] = true
@@ -190,29 +252,42 @@ func (o *Organization) modelQuote(parent *Organization, catalog []string, patch 
 	rates := ParseWholesaleRatios(o.WholesaleRatios)
 	costs := ParseWholesaleRatios(parent.WholesaleRatios)
 	pending := map[string]int{}
-	for name, pct := range patch {
-		if !available[name] || name == "" || name == "*" || strings.HasPrefix(name, "=") || pct < 0 || pct > 200 {
+	before := maps.Clone(rates)
+	for key, pct := range patch {
+		name, source, valid := SplitSourceRate(key)
+		if !valid || !available[name] || name == "" || name == "*" || strings.HasPrefix(name, "=") || pct < 0 || pct > 200 || source != "" && !slices.Contains(quote.Sources[name], source) {
 			return "", "", ErrDistributor
 		}
-		key := "=" + name
-		old := WholesaleRatioFor(name, rates)
-		previous, exists := rates[key]
 		if pct == 0 {
-			delete(rates, key)
+			delete(rates, "="+key)
 		} else {
-			rates[key] = float64(pct) / 100
+			rates["="+key] = float64(pct) / 100
 		}
-		next := WholesaleRatioFor(name, rates)
-		if next < WholesaleRatioFor(name, costs) {
-			return "", "", ErrDistributor
+	}
+	// Resolve resets against the complete draft, independent of map iteration.
+	for key, pct := range patch {
+		name, source, _ := SplitSourceRate(key)
+		targets := []string{source}
+		if source == "" {
+			targets = append(targets, quote.Sources[name]...)
 		}
-		if next > old && !accepted {
-			pending[name] = pct
-			if exists {
-				rates[key] = previous
-			} else {
-				delete(rates, key)
+		for _, kind := range targets {
+			next := SourceWholesaleRatio(name, kind, rates)
+			if next < SourceWholesaleRatio(name, kind, costs) {
+				return "", "", ErrDistributor
 			}
+			if !accepted && next > SourceWholesaleRatio(name, kind, before) {
+				if kind == source {
+					pending[key] = pct
+				}
+			}
+		}
+	}
+	for key := range pending {
+		if old, ok := before["="+key]; ok {
+			rates["="+key] = old
+		} else {
+			delete(rates, "="+key)
 		}
 	}
 	stored, err := MarshalWholesaleRatios(rates)

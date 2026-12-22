@@ -1,5 +1,8 @@
 {
   "translation": {
+    "{{org}} requested secondary distributor management": "{{org}} yêu cầu quyền quản lý nhà phân phối cấp hai",
+    "Secondary distributor management was approved for {{org}}": "{{org}} đã được duyệt quyền quản lý nhà phân phối cấp hai",
+    "Secondary distributor management was declined for {{org}}": "Yêu cầu quyền quản lý nhà phân phối cấp hai của {{org}} đã bị từ chối",
     "360": "360",
     "1000": "1000",
     "10000": "10000",

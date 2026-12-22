@@ -281,6 +281,13 @@ func Relay(c *gin.Context, relayFormat types.RelayFormat) {
 
 		// Fork: enforce the selected channel's purchase floor before dispatch.
 		if newAPIError = relay.CheckDistributorRisk(c, relayInfo, false); newAPIError != nil {
+			if relay.RetryDistributorCost(c, newAPIError.Err, channel.Id, relayInfo.OriginModelName, common.RetryTimes-retryParam.GetRetry()) {
+				relayInfo.LastError = newAPIError
+				if relayInfo.ChannelMeta == nil {
+					relayInfo.ChannelMeta = &relaycommon.ChannelMeta{}
+				}
+				continue
+			}
 			break
 		}
 		bodyStorage, bodyErr := common.GetBodyStorage(c)
@@ -816,6 +823,11 @@ func executeTaskSubmissionWith(
 			break
 		}
 
+		// Fork: local cost rejection never enters the provider failure policy.
+		if taskErr.LocalError && relayInfo.LockedChannel == nil && relay.RetryDistributorCost(c, taskErr.Error, channel.Id, relayInfo.OriginModelName, common.RetryTimes-retryParam.GetRetry()) {
+			diagnostics.attemptFailed(retryParam.GetRetry()+1, channel, taskErr, true)
+			continue
+		}
 		taskAPIError := taskSubmissionAPIError(taskErr)
 		relayInfo.LastError = taskAPIError
 		decision := decideTaskRetry(c, taskErr, common.RetryTimes-retryParam.GetRetry())

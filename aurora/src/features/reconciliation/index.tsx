@@ -42,10 +42,10 @@ import {
   XAxis,
   YAxis,
 } from 'recharts'
-import { toast } from 'sonner'
 import { formatQuotaWithCurrency } from '@/lib/currency'
 import dayjs from '@/lib/dayjs'
 import { formatNumber } from '@/lib/format'
+import { handleServerError } from '@/lib/handle-server-error'
 import { Button } from '@/components/ui/button'
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
@@ -302,9 +302,7 @@ function MatrixTable(props: { rows: ReconMatrixRow[] }) {
   )
 }
 
-export function Reconciliation({
-  section,
-}: {
+export function Reconciliation(props: {
   section: 'channels' | 'settlements' | 'reports'
 }) {
   const { t } = useTranslation()
@@ -319,7 +317,7 @@ export function Reconciliation({
   const to = toUnix(range.end)
 
   const { data, isLoading } = useQuery({
-    enabled: section === 'channels',
+    enabled: props.section === 'channels',
     queryKey: ['admin-reconciliation', from, to, granularity],
     queryFn: () => getReconciliation(from, to, granularity),
     placeholderData: keepPreviousData,
@@ -327,7 +325,7 @@ export function Reconciliation({
 
   const exportMutation = useMutation({
     mutationFn: () => exportReconciliation(from, to, granularity),
-    onError: (e) => toast.error(e instanceof Error ? e.message : String(e)),
+    onError: (error) => handleServerError(error),
   })
 
   const q = (v: number) =>
@@ -356,11 +354,11 @@ export function Reconciliation({
       onChange={setRange}
     />
   )
-  if (section !== 'channels')
+  if (props.section !== 'channels')
     return (
       <SectionPageLayout>
         <SectionPageLayout.Title>
-          {section === 'reports'
+          {props.section === 'reports'
             ? t('Financial reports')
             : t('Distributor settlements')}
         </SectionPageLayout.Title>
@@ -370,7 +368,7 @@ export function Reconciliation({
             <FinanceTab
               from={from}
               to={to}
-              settlements={section === 'settlements'}
+              settlements={props.section === 'settlements'}
             />
           </div>
         </SectionPageLayout.Content>

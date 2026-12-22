@@ -16,6 +16,7 @@ import {
 } from '@/features/organization-console/api'
 import { MONEY_OPTS } from '@/features/organization-console/shared'
 import { DistributorActions } from './distributor-actions'
+import { ManagementRequest } from './management-request'
 import { GrantCreditDialog, InviteDistributorDialog } from './network-dialogs'
 
 export function DistributorNetwork(props: { id: number }) {
@@ -25,6 +26,7 @@ export function DistributorNetwork(props: { id: number }) {
   const list = useQuery({
     queryKey: ['sub-resellers', props.id],
     queryFn: listSubResellers,
+    refetchInterval: (query) => query.state.data?.management_request?.status === 'pending' ? 30_000 : false,
   })
   const cancel = useMutation({
     mutationFn: cancelDistributorOffer,
@@ -52,7 +54,11 @@ export function DistributorNetwork(props: { id: number }) {
             )}
           </p>
         </div>
-        <InviteDistributorDialog id={props.id} data={list.data} />
+        {list.data && !list.data.manage_children ? (
+          <ManagementRequest orgId={props.id} request={list.data.management_request} />
+        ) : (
+          <InviteDistributorDialog id={props.id} data={list.data} />
+        )}
       </div>
       {list.data && (
         <div className='bg-muted/40 flex flex-wrap gap-4 rounded-xl border p-4 text-sm'>
@@ -78,11 +84,21 @@ export function DistributorNetwork(props: { id: number }) {
           <Badge variant='secondary'>{t('Pending')}</Badge>
           <div className='flex-1'>
             <p className='font-medium'>
-              {offer.name} · {formatNumber(offer.percent, locale)}%
+              {offer.name}
+              {offer.percent > 0 &&
+                ` · ${formatNumber(offer.percent, locale)}%`}
             </p>
             <p className='text-muted-foreground text-sm'>
-              {t('User ID')} #{offer.user_id} · {t('Expires at')}{' '}
-              {formatTimestamp(offer.expires_at)}
+              {offer.email ? (
+                <>
+                  {t('Invited email')} · {offer.email}
+                </>
+              ) : (
+                <>
+                  {t('User ID')} #{offer.user_id}
+                </>
+              )}{' '}
+              · {t('Expires at')} {formatTimestamp(offer.expires_at)}
             </p>
           </div>
           <Button
@@ -133,8 +149,10 @@ export function DistributorNetwork(props: { id: number }) {
                       : t('Suspended')}
                   </Badge>
                   <div className='text-muted-foreground mt-1 text-xs'>
-                    #{r.id} · {t('Purchase rate')}{' '}
-                    {formatNumber((r.rates['*'] ?? 1) * 100, locale)}%
+                    #{r.id} ·{' '}
+                    {r.pricing_by_model
+                      ? `${t('Per-model wholesale')} · ${formatNumber(r.quoted_models?.length ?? 0, locale)} ${t('Available models')}`
+                      : `${t('Default purchase rate')} ${formatNumber((r.rates['*'] ?? 1) * 100, locale)}%`}
                   </div>
                 </div>
                 <dl className='grid grow grid-cols-2 gap-3 text-sm tabular-nums'>

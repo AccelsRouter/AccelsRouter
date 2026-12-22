@@ -2,6 +2,7 @@ package controller
 
 import (
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -13,8 +14,10 @@ import (
 	"testing/synctest"
 
 	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/i18n"
 	"github.com/QuantumNous/new-api/model"
+	"github.com/QuantumNous/new-api/setting"
 	"github.com/QuantumNous/new-api/setting/system_setting"
 	"github.com/gin-gonic/gin"
 	"github.com/glebarez/sqlite"
@@ -376,6 +379,121 @@ func TestRegistrationEmailRequiresSuccessfulLookupAndSingleUseCode(t *testing.T)
 	assert.Equal(t, available.Body.String(), rec.Body.String())
 	assert.Empty(t, code)
 	assert.True(t, common.VerifyCodeWithKey(email, "previous", common.EmailVerificationPurpose))
+}
+
+func TestInvitedDistributorRegistrationRequiresEmailAndJoinsAtomically(t *testing.T) {
+	db := setupManageUserTestDB(t)
+	require.NoError(t, db.AutoMigrate(&model.Organization{}, &model.OrgAccount{}, &model.ResellerAdmin{}, &model.SubResellerOffer{}, &model.OrgAuditLog{}, &model.Ability{}, &model.Channel{}, &model.ResellerRouting{}, &model.Token{}))
+	register, password, verification := common.RegisterEnabled, common.PasswordRegisterEnabled, common.EmailVerificationEnabled
+	routing, defaultToken := setting.ResellerRoutingEnabled, constant.GenerateDefaultToken
+	common.RegisterEnabled, common.PasswordRegisterEnabled = true, true
+	setting.ResellerRoutingEnabled, constant.GenerateDefaultToken = false, true
+	t.Cleanup(func() {
+		common.RegisterEnabled, common.PasswordRegisterEnabled, common.EmailVerificationEnabled = register, password, verification
+		setting.ResellerRoutingEnabled, constant.GenerateDefaultToken = routing, defaultToken
+		common.DeleteKey("verify-invite@example.org", common.EmailVerificationPurpose)
+	})
+	parent := model.Organization{Name: "Parent reseller", Type: model.OrgTypeReseller, Status: model.OrgStatusActive, ManageChildren: true, WholesaleRatios: `{"*":0.6}`}
+	require.NoError(t, db.Create(&parent).Error)
+	require.NoError(t, db.Create(&model.ResellerAdmin{ResellerOrgId: parent.Id, UserId: 100, Status: model.OrgStatusActive}).Error)
+	require.NoError(t, db.Create(&model.Ability{Group: "default", Model: "chat", ChannelId: 1, Enabled: true}).Error)
+	previousAddress := system_setting.ServerAddress
+	system_setting.ServerAddress = "https://gateway.example.org"
+	t.Cleanup(func() { system_setting.ServerAddress = previousAddress })
+	configureEmailDelivery(t, map[string]string{"EmailProvider": "resend", "ResendApiKey": "test-key", "ResendFrom": "sender@example.org"})
+	mailFails := true
+	var sentHTML string
+	http.DefaultTransport = emailHTTPTransport(func(request *http.Request) (*http.Response, error) {
+		if mailFails {
+			return nil, errors.New("delivery unavailable")
+		}
+		var message struct {
+			HTML string `json:"html"`
+		}
+		if err := common.DecodeJson(request.Body, &message); err != nil {
+			return nil, err
+		}
+		sentHTML = message.HTML
+		return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(`{"id":"mail-id"}`))}, nil
+	})
+	inviteEngine := gin.New()
+	inviteEngine.POST("/api/reseller/children", func(c *gin.Context) {
+		c.Set("id", 100)
+		c.Set("session_id", "inviter-session")
+		c.Set("auth_version", int64(1))
+		c.Set("session_version", int64(1))
+		InviteSubReseller(c)
+	})
+	sendInvite := func() *httptest.ResponseRecorder {
+		rec := httptest.NewRecorder()
+		inviteEngine.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/reseller/children", strings.NewReader(`{"email":"delivery@example.org","name":"Delivery Secondary"}`)))
+		return rec
+	}
+	assert.Contains(t, sendInvite().Body.String(), `"success":false`)
+	var undelivered int64
+	require.NoError(t, db.Model(&model.SubResellerOffer{}).Where("email = ?", "delivery@example.org").Count(&undelivered).Error)
+	assert.Zero(t, undelivered, "failed mail must not leave a usable invitation")
+	mailFails = false
+	assert.Contains(t, sendInvite().Body.String(), `"success":true`)
+	assert.Contains(t, sentHTML, "https://gateway.example.org/distributor-invite?code=")
+	assert.Contains(t, sentHTML, "逐一配置进价")
+	assert.NotContains(t, sentHTML, "0%")
+	match := regexp.MustCompile(`code=([0-9a-f]{64})`).FindStringSubmatch(sentHTML)
+	require.Len(t, match, 2)
+	_, err := model.EmailDistributorOffer(match[1])
+	require.NoError(t, err)
+	engine := gin.New()
+	engine.POST("/api/user/register", Register)
+	for _, tc := range []struct {
+		name          string
+		email         string
+		verifyEnabled bool
+	}{
+		{name: "mailed link", email: "plain-invite@example.org"},
+		{name: "verification required", email: "verify-invite@example.org", verifyEnabled: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			common.EmailVerificationEnabled = tc.verifyEnabled
+			offer, code, err := model.InviteSubResellerByEmail(parent.Id, 100, tc.email, "Secondary "+tc.name, 0)
+			require.NoError(t, err)
+			body := fmt.Sprintf(`{"username":"%s","password":"SecurePass123!","email":"%s","distributor_invite_code":"%s"}`, strings.ReplaceAll(tc.name, " ", "-"), tc.email, code)
+			if tc.verifyEnabled {
+				common.RegisterVerificationCodeWithKey(tc.email, "123456", common.EmailVerificationPurpose)
+			}
+			request := func(body string) *httptest.ResponseRecorder {
+				rec := httptest.NewRecorder()
+				engine.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/user/register", strings.NewReader(body)))
+				return rec
+			}
+			wrong := strings.Replace(body, tc.email, "not-invited@example.org", 1)
+			assert.Contains(t, request(wrong).Body.String(), `"message_key":"Distributor operation unavailable"`)
+			if tc.verifyEnabled {
+				rec := request(body)
+				assert.Contains(t, rec.Body.String(), `"message_key":"Email verification is enabled, please enter email address and verification code"`)
+				var before int64
+				require.NoError(t, db.Model(&model.User{}).Where("email = ?", tc.email).Count(&before).Error)
+				assert.Zero(t, before)
+				body = strings.TrimSuffix(body, "}") + `,"verification_code":"123456"}`
+			}
+			rec := request(body)
+			require.JSONEq(t, `{"success":true,"message":""}`, rec.Body.String())
+			var user model.User
+			require.NoError(t, db.Where("email = ?", tc.email).First(&user).Error)
+			joined, err := model.GetResellerAdminOrg(user.Id)
+			require.NoError(t, err)
+			require.NotNil(t, joined)
+			assert.Equal(t, parent.Id, joined.ParentResellerId)
+			assert.Equal(t, model.OrgModelScopeQuoted, joined.ModelScope)
+			assert.Empty(t, joined.AllowedModelSet())
+			var personalKeys int64
+			require.NoError(t, db.Model(&model.Token{}).Where("user_id = ?", user.Id).Count(&personalKeys).Error)
+			assert.Zero(t, personalKeys, "reseller registration must not mint a personal API key")
+			var pending int64
+			require.NoError(t, db.Model(&model.SubResellerOffer{}).Where("id = ?", offer.Id).Count(&pending).Error)
+			assert.Zero(t, pending)
+			assert.Contains(t, request(body).Body.String(), `"success":false`)
+		})
+	}
 }
 
 func TestPasswordResetUsesStoredEmailAndSingleUseToken(t *testing.T) {

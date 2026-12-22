@@ -101,6 +101,9 @@ func resellerTiers(param *RetryParam, cfg *model.ResellerRouting) [][]resellerCa
 		if err != nil || ch == nil || ch.Status != common.ChannelStatusEnabled {
 			continue
 		}
+		if ok, _ := model.ChannelSatisfiesFilters(ch, param.ModelName, GetChannelConstraints(param.Ctx).Filters); !ok {
+			continue
+		}
 		if model.IsChannelOverDailyTokenBudget(ch) {
 			continue
 		}
@@ -224,7 +227,7 @@ func SelectResellerChannel(param *RetryParam, resellerOrgId int) (*model.Channel
 
 	// Tiers by priority, highest first; retry index walks down the tiers.
 	tiers := resellerTiers(param, cfg)
-	retry := param.GetRetry()
+	retry := max(0, param.GetRetry()-param.costExclusions())
 	if retry < len(tiers) {
 		tier := tiers[retry]
 		if !cfg.AffinityOff {

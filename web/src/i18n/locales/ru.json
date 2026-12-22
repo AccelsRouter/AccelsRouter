@@ -1,5 +1,8 @@
 {
   "translation": {
+    "{{org}} requested secondary distributor management": "{{org}} запрашивает право управлять дистрибьюторами второго уровня",
+    "Secondary distributor management was approved for {{org}}": "Для {{org}} одобрено управление дистрибьюторами второго уровня",
+    "Secondary distributor management was declined for {{org}}": "Для {{org}} отклонено управление дистрибьюторами второго уровня",
     "360": "360",
     "1000": "1000",
     "10000": "10000",

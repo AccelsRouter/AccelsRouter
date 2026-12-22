@@ -20,9 +20,10 @@ import (
 )
 
 const (
-	OrgApplicationPending  = "pending"
-	OrgApplicationApproved = "approved"
-	OrgApplicationRejected = "rejected"
+	OrgApplicationPending        = "pending"
+	OrgApplicationApproved       = "approved"
+	OrgApplicationRejected       = "rejected"
+	OrgApplicationManageChildren = "manage_children" // Permission for an existing primary reseller, never an org type.
 
 	OrgInvitationPending  = "pending"
 	OrgInvitationAccepted = "accepted"
@@ -108,7 +109,7 @@ func CreateOrgApplication(app *OrgApplication) error {
 	}
 	var sameNamePending int64
 	if err := DB.Model(&OrgApplication{}).
-		Where("LOWER(org_name) = LOWER(?) AND status = ?", app.OrgName, OrgApplicationPending).
+		Where("LOWER(org_name) = LOWER(?) AND status = ? AND type <> ?", app.OrgName, OrgApplicationPending, OrgApplicationManageChildren).
 		Count(&sameNamePending).Error; err != nil {
 		return err
 	}
@@ -127,7 +128,7 @@ func CreateOrgApplication(app *OrgApplication) error {
 	}
 	var pending int64
 	if err := DB.Model(&OrgApplication{}).
-		Where("user_id = ? AND status = ?", app.UserId, OrgApplicationPending).
+		Where("user_id = ? AND status = ? AND type <> ?", app.UserId, OrgApplicationPending, OrgApplicationManageChildren).
 		Count(&pending).Error; err != nil {
 		return err
 	}
@@ -152,7 +153,7 @@ func GetOrgApplicationById(id int) (*OrgApplication, error) {
 // the self status view).
 func GetLatestOrgApplicationByUser(userId int) (*OrgApplication, error) {
 	var app OrgApplication
-	err := DB.Where("user_id = ?", userId).Order("id DESC").First(&app).Error
+	err := DB.Where("user_id = ? AND type <> ?", userId, OrgApplicationManageChildren).Order("id DESC").First(&app).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return nil, nil
 	}
@@ -189,6 +190,9 @@ func ApproveOrgApplication(appId, reviewerId int, priceGroup, note string) (*Org
 		var app OrgApplication
 		if err := lockForUpdate(tx).Where("id = ?", appId).First(&app).Error; err != nil {
 			return errors.New("application not found")
+		}
+		if app.Type != OrgTypeReseller && app.Type != OrgTypeEnterprise {
+			return ErrDistributor
 		}
 		if app.Status != OrgApplicationPending {
 			return errors.New("申请已被处理")
@@ -357,7 +361,7 @@ func OpenOrganizationForUser(userId, operatorId int, name, orgType, priceGroup, 
 
 func RejectOrgApplication(appId, reviewerId int, note string) error {
 	result := DB.Model(&OrgApplication{}).
-		Where("id = ? AND status = ?", appId, OrgApplicationPending).
+		Where("id = ? AND status = ? AND type <> ?", appId, OrgApplicationPending, OrgApplicationManageChildren).
 		Updates(map[string]interface{}{
 			"status":       OrgApplicationRejected,
 			"reviewer_id":  reviewerId,

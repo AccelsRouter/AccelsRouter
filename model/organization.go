@@ -32,6 +32,10 @@ const (
 	OrgStatusActive    = "active"
 	OrgStatusSuspended = "suspended"
 
+	// OrgModelScopeQuoted permits only models explicitly priced by the parent.
+	// An empty allow-list is closed, unlike legacy empty allow-lists.
+	OrgModelScopeQuoted = "quoted"
+
 	// OrgFundingDirect is the FundingMode of a customer that pays the platform
 	// itself; see Organization.FundingMode.
 	OrgFundingDirect = "direct"
@@ -63,11 +67,11 @@ const (
 // primary distributor for routing, limits and chain settlement.
 type Organization struct {
 	ModelScope     string `json:"model_scope" gorm:"type:varchar(12);not null;default:''"`
-	ParentPaused   bool   `json:"parent_paused" gorm:"not null;default:false"`
-	ManageChildren bool   `json:"manage_children" gorm:"not null;default:false"`
+	ParentPaused   bool   `json:"parent_paused" gorm:"not null"`
+	ManageChildren bool   `json:"manage_children" gorm:"not null"`
 	// A secondary's own money is separate from its parent's revocable cap.
 	DirectQuota      int    `json:"direct_quota" gorm:"not null;default:0"`
-	DirectWallet     bool   `json:"direct_wallet" gorm:"not null;default:false"`
+	DirectWallet     bool   `json:"direct_wallet" gorm:"not null"`
 	PendingModels    string `json:"-" gorm:"type:text"`
 	PendingPercent   int    `json:"pending_percent" gorm:"not null;default:0"`
 	ConfigVersion    int64  `json:"config_version" gorm:"not null;default:0"`
@@ -287,7 +291,15 @@ func (org *Organization) AllowedModelSet() map[string]bool {
 	if org.ModelScope == "none" {
 		return map[string]bool{}
 	}
-	return parseAllowedModels(org.AllowedModels)
+	allowed := parseAllowedModels(org.AllowedModels)
+	if org.ModelScope == OrgModelScopeQuoted {
+		exact := make(map[string]bool, len(allowed))
+		for name := range allowed {
+			exact["="+strings.ToLower(name)] = true
+		}
+		return exact
+	}
+	return allowed
 }
 
 // ModelAllowedBy reports whether a model is permitted by an allow-set. nil set =
@@ -297,6 +309,9 @@ func (org *Organization) AllowedModelSet() map[string]bool {
 // matching is case-insensitive; exact matching preserves the existing behavior.
 func ModelAllowedBy(allowed map[string]bool, model, matchName string) bool {
 	if allowed == nil {
+		return true
+	}
+	if allowed["="+strings.ToLower(model)] {
 		return true
 	}
 	if matchName == "" {
@@ -1173,8 +1188,11 @@ func GetOrganizationById(id int) (*Organization, error) {
 func ListOrganizations(offset, limit int, category string) ([]*Organization, int64, error) {
 	return SearchOrganizations(offset, limit, category, "", 0, "")
 }
-func SearchOrganizations(offset, limit int, category, search string, parent int, state string) ([]*Organization, int64, error) {
+func SearchOrganizations(offset, limit int, category, search string, parent int, state string, match ...[]int) ([]*Organization, int64, error) {
 	q := DB.Model(&Organization{})
+	if len(match) > 0 {
+		q = q.Where("id IN ?", match[0])
+	}
 	if search = strings.TrimSpace(search); search != "" {
 		id, _ := strconv.Atoi(strings.TrimPrefix(search, "#"))
 		q = q.Where("(id = ? OR LOWER(name) LIKE ?)", id, "%"+strings.ToLower(search)+"%")

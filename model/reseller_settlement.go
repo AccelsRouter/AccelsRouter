@@ -728,7 +728,11 @@ func chargebackPrincipal(tx *gorm.DB, customerOrgId int, tradeNo string, shortfa
 		var allocated, cumulative int64
 		for _, part := range parts {
 			cumulative += part.Commission
-			amount := decimal.NewFromInt(takenBack).Mul(decimal.NewFromInt(cumulative)).DivRound(decimal.NewFromInt(total), 0).IntPart()
+			portion, err := common.WalletQuotaFromDecimalStrict(decimal.NewFromInt(takenBack).Mul(decimal.NewFromInt(cumulative)).DivRound(decimal.NewFromInt(total), 0))
+			if err != nil {
+				return 0, err
+			}
+			amount := int64(portion)
 			split[part.PartyID] -= amount - allocated
 			allocated = amount
 		}

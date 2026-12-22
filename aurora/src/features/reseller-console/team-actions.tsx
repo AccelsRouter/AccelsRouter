@@ -42,6 +42,7 @@ export function useTeamAction() {
       await manageTeam(request, proof.proof_token)
       if (request.action === 'accept') {
         useAuthStore.getState().auth.reset()
+        // Membership changes revoke this session. Drop the in-memory user cache.
         window.location.assign('/sign-in')
         return
       }

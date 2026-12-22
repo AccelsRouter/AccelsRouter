@@ -47,6 +47,10 @@ func SetWebRouter(router *gin.Engine, assets WebAssets, pluginDispatcher gin.Han
 				return
 			}
 			c.Header("Cache-Control", "no-cache")
+			// Fork: invitation links carry a one-time secret; never send it as a referrer.
+			if c.Request.URL.Path == "/distributor-invite" {
+				c.Header("Referrer-Policy", "no-referrer")
+			}
 			// Fork: the runtime theme switch picks which embedded SPA answers.
 			if common.GetTheme() == "aurora" {
 				c.Data(http.StatusOK, "text/html; charset=utf-8", assets.AuroraIndexPage)

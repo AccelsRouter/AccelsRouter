@@ -936,7 +936,7 @@ func ReverseWonderGateTopUp(tradeNo string, callerIp string) (err error) {
 		if err := tx.Save(topUp).Error; err != nil {
 			return err
 		}
-		// A payment that went to an organization's wallet comes back out of
+		// Fork: A payment that went to an organization's wallet comes back out of
 		// that wallet, not out of the payer's own balance.
 		if orgId, shortfall, err := reverseOrgTopUp(tx, tradeNo); err != nil {
 			return err

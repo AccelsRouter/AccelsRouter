@@ -1,7 +1,11 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
+import { toIntlLocale } from '@/i18n/languages'
 import { Search, Sparkles } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
+import { matchesSource } from '@/lib/distributor-sources'
+import { formatNumber } from '@/lib/format'
+import { ratioForModel, sourceRateKey } from '@/lib/wholesale-ratio'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -19,6 +23,7 @@ import {
   type OrgModelLimit,
   type OrgModelLimitDraft,
 } from '@/components/custom-org-model-limit-fields'
+import { SourceFilter, SourceTags } from '@/components/distributor-sources'
 import { EmptyState } from '@/components/empty-state'
 import { ErrorState } from '@/components/error-state'
 import { LoadingState } from '@/components/loading-state'
@@ -29,7 +34,14 @@ import {
   type ValidatedSheetRow,
 } from '@/components/model-pricing-sheet-dialog'
 import { getResellerModelUpstreams } from './api'
-import { initialChannels, selectedRouting } from './reseller-model-routing'
+import {
+  initialChannels,
+  cheapestChannels,
+  supplierCost,
+  defaultChannels,
+  selectedRouting,
+  offerSources,
+} from './reseller-model-routing'
 import type {
   Organization,
   ResellerModelCatalogItem,
@@ -54,19 +66,11 @@ type Props = {
   onDraftChange: (draft: ResellerModelPickerDraft | null) => void
 }
 
-type NatureFilter = 'ALL' | 'TOKEN' | 'PER_CALL' | 'TASK_PLUGIN'
+type BillingFilter = 'ALL' | 'TOKEN' | 'PER_CALL' | 'TASK_PLUGIN'
 type SelectionFilter = 'ALL' | 'SELECTED' | 'UNSELECTED'
 
 function isUpstreamUsable(u: ResellerUpstreamOffer): boolean {
   return u.channel_status === 1 && !u.model_missing
-}
-
-function pickDefaultChannelForModel(item: ResellerModelCatalogItem): number[] {
-  const usable = item.upstreams.filter(isUpstreamUsable)
-  const bound = usable.filter((u) => u.bound).map((u) => u.channel_id)
-  if (bound.length > 0) return bound
-  if (usable.length > 0) return [usable[0].channel_id]
-  return []
 }
 
 function formatRatio(n: number): string {
@@ -75,7 +79,7 @@ function formatRatio(n: number): string {
 
 function upstreamNatureSummary(o: ResellerUpstreamOffer): string[] {
   const tags: string[] = []
-  if (o.source) tags.push(o.source)
+
   if (o.variant) tags.push(o.variant)
   if (o.concurrency != null && o.concurrency > 0)
     tags.push(`C:${o.concurrency}`)
@@ -87,7 +91,8 @@ function upstreamNatureSummary(o: ResellerUpstreamOffer): string[] {
 const emptyModels: ResellerModelCatalogItem[] = []
 
 export function ResellerModelPicker(props: Props) {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
+  const locale = toIntlLocale(i18n.resolvedLanguage || i18n.language)
   const org = props.org
 
   const catalogQuery = useQuery({
@@ -120,7 +125,8 @@ export function ResellerModelPicker(props: Props) {
 
   const [search, setSearch] = useState('')
   const [vendorFilter, setVendorFilter] = useState('ALL')
-  const [natureFilter, setNatureFilter] = useState<NatureFilter>('ALL')
+  const [source, setSource] = useState('all')
+  const [billingFilter, setBillingFilter] = useState<BillingFilter>('ALL')
   const [selectionFilter, setSelectionFilter] = useState<SelectionFilter>('ALL')
   const [batchRatio, setBatchRatio] = useState('0.85')
   const [batchMarkupPct, setBatchMarkupPct] = useState('5')
@@ -131,6 +137,10 @@ export function ResellerModelPicker(props: Props) {
     const nextChannels: Record<string, number[]> = {}
     const nextRatios: Record<string, string> = {}
     const nextLimits: Record<string, OrgModelLimitDraft> = {}
+    for (const [key, value] of Object.entries(org.wholesale_ratios ?? {})) {
+      if (key.startsWith('=~source/'))
+        nextRatios[key.slice(1)] = formatRatio(value)
+    }
 
     for (const m of data.models) {
       if (m.allowed) {
@@ -181,9 +191,16 @@ export function ResellerModelPicker(props: Props) {
       const vendorName = m.vendor || t('Other')
       if (vendorFilter !== 'ALL' && vendorName !== vendorFilter) return false
       if (q && !m.model_name.toLowerCase().includes(q)) return false
-      if (natureFilter === 'TOKEN' && m.quota_type !== 0) return false
-      if (natureFilter === 'PER_CALL' && m.quota_type !== 1) return false
-      if (natureFilter === 'TASK_PLUGIN' && !m.is_task_plugin) return false
+      if (
+        !matchesSource(
+          source,
+          offerSources(m.upstreams, modelChannels[m.model_name])
+        )
+      )
+        return false
+      if (billingFilter === 'TOKEN' && m.quota_type !== 0) return false
+      if (billingFilter === 'PER_CALL' && m.quota_type !== 1) return false
+      if (billingFilter === 'TASK_PLUGIN' && !m.is_task_plugin) return false
       const isSelected = Boolean(selectedModels[m.model_name])
       if (selectionFilter === 'SELECTED' && !isSelected) return false
       if (selectionFilter === 'UNSELECTED' && isSelected) return false
@@ -193,7 +210,9 @@ export function ResellerModelPicker(props: Props) {
     models,
     search,
     vendorFilter,
-    natureFilter,
+    source,
+    modelChannels,
+    billingFilter,
     selectionFilter,
     selectedModels,
     t,
@@ -216,6 +235,25 @@ export function ResellerModelPicker(props: Props) {
             valid = false
           } else {
             wholesaleRatios[m.model_name] = Math.round(parsed * 100) / 100
+          }
+        }
+        for (const kind of offerSources(
+          m.upstreams,
+          modelChannels[m.model_name]
+        )) {
+          if (!kind) continue
+          const key = sourceRateKey(m.model_name, kind)
+          const input = wholesaleInputs[key]
+          if (input == null) continue
+          if (input.trim() === '') {
+            wholesaleRatios[key] = 0
+            continue
+          }
+          const parsed = Number(input)
+          if (!Number.isFinite(parsed) || parsed <= 0 || parsed > 2) {
+            valid = false
+          } else {
+            wholesaleRatios[key] = Math.round(parsed * 100) / 100
           }
         }
         const limDraft = limitInputs[m.model_name]
@@ -264,7 +302,7 @@ export function ResellerModelPicker(props: Props) {
         if ((prev[item.model_name] ?? []).length > 0) return prev
         return {
           ...prev,
-          [item.model_name]: pickDefaultChannelForModel(item),
+          [item.model_name]: defaultChannels(item.upstreams, source),
         }
       })
     }
@@ -294,7 +332,7 @@ export function ResellerModelPicker(props: Props) {
       const next = { ...prev }
       for (const m of filteredModels) {
         if ((next[m.model_name] ?? []).length === 0) {
-          next[m.model_name] = pickDefaultChannelForModel(m)
+          next[m.model_name] = defaultChannels(m.upstreams, source)
         }
       }
       return next
@@ -312,17 +350,9 @@ export function ResellerModelPicker(props: Props) {
   }
 
   const autoPickCheapestForSelected = () => {
-    setModelChannels((prev) => {
-      const next = { ...prev }
-      for (const m of models) {
-        if (!selectedModels[m.model_name]) continue
-        const candidate = m.upstreams.find(isUpstreamUsable)
-        if (candidate) {
-          next[m.model_name] = [candidate.channel_id]
-        }
-      }
-      return next
-    })
+    setModelChannels((prev) =>
+      cheapestChannels(filteredModels, selectedModels, prev, source)
+    )
   }
 
   const applyBatchFixedRatio = () => {
@@ -333,7 +363,11 @@ export function ResellerModelPicker(props: Props) {
       const next = { ...prev }
       for (const m of filteredModels) {
         if (selectedModels[m.model_name]) {
-          next[m.model_name] = formatRatio(rounded)
+          const key =
+            source && source !== 'all' && source !== 'mixed'
+              ? sourceRateKey(m.model_name, source)
+              : m.model_name
+          next[key] = formatRatio(rounded)
         }
       }
       return next
@@ -348,17 +382,18 @@ export function ResellerModelPicker(props: Props) {
       for (const m of filteredModels) {
         if (!selectedModels[m.model_name]) continue
         const chosen = modelChannels[m.model_name] ?? []
-        const usable = m.upstreams.filter(isUpstreamUsable)
-        const chosenOffers = usable.filter((u) => chosen.includes(u.channel_id))
-        const pool = chosenOffers.length > 0 ? chosenOffers : usable
-        const discounts = pool
-          .map((u) => u.discount_pct)
-          .filter((d): d is number => d != null)
-        // When no supplier discount is recorded, treat standard list price (100%) as baseline.
-        const basePct = discounts.length > 0 ? Math.min(...discounts) : 100
+        const basePct = supplierCost(
+          m.upstreams,
+          chosen,
+          source && source !== 'all' && source !== 'mixed' ? source : undefined
+        ).base
         const raw = Math.min(2, Math.max(0.01, (basePct + markup) / 100))
         const ratio = Math.round(raw * 100) / 100
-        next[m.model_name] = formatRatio(ratio)
+        const key =
+          source && source !== 'all' && source !== 'mixed'
+            ? sourceRateKey(m.model_name, source)
+            : m.model_name
+        next[key] = formatRatio(ratio)
       }
       return next
     })
@@ -440,13 +475,16 @@ export function ResellerModelPicker(props: Props) {
             />
           </div>
           <div className='flex flex-wrap items-center gap-1.5'>
+            <SourceFilter value={source} change={setSource} />
             <select
-              value={natureFilter}
-              onChange={(e) => setNatureFilter(e.target.value as NatureFilter)}
+              value={billingFilter}
+              onChange={(e) =>
+                setBillingFilter(e.target.value as BillingFilter)
+              }
               className='bg-background h-8 rounded-md border px-2 text-xs'
-              aria-label={t('Model nature')}
+              aria-label={t('Billing')}
             >
-              <option value='ALL'>{t('All natures')}</option>
+              <option value='ALL'>{t('Billing')}</option>
               <option value='TOKEN'>{t('Token billing')}</option>
               <option value='PER_CALL'>{t('Per-call billing')}</option>
               <option value='TASK_PLUGIN'>{t('Task plugin')}</option>
@@ -515,7 +553,7 @@ export function ResellerModelPicker(props: Props) {
                     if (!next[r.modelName] || next[r.modelName].length === 0) {
                       const item = byName.get(r.modelName)
                       if (item) {
-                        const def = pickDefaultChannelForModel(item)
+                        const def = defaultChannels(item.upstreams, 'all')
                         if (def.length > 0) next[r.modelName] = def
                       }
                     }
@@ -570,13 +608,16 @@ export function ResellerModelPicker(props: Props) {
             size='xs'
             variant='secondary'
             className='gap-1'
+            disabled={source === 'mixed'}
             onClick={autoPickCheapestForSelected}
           >
             <Sparkles className='h-3 w-3' />
             {t('Auto-pick cheapest upstream')}
           </Button>
           <div className='flex items-center gap-1'>
-            <span className='text-muted-foreground'>{t('Markup +')}</span>
+            <span className='text-muted-foreground'>
+              {t('Highest among sources')} · {t('Markup +')}
+            </span>
             <Input
               value={batchMarkupPct}
               onChange={(e) => setBatchMarkupPct(e.target.value)}
@@ -676,21 +717,29 @@ export function ResellerModelPicker(props: Props) {
                 !ratioInvalid &&
                 ratioNum > 1
 
-              const selectedDiscounts = item.upstreams
-                .filter(
-                  (u) => chosen.includes(u.channel_id) && u.discount_pct != null
-                )
-                .map((u) => u.discount_pct as number)
-              const minSelectedDiscount =
-                selectedDiscounts.length > 0
-                  ? Math.min(...selectedDiscounts)
-                  : undefined
+              const cost = supplierCost(item.upstreams, chosen)
+              const kinds = offerSources(item.upstreams, chosen).filter(Boolean)
+              const fallbackRate =
+                rawRatio.trim() && !ratioInvalid
+                  ? ratioNum
+                  : ratioForModel(item.model_name, org.wholesale_ratios ?? {})
               const belowCost =
                 isSelected &&
-                rawRatio.trim() !== '' &&
-                !ratioInvalid &&
-                minSelectedDiscount != null &&
-                ratioNum * 100 < minSelectedDiscount
+                (kinds.length
+                  ? kinds.some((kind) => {
+                      const input =
+                        wholesaleInputs[sourceRateKey(item.model_name, kind)]
+                      const configured = Number(input)
+                      const price =
+                        input?.trim() && configured > 0 && configured <= 2
+                          ? configured
+                          : fallbackRate
+                      return (
+                        price * 100 + 1e-8 <
+                        supplierCost(item.upstreams, chosen, kind).highest
+                      )
+                    })
+                  : fallbackRate * 100 + 1e-8 < cost.highest)
 
               return (
                 <div
@@ -708,6 +757,9 @@ export function ResellerModelPicker(props: Props) {
                       <span className='font-mono text-xs font-semibold break-all sm:text-sm'>
                         {item.model_name}
                       </span>
+                      <SourceTags
+                        sources={offerSources(item.upstreams, chosen)}
+                      />
                       {item.vendor && (
                         <Badge variant='secondary' className='text-[10px]'>
                           {item.vendor}
@@ -778,6 +830,11 @@ export function ResellerModelPicker(props: Props) {
                       >
                         {t('Limits')}
                       </Button>
+                      {isSelected && cost.missing && (
+                        <Badge variant='outline'>
+                          {t('Missing supplier discount')}
+                        </Badge>
+                      )}
                       {belowCost && (
                         <Badge variant='destructive' className='text-[10px]'>
                           {t('Below cost')}
@@ -785,6 +842,50 @@ export function ResellerModelPicker(props: Props) {
                       )}
                     </div>
                   </div>
+                  {isSelected && kinds.length > 0 && (
+                    <div className='flex flex-wrap gap-2 pl-6 text-xs'>
+                      {kinds.map((kind) => {
+                        const key = sourceRateKey(item.model_name, kind)
+                        const raw = wholesaleInputs[key] ?? ''
+                        const ratio = Number(raw)
+                        const invalid =
+                          raw.trim() !== '' &&
+                          (!Number.isFinite(ratio) || ratio <= 0 || ratio > 2)
+                        const supplier = supplierCost(
+                          item.upstreams,
+                          chosen,
+                          kind
+                        )
+                        return (
+                          <Label
+                            key={key}
+                            className='flex items-center gap-1.5'
+                          >
+                            <SourceTags sources={[kind]} />
+                            <Input
+                              aria-label={item.model_name + ' · ' + kind + ' %'}
+                              aria-invalid={invalid}
+                              value={raw}
+                              onChange={(event) =>
+                                setWholesaleInputs((prev) => ({
+                                  ...prev,
+                                  [key]: event.target.value,
+                                }))
+                              }
+                              placeholder={formatRatio(fallbackRate)}
+                              className={`h-7 w-20 text-right text-xs tabular-nums ${invalid ? 'border-destructive' : ''}`}
+                            />
+                            {supplier.highest > 0 && (
+                              <span className='text-muted-foreground'>
+                                {t('Cost')}{' '}
+                                {formatNumber(supplier.highest, locale)}%
+                              </span>
+                            )}
+                          </Label>
+                        )
+                      })}
+                    </div>
+                  )}
                   {isSelected &&
                     (limitInputs[item.model_name] ||
                       expandedLimitModel === item.model_name) && (
@@ -851,11 +952,12 @@ export function ResellerModelPicker(props: Props) {
                           const isDisabled = u.channel_status !== 1
                           const isUnavailable = !isUpstreamUsable(u)
                           const natures = upstreamNatureSummary(u)
-                          const isCheapest =
-                            !isUnavailable &&
-                            u.discount_pct != null &&
-                            item.min_discount_pct != null &&
-                            u.discount_pct === item.min_discount_pct
+                          const terms = u.terms ?? [
+                            {
+                              source: u.source ?? '',
+                              discount_pct: u.discount_pct,
+                            },
+                          ]
                           return (
                             <button
                               key={u.channel_id}
@@ -896,21 +998,18 @@ export function ResellerModelPicker(props: Props) {
                                   ({u.supplier_name})
                                 </span>
                               )}
-                              {u.discount_pct != null ? (
+                              {terms.map((term, index) => (
                                 <span
-                                  className={`py-0.2 rounded px-1 font-semibold tabular-nums ${
-                                    isCheapest
-                                      ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-400'
-                                      : 'bg-amber-500/15 text-amber-700 dark:text-amber-400'
-                                  }`}
+                                  className='bg-muted inline-flex items-center gap-1 rounded px-1'
+                                  key={index}
                                 >
-                                  {u.discount_pct}%
+                                  <SourceTags sources={[term.source]} />
+                                  {term.discount_pct == null
+                                    ? t('Missing supplier discount')
+                                    : formatNumber(term.discount_pct, locale) +
+                                      '%'}
                                 </span>
-                              ) : (
-                                <span className='opacity-60'>
-                                  {t('No discount')}
-                                </span>
-                              )}
+                              ))}
                               {natures.length > 0 && (
                                 <span className='opacity-70'>
                                   · {natures.join(' / ')}

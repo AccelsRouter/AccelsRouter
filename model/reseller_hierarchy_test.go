@@ -2,10 +2,12 @@ package model
 
 import (
 	"os"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/setting"
 	"github.com/glebarez/sqlite"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -13,6 +15,19 @@ import (
 	"gorm.io/driver/postgres"
 	"gorm.io/gorm"
 )
+
+// This is the released offer layout before email-bound invitations were added.
+type priorSubResellerOffer struct {
+	CreatedAt int64  `gorm:"autoCreateTime"`
+	Id        int    `gorm:"primaryKey"`
+	ParentId  int    `gorm:"index;not null"`
+	UserId    int    `gorm:"index;not null"`
+	Name      string `gorm:"type:varchar(128)"`
+	Percent   int
+	ExpiresAt int64
+}
+
+func (priorSubResellerOffer) TableName() string { return "sub_reseller_offers" }
 
 func TestResellerHierarchy(t *testing.T) {
 	for _, dialect := range []string{"sqlite", "mysql", "postgres"} {
@@ -63,13 +78,33 @@ func TestResellerHierarchy(t *testing.T) {
 			t.Logf("database version: %s", version)
 
 			// TIER_* must point to dedicated, disposable databases only.
-			schemas := []any{&Organization{}, &OrgUsageDaily{}, &User{}, &Token{}, &WorkspaceToken{}, &ResellerAdmin{}, &CreditLedger{}, &OrgAuditLog{}}
+			schemas := []any{&OrgApplication{}, &Organization{}, &OrgUsageDaily{}, &User{}, &Token{}, &WorkspaceToken{}, &ResellerAdmin{}, &CreditLedger{}, &OrgAuditLog{}}
 
-			schemas = append(schemas, &OrgAccount{}, &ResellerCustomerLink{}, &DistributorTeamInvite{}, &SubResellerOffer{}, &UserSession{}, &ResellerSettlementItem{}, &ResellerSettlementAdjustment{}, &TopUp{}, &OrgTopUp{}, &CustomChannelPrice{}, &QuotaData{}, &Channel{}, &ResellerPayout{})
+			schemas = append(schemas, &Supplier{}, &SupplierChannel{}, &SupplierModel{}, &OrgAccount{}, &ResellerCustomerLink{}, &DistributorTeamInvite{}, &SubResellerOffer{}, &UserSession{}, &ResellerSettlementItem{}, &ResellerSettlementAdjustment{}, &TopUp{}, &OrgTopUp{}, &CustomChannelPrice{}, &QuotaData{}, &Channel{}, &ResellerPayout{}, &Ability{}, &ResellerRouting{}, &ChannelModel{})
+			// Upgrade a pre-email-invitation offer table and preserve legacy rows.
+			require.NoError(t, db.AutoMigrate(&priorSubResellerOffer{}))
+			legacy := priorSubResellerOffer{ParentId: 1, UserId: 99, Name: "Legacy expired", Percent: 90, ExpiresAt: 1}
+			require.NoError(t, db.Create(&legacy).Error)
+			var changes []string
+			require.NoError(t, db.Callback().Raw().Before("gorm:raw").Register("test:distributor_ddl", func(tx *gorm.DB) {
+				sql := strings.ToLower(tx.Statement.SQL.String())
+				if strings.Contains(sql, "alter table") && strings.Contains(sql, "organizations") && (strings.Contains(sql, "parent_paused") || strings.Contains(sql, "manage_children") || strings.Contains(sql, "direct_wallet")) {
+					changes = append(changes, sql)
+				}
+			}))
 			for range 2 {
+				changes = nil
+				require.NoError(t, migrateDistributorFlags(db))
 				require.NoError(t, db.AutoMigrate(schemas...))
 				require.NoError(t, migrateDistributorUsageIndex(db))
 			}
+			assert.Empty(t, changes, "repeated migration altered distributor flags")
+			var migrated SubResellerOffer
+			require.NoError(t, db.First(&migrated, legacy.Id).Error)
+			assert.Equal(t, legacy.UserId, migrated.UserId)
+			assert.Empty(t, migrated.Email)
+			assert.Nil(t, migrated.CodeHash)
+			assert.True(t, db.Migrator().HasIndex(&SubResellerOffer{}, "CodeHash"))
 			if os.Getenv("TIER_UPGRADE") != "1" {
 
 				require.NoError(t, db.Create(&Organization{Name: "Primary", Type: OrgTypeReseller, Status: OrgStatusActive, WalletQuota: 1000}).Error)
@@ -87,6 +122,9 @@ func TestResellerHierarchy(t *testing.T) {
 			require.NoError(t, db.Create(&ResellerAdmin{UserId: 10, ResellerOrgId: 1, Status: OrgStatusActive}).Error)
 			require.NoError(t, db.Create(&User{Id: 11, Username: "tier-two", Status: common.UserStatusEnabled, AuthVersion: 1}).Error)
 			require.Error(t, InviteSubReseller(1, 12, 11, "Secondary", 80))
+			require.Error(t, InviteSubReseller(1, 10, 11, "Unpriced without management", 0))
+			_, _, err = InviteSubResellerByEmail(1, 10, "unmanaged@example.org", "Unpriced email without management", 0)
+			require.Error(t, err)
 			require.NoError(t, InviteSubReseller(1, 10, 11, "Cancelled", 85))
 			pending, err := PendingDistributorOffers(1)
 			require.NoError(t, err)
@@ -101,6 +139,47 @@ func TestResellerHierarchy(t *testing.T) {
 			id := offers[0].Id
 			require.Error(t, ResolveSubResellerOffer(id, 12, true))
 			require.NoError(t, db.Create(&UserSession{SID: "prior", UserID: 11, UserAuthVersion: 1, Status: UserSessionStatusActive, ExpiresAt: common.GetTimestamp() + 3600}).Error)
+			previousRouting := setting.ResellerRoutingEnabled
+			setting.ResellerRoutingEnabled = true
+			t.Cleanup(func() { setting.ResellerRoutingEnabled = previousRouting; InvalidateResellerRoutingCache(1) })
+			ch := Channel{Name: "private", Group: "partner", Models: "chat", Status: common.ChannelStatusEnabled}
+			require.NoError(t, db.Create(&ch).Error)
+			var original Organization
+			require.NoError(t, db.First(&original, 1).Error)
+			v := original.ConfigVersion
+			change := func(ids ...int) error {
+				return UpdateDistributorConfig(1, 1, &v, map[string]any{"wholesale_ratios": `{"*":0.7}`}, &ResellerRouting{ChannelIdList: ids, Fallback: true})
+			}
+			require.Error(t, change(ch.Id, ch.Id+10000))
+			var unchanged Organization
+			require.NoError(t, db.First(&unchanged, 1).Error)
+			assert.Equal(t, original.WholesaleRatios, unchanged.WholesaleRatios)
+			assert.Equal(t, v, unchanged.ConfigVersion)
+			cfg, err := GetResellerRouting(1)
+			require.NoError(t, err)
+			assert.Nil(t, cfg)
+			assert.False(t, IsChannelEnabledForGroupModel(ResellerRoutingGroup(1), "chat", ch.Id))
+			require.NoError(t, change(ch.Id))
+			require.Error(t, change())
+			cfg, err = GetResellerRouting(1)
+			require.NoError(t, err)
+			require.NotNil(t, cfg)
+			assert.True(t, cfg.Fallback)
+			assert.True(t, IsChannelEnabledForGroupModel(ResellerRoutingGroup(1), "chat", ch.Id))
+			assert.Empty(t, GetGroupEnabledModels("default"))
+			names, err := DistributorCatalog(cfg, "default")
+			require.NoError(t, err)
+			assert.Equal(t, []string{"chat"}, names)
+			groups, err := DistributorGroups(1)
+			require.NoError(t, err)
+			channels, err := DistributorChannels(cfg, groups)
+			require.NoError(t, err)
+			sources, err := DistributorModelSources(channels, names)
+			require.NoError(t, err)
+			assert.Equal(t, []string{""}, sources["chat"])
+			require.NoError(t, db.Model(&Organization{}).Where("id = ?", 1).Update("wholesale_ratios", `{"*":0.9}`).Error)
+			require.ErrorIs(t, ResolveSubResellerOffer(id, 11, true), ErrDistributor)
+			require.NoError(t, db.Model(&Organization{}).Where("id = ?", 1).Update("wholesale_ratios", `{"*":0.6}`).Error)
 			require.NoError(t, ResolveSubResellerOffer(id, 11, true))
 			active, err := CountActiveUserSessions(11, common.GetTimestamp())
 			require.NoError(t, err)
@@ -269,8 +348,38 @@ func TestResellerHierarchy(t *testing.T) {
 			require.Len(t, mixed, 1)
 			assert.Equal(t, customer.Id, mixed[0].CustomerOrgId)
 			assert.EqualValues(t, 30, mixed[0].CommissionQuota)
-			require.Error(t, ChangeDistributorTerms(1, child.Id, 10, "pause", 0, 0, "review"))
-			require.NoError(t, db.Model(&Organization{}).Where("id = ?", 1).Update("manage_children", true).Error)
+			require.Error(t, RequestDistributorManagement(child.Id, 11, "secondary"))
+			require.Error(t, RequestDistributorManagement(1, 11, "other organization"))
+			require.NoError(t, RequestDistributorManagement(1, 10, "  Expand distribution  "))
+			app, err := LatestManagementRequest(1)
+			require.NoError(t, err)
+			require.NotNil(t, app)
+			assert.Equal(t, "Expand distribution", app.Remark)
+			assert.Equal(t, OrgApplicationPending, app.Status)
+			require.Error(t, RequestDistributorManagement(1, 10, "duplicate"))
+			require.Error(t, ReviewDistributorManagement(app.Id, 10, true, "self approval"))
+			_, err = ApproveOrgApplication(app.Id, 0, "", "onboarding")
+			require.Error(t, err)
+			require.Error(t, RejectOrgApplication(app.Id, 2, "wrong workflow"))
+			onboarding, err := GetLatestOrgApplicationByUser(10)
+			require.NoError(t, err)
+			assert.Nil(t, onboarding)
+			require.Error(t, ChangeDistributorTerms(1, child.Id, 10, "pause", 0, 0, "pending"))
+			require.NoError(t, ReviewDistributorManagement(app.Id, 2, false, "More information needed"))
+			app, err = LatestManagementRequest(1)
+			require.NoError(t, err)
+			assert.Equal(t, OrgApplicationRejected, app.Status)
+			assert.Equal(t, "More information needed", app.ReviewNote)
+			require.Error(t, ReviewDistributorManagement(app.Id, 2, true, "replay"))
+			require.NoError(t, RequestDistributorManagement(1, 10, "Reapply"))
+			app, err = LatestManagementRequest(1)
+			require.NoError(t, err)
+			require.NoError(t, db.Model(&ResellerAdmin{}).Where("user_id = ?", 10).Update("status", OrgStatusSuspended).Error)
+			require.Error(t, ReviewDistributorManagement(app.Id, 2, true, "suspended applicant"))
+			require.NoError(t, db.Model(&ResellerAdmin{}).Where("user_id = ?", 10).Update("status", OrgStatusActive).Error)
+			require.NoError(t, ReviewDistributorManagement(app.Id, 2, true, "Approved"))
+			require.Error(t, ReviewDistributorManagement(app.Id, 2, false, "replay"))
+			require.Error(t, RequestDistributorManagement(1, 10, "already enabled"))
 			require.NoError(t, ChangeDistributorTerms(1, child.Id, 10, "pause", 0, 0, "review"))
 			require.Error(t, GrantSubReseller(1, child.Id, 10, 1, common.GetUUID()))
 			reclaim := common.GetUUID()
@@ -505,6 +614,8 @@ func TestResellerHierarchy(t *testing.T) {
 			teamKey := Token{UserId: 41, Key: "team-test-workspace", Status: common.TokenStatusEnabled}
 			require.NoError(t, db.Create(&teamKey).Error)
 			require.NoError(t, db.Create(&WorkspaceToken{TokenId: teamKey.Id, OrgId: child.Id}).Error)
+			require.NoError(t, db.Model(&ResellerAdmin{}).Where("user_id = ?", 41).Update("status", OrgStatusSuspended).Error)
+			require.Error(t, ManageDistributorTeam(stranger, DistributorTeamAction{child.Id, "remove", 41}))
 			require.NoError(t, ManageDistributorTeam(owner, DistributorTeamAction{child.Id, "remove", 41}))
 			require.NoError(t, db.First(&teamKey, teamKey.Id).Error)
 			assert.Equal(t, common.TokenStatusDisabled, teamKey.Status)
@@ -565,7 +676,7 @@ func TestResellerHierarchy(t *testing.T) {
 			missing, err := ChannelPurchasePrice(route.Id, "upstream", hour-1)
 			require.NoError(t, err)
 			assert.Nil(t, missing)
-			margins, err := financeMargins(hour, hour+3599)
+			margins, err := financeMargins(hour+1, hour+3599)
 			require.NoError(t, err)
 			require.Len(t, margins, 1)
 			assert.Equal(t, FinanceMargin{Model: "alias", Net: 55, LowUSD: 0.0001, HighUSD: 0.0001, Missing: []int{}}, margins[0])
@@ -575,6 +686,174 @@ func TestResellerHierarchy(t *testing.T) {
 			require.NoError(t, err)
 			require.Len(t, margins, 1)
 			assert.Equal(t, []int{route.Id}, margins[0].Missing)
+
+			// Email invitations require the mailed secret, not a guessable offer ID.
+			existing := User{Id: 72, Username: "existing-invitee", Email: "existing@example.org", AffCode: "existing-invitee", Status: common.UserStatusEnabled, AuthVersion: 1, CreatedAt: common.GetTimestamp() - 60}
+			require.NoError(t, db.Create(&existing).Error)
+			emailOffer, emailCode, err := InviteSubResellerByEmail(1, 10, " Existing@Example.org ", "Email Secondary", 90)
+			require.NoError(t, err)
+			assert.Equal(t, "existing@example.org", emailOffer.Email)
+			assert.NotEqual(t, emailCode, *emailOffer.CodeHash)
+			listed, err := PendingDistributorOffers(1)
+			require.NoError(t, err)
+			for _, entry := range listed {
+				if entry.Id == emailOffer.Id {
+					assert.Equal(t, existing.Email, entry.Email)
+					body, err := common.Marshal(entry)
+					require.NoError(t, err)
+					assert.NotContains(t, string(body), emailCode)
+					assert.NotContains(t, string(body), *emailOffer.CodeHash)
+				}
+			}
+			preview, err := EmailDistributorOffer(emailCode)
+			require.NoError(t, err)
+			assert.Equal(t, "Primary", preview.ParentName)
+			require.Error(t, ResolveSubResellerOffer(emailOffer.Id, existing.Id, true))
+			require.Error(t, ResolveEmailDistributorOffer(strings.Repeat("a", 64), existing.Id))
+			require.Error(t, ResolveEmailDistributorOffer(emailCode, 42))
+			require.Error(t, RegisterInvitedSubReseller(&User{Username: "wrong-mail", Email: "other@example.org", Password: "SecurePass123!"}, 0, emailCode))
+			_, _, err = InviteSubResellerByEmail(1, 10, existing.Email, "Duplicate Pending", 90)
+			require.Error(t, err)
+			require.NoError(t, ResolveEmailDistributorOffer(emailCode, existing.Id))
+			require.Error(t, ResolveEmailDistributorOffer(emailCode, existing.Id))
+			joined, err = GetResellerAdminOrg(existing.Id)
+			require.NoError(t, err)
+			require.NotNil(t, joined)
+			assert.Equal(t, 1, joined.ParentResellerId)
+
+			freshOffer, freshCode, err := InviteSubResellerByEmail(1, 10, "fresh@example.org", "Fresh Secondary", 90)
+			require.NoError(t, err)
+			assert.NotNil(t, freshOffer.CodeHash)
+			require.NoError(t, db.Model(&Organization{}).Where("id = ?", 1).Update("status", OrgStatusSuspended).Error)
+			require.Error(t, RegisterInvitedSubReseller(&User{Username: "fresh-invitee", Email: freshOffer.Email, Password: "SecurePass123!"}, 0, freshCode))
+			var accountCount int64
+			require.NoError(t, db.Model(&User{}).Where("username = ?", "fresh-invitee").Count(&accountCount).Error)
+			assert.Zero(t, accountCount, "failed activation must roll back account creation")
+			require.NoError(t, db.Model(&Organization{}).Where("id = ?", 1).Update("status", OrgStatusActive).Error)
+			newUser := User{Username: "fresh-invitee", Email: freshOffer.Email, Password: "SecurePass123!", Role: common.RoleCommonUser}
+			require.NoError(t, RegisterInvitedSubReseller(&newUser, 0, freshCode))
+			require.Error(t, RegisterInvitedSubReseller(&User{Username: "replay", Email: freshOffer.Email, Password: "SecurePass123!"}, 0, freshCode))
+			joined, err = GetResellerAdminOrg(newUser.Id)
+			require.NoError(t, err)
+			require.NotNil(t, joined)
+			assert.Equal(t, 1, joined.ParentResellerId)
+			assert.Equal(t, 0.9, WholesaleRatioFor("chat", ParseWholesaleRatios(joined.WholesaleRatios)))
+
+			// New invitations carry no commercial terms. Until an exact model
+			// quote is saved, the secondary has a closed model allow-list.
+			unpriced, unpricedCode, err := InviteSubResellerByEmail(1, 10, "unpriced@example.org", "Unpriced Secondary", 0)
+			require.NoError(t, err)
+			assert.Zero(t, unpriced.Percent)
+			unpricedUser := User{Username: "unpriced-invitee", Email: unpriced.Email, Password: "SecurePass123!", Role: common.RoleCommonUser}
+			require.NoError(t, db.Model(&Organization{}).Where("id = ?", 1).Update("manage_children", false).Error)
+			require.Error(t, RegisterInvitedSubReseller(&unpricedUser, 0, unpricedCode))
+			require.NoError(t, RequestDistributorManagement(1, 10, "Renew permission"))
+			require.NoError(t, UpdateDistributorConfig(1, 2, nil, map[string]any{"manage_children": true}, nil))
+			manual, err := LatestManagementRequest(1)
+			require.NoError(t, err)
+			require.NotNil(t, manual)
+			assert.Equal(t, OrgApplicationApproved, manual.Status)
+			assert.Equal(t, 2, manual.ReviewerId)
+			require.Error(t, ReviewDistributorManagement(manual.Id, 2, true, "already granted manually"))
+			require.NoError(t, RegisterInvitedSubReseller(&unpricedUser, 0, unpricedCode))
+			unpricedOrg, err := GetResellerAdminOrg(unpricedUser.Id)
+			require.NoError(t, err)
+			require.NotNil(t, unpricedOrg)
+			assert.Equal(t, OrgModelScopeQuoted, unpricedOrg.ModelScope)
+			assert.Empty(t, unpricedOrg.AllowedModelSet())
+			parentOrg, err := GetOrganizationById(1)
+			require.NoError(t, err)
+			assert.Empty(t, OfferableCatalog(AffordableDistributorModels(parentOrg, unpricedOrg, []string{"chat", "hidden"}), unpricedOrg.AllowedModelSet()))
+			assert.Equal(t, 1.0, WholesaleRatioFor("chat", ParseWholesaleRatios(unpricedOrg.WholesaleRatios)))
+			newQuote := DistributorQuote{Catalog: []string{"chat", "hidden"}, Percent: map[string]int{"chat": 80}}
+			require.NoError(t, ChangeDistributorTerms(1, unpricedOrg.Id, 10, DistributorActionModels, 0, unpricedOrg.ConfigVersion, "", newQuote))
+			require.NoError(t, db.First(unpricedOrg, unpricedOrg.Id).Error)
+			assert.Equal(t, map[string]bool{"=chat": true}, unpricedOrg.AllowedModelSet())
+			assert.Equal(t, []string{"chat"}, OfferableCatalog(AffordableDistributorModels(parentOrg, unpricedOrg, []string{"chat", "chat-pro", "hidden"}), unpricedOrg.AllowedModelSet()))
+			assert.Equal(t, 0.8, SourceWholesaleRatio("chat", "", ParseWholesaleRatios(unpricedOrg.WholesaleRatios)))
+			childRows, err := SubResellers(1)
+			require.NoError(t, err)
+			for _, row := range childRows {
+				if row.Id == unpricedOrg.Id {
+					assert.True(t, row.PricingByModel)
+					assert.Equal(t, []string{"chat"}, row.QuotedModels)
+					assert.False(t, row.AwaitingPrices)
+				}
+			}
+			// Withdrawing the last quote waits for the child's acceptance and
+			// then closes the model again; the global default never grants access.
+			withdraw := DistributorQuote{Catalog: []string{"chat", "hidden"}, Percent: map[string]int{"chat": 0}}
+			require.NoError(t, ChangeDistributorTerms(1, unpricedOrg.Id, 10, DistributorActionModels, 0, unpricedOrg.ConfigVersion, "", withdraw))
+			require.NoError(t, db.First(unpricedOrg, unpricedOrg.Id).Error)
+			assert.Equal(t, map[string]bool{"=chat": true}, unpricedOrg.AllowedModelSet())
+			require.NoError(t, ChangeDistributorTerms(1, unpricedOrg.Id, unpricedUser.Id, DistributorActionAcceptModels, 0, unpricedOrg.ConfigVersion, "", withdraw))
+			require.NoError(t, db.First(unpricedOrg, unpricedOrg.Id).Error)
+			assert.Empty(t, unpricedOrg.AllowedModelSet())
+			assert.Empty(t, OfferableCatalog([]string{"chat", "chat-pro"}, unpricedOrg.AllowedModelSet()))
+			require.Error(t, ChangeDistributorTerms(1, unpricedOrg.Id, 10, DistributorActionPrice, 90, unpricedOrg.ConfigVersion, "", DistributorQuote{}), "global pricing must not bypass the per-model gate")
+			pendingQuote := DistributorQuote{Catalog: []string{"chat", "hidden"}, Percent: map[string]int{"chat": 120}}
+			require.NoError(t, ChangeDistributorTerms(1, unpricedOrg.Id, 10, DistributorActionModels, 0, unpricedOrg.ConfigVersion, "", pendingQuote))
+			require.NoError(t, db.First(unpricedOrg, unpricedOrg.Id).Error)
+			assert.Empty(t, unpricedOrg.AllowedModelSet(), "an unaccepted quote must not enable the model")
+			require.NoError(t, ChangeDistributorTerms(1, unpricedOrg.Id, unpricedUser.Id, DistributorActionAcceptModels, 0, unpricedOrg.ConfigVersion, "", pendingQuote))
+			require.NoError(t, db.First(unpricedOrg, unpricedOrg.Id).Error)
+			assert.Equal(t, map[string]bool{"=chat": true}, unpricedOrg.AllowedModelSet())
+
+			// Existing-user invitations use the same closed-by-default path.
+			existingUser := User{Username: "existing-unpriced", AffCode: "EXISTING_UNPRICED", Status: common.UserStatusEnabled, CreatedAt: common.GetTimestamp() - 1}
+			require.NoError(t, db.Create(&existingUser).Error)
+			require.NoError(t, InviteSubReseller(1, 10, existingUser.Id, "Existing Unpriced", 0))
+			pendingUserOffers, err := DistributorOffers(existingUser.Id)
+			require.NoError(t, err)
+			require.Len(t, pendingUserOffers, 1)
+			require.NoError(t, ResolveSubResellerOffer(pendingUserOffers[0].Id, existingUser.Id, true))
+			existingUnpriced, err := GetResellerAdminOrg(existingUser.Id)
+			require.NoError(t, err)
+			require.NotNil(t, existingUnpriced)
+			assert.Equal(t, OrgModelScopeQuoted, existingUnpriced.ModelScope)
+			assert.Empty(t, existingUnpriced.AllowedModelSet())
+			// A source override is optional, but cannot enable an otherwise
+			// unpriced model and expose other sources at the internal 100% floor.
+			sourceOnly := DistributorQuote{Catalog: []string{"chat"}, Sources: map[string][]string{"chat": {"official"}}, Percent: map[string]int{"~source/official/chat": 75}}
+			require.NoError(t, ChangeDistributorTerms(1, existingUnpriced.Id, 10, DistributorActionModels, 0, existingUnpriced.ConfigVersion, "", sourceOnly))
+			require.NoError(t, db.First(existingUnpriced, existingUnpriced.Id).Error)
+			assert.Empty(t, existingUnpriced.AllowedModelSet())
+			baseQuote := DistributorQuote{Catalog: []string{"chat"}, Sources: sourceOnly.Sources, Percent: map[string]int{"chat": 80}}
+			require.NoError(t, ChangeDistributorTerms(1, existingUnpriced.Id, 10, DistributorActionModels, 0, existingUnpriced.ConfigVersion, "", baseQuote))
+			require.NoError(t, db.First(existingUnpriced, existingUnpriced.Id).Error)
+			assert.Equal(t, map[string]bool{"=chat": true}, existingUnpriced.AllowedModelSet())
+
+			expiredOffer, expiredCode, err := InviteSubResellerByEmail(1, 10, "expired@example.org", "Expired Secondary", 90)
+			require.NoError(t, err)
+			require.NoError(t, db.Model(expiredOffer).Update("expires_at", common.GetTimestamp()-1).Error)
+			_, err = EmailDistributorOffer(expiredCode)
+			require.Error(t, err)
+			require.Error(t, RegisterInvitedSubReseller(&User{Username: "expired-invitee", Email: expiredOffer.Email, Password: "SecurePass123!"}, 0, expiredCode))
+			cancelOffer, cancelCode, err := InviteSubResellerByEmail(1, 10, "cancel@example.org", "Cancelled Secondary", 90)
+			require.NoError(t, err)
+			require.NoError(t, CancelDistributorOffer(1, 10, cancelOffer.Id))
+			_, err = EmailDistributorOffer(cancelCode)
+			require.Error(t, err)
+
+			// Racing registrations may create at most one account and organization.
+			concurrent, raceCode, err := InviteSubResellerByEmail(1, 10, "race@example.org", "Racing Secondary", 90)
+			require.NoError(t, err)
+			results := make(chan error, 2)
+			for _, name := range []string{"racer-one", "racer-two"} {
+				go func() {
+					results <- RegisterInvitedSubReseller(&User{Username: name, Email: concurrent.Email, Password: "SecurePass123!", Role: common.RoleCommonUser}, 0, raceCode)
+				}()
+			}
+			success := 0
+			for range 2 {
+				if <-results == nil {
+					success++
+				}
+			}
+			assert.Equal(t, 1, success)
+			var racedUsers int64
+			require.NoError(t, db.Model(&User{}).Where("email = ?", concurrent.Email).Count(&racedUsers).Error)
+			assert.EqualValues(t, 1, racedUsers)
 		})
 	}
 }

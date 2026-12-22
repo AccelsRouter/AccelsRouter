@@ -12,24 +12,26 @@ import (
 // model, enriched with the bound supplier's commercial discount and model
 // properties from the supplier archive.
 type ResellerUpstreamOffer struct {
-	ChannelId       int      `json:"channel_id"`
-	ChannelName     string   `json:"channel_name"`
-	ChannelType     int      `json:"channel_type"`
-	ChannelStatus   int      `json:"channel_status"`
-	SupplierId      int      `json:"supplier_id,omitempty"`
-	SupplierName    string   `json:"supplier_name,omitempty"`
-	SupplierGrade   string   `json:"supplier_grade,omitempty"`
-	DiscountPct     *float64 `json:"discount_pct,omitempty"`
-	Source          string   `json:"source,omitempty"`
-	Variant         string   `json:"variant,omitempty"`
-	Concurrency     *int     `json:"concurrency,omitempty"`
-	PromptRetention string   `json:"prompt_retention,omitempty"`
-	DataRegion      string   `json:"data_region,omitempty"`
-	Bound           bool     `json:"bound"`
-	Priority        *int64   `json:"priority,omitempty"`
-	Weight          *uint    `json:"weight,omitempty"`
-	Exclusive       bool     `json:"exclusive,omitempty"`
-	ModelMissing    bool     `json:"model_missing,omitempty"`
+	Terms           []DistributorSourceTerm `json:"terms,omitempty"`
+	ChannelId       int                     `json:"channel_id"`
+	ChannelName     string                  `json:"channel_name"`
+	ChannelType     int                     `json:"channel_type"`
+	ChannelStatus   int                     `json:"channel_status"`
+	SupplierId      int                     `json:"supplier_id,omitempty"`
+	SupplierName    string                  `json:"supplier_name,omitempty"`
+	SupplierGrade   string                  `json:"supplier_grade,omitempty"`
+	DiscountPct     *float64                `json:"discount_pct,omitempty"`
+	Sources         []string                `json:"sources,omitempty"`
+	Source          string                  `json:"source,omitempty"`
+	Variant         string                  `json:"variant,omitempty"`
+	Concurrency     *int                    `json:"concurrency,omitempty"`
+	PromptRetention string                  `json:"prompt_retention,omitempty"`
+	DataRegion      string                  `json:"data_region,omitempty"`
+	Bound           bool                    `json:"bound"`
+	Priority        *int64                  `json:"priority,omitempty"`
+	Weight          *uint                   `json:"weight,omitempty"`
+	Exclusive       bool                    `json:"exclusive,omitempty"`
+	ModelMissing    bool                    `json:"model_missing,omitempty"`
 }
 
 // ResellerModelCatalogItem aggregates one model's vendor, billing/modality
@@ -172,9 +174,19 @@ func BuildResellerModelCatalog(org *Organization) (*ResellerModelCatalogResponse
 				offer.SupplierGrade = term.supplier.Grade
 				offer.PromptRetention = term.supplier.PromptRetention
 				offer.DataRegion = term.supplier.DataRegion
-				if sm, ok := supplierTerms.lookupModel(term.supplier.Id, ch.Id, modelName); ok {
+				if rows := supplierTerms.modelRows(ch.Id, modelName); len(rows) > 0 {
+					sm := rows[0]
+					for _, row := range rows {
+						// The channel-level comparison must use one real row. A missing
+						// discount disqualifies the offer from cheapest-channel selection.
+						if sm.DiscountPct != nil && (row.DiscountPct == nil || *row.DiscountPct > *sm.DiscountPct) {
+							sm = row
+						}
+						offer.Terms = append(offer.Terms, DistributorSourceTerm{Source: row.Source, DiscountPct: row.DiscountPct})
+					}
 					offer.DiscountPct = sm.DiscountPct
 					offer.Source = sm.Source
+					offer.Sources = supplierTerms.modelSources(ch.Id, modelName)
 					offer.Variant = sm.Variant
 					offer.Concurrency = sm.Concurrency
 				}
@@ -197,16 +209,18 @@ func BuildResellerModelCatalog(org *Organization) (*ResellerModelCatalogResponse
 			byModel[modelName] = newCatalogItem(modelName, allowedSet, wholesaleMap, pricingByName, vendorByID, sortedPatterns)
 		}
 	}
-	for modelName := range wholesaleMap {
-		if strings.HasPrefix(modelName, "=") {
+	listed := make(map[string]bool, len(byModel))
+	for name := range byModel {
+		listed[strings.ToLower(name)] = true
+	}
+	for key := range wholesaleMap {
+		name := strings.TrimPrefix(key, "=")
+		name, _, valid := SplitSourceRate(name)
+		if !valid || name == "" || name == "*" || listed[strings.ToLower(name)] {
 			continue
 		}
-		if modelName == "*" {
-			continue
-		}
-		if _, exists := byModel[modelName]; !exists {
-			byModel[modelName] = newCatalogItem(modelName, allowedSet, wholesaleMap, pricingByName, vendorByID, sortedPatterns)
-		}
+		byModel[name] = newCatalogItem(name, allowedSet, wholesaleMap, pricingByName, vendorByID, sortedPatterns)
+		listed[strings.ToLower(name)] = true
 	}
 
 	// Preserve saved exclusive rules even when the pinned channel no longer
@@ -324,9 +338,12 @@ type channelSupplierTerm struct {
 }
 
 type channelSupplierTermsIndex struct {
-	byChannel   map[int]*channelSupplierTerm
-	exactModels map[channelModelKey]SupplierModel
-	anyModels   map[supplierModelKey]SupplierModel
+	byChannel map[int]*channelSupplierTerm
+	models    map[channelModelKey][]SupplierModel
+}
+type DistributorSourceTerm struct {
+	Source      string   `json:"source"`
+	DiscountPct *float64 `json:"discount_pct"`
 }
 
 type channelModelKey struct {
@@ -335,24 +352,21 @@ type channelModelKey struct {
 	modelName  string
 }
 
-type supplierModelKey struct {
-	supplierID int
-	modelName  string
-}
-
-func (idx *channelSupplierTermsIndex) lookupModel(supplierID, channelID int, modelName string) (SupplierModel, bool) {
-	if sm, ok := idx.exactModels[channelModelKey{supplierID: supplierID, channelID: channelID, modelName: modelName}]; ok {
-		return sm, true
+func (idx *channelSupplierTermsIndex) modelRows(channel int, name string) []SupplierModel {
+	term := idx.byChannel[channel]
+	if term == nil {
+		return nil
 	}
-	sm, ok := idx.anyModels[supplierModelKey{supplierID: supplierID, modelName: modelName}]
-	return sm, ok
+	if rows := idx.models[channelModelKey{term.supplier.Id, channel, name}]; len(rows) > 0 {
+		return rows
+	}
+	return idx.models[channelModelKey{term.supplier.Id, 0, name}]
 }
 
 func loadChannelSupplierTerms(channelIDs []int) (*channelSupplierTermsIndex, error) {
 	idx := &channelSupplierTermsIndex{
-		byChannel:   make(map[int]*channelSupplierTerm),
-		exactModels: make(map[channelModelKey]SupplierModel),
-		anyModels:   make(map[supplierModelKey]SupplierModel),
+		byChannel: make(map[int]*channelSupplierTerm),
+		models:    make(map[channelModelKey][]SupplierModel),
 	}
 	if len(channelIDs) == 0 {
 		return idx, nil
@@ -401,21 +415,15 @@ func loadChannelSupplierTerms(channelIDs []int) (*channelSupplierTermsIndex, err
 	}
 
 	var rows []SupplierModel
-	if err := DB.Where("supplier_id IN ? AND model_name <> ?", supplierIDs, "").Order("sort").Find(&rows).Error; err != nil {
+	if err := DB.Where("supplier_id IN ? AND model_name <> ? AND enabled = ?", supplierIDs, "", true).Order("sort").Order("id").Find(&rows).Error; err != nil {
 		return nil, err
 	}
 	for _, row := range rows {
-		if row.ChannelId > 0 {
-			key := channelModelKey{supplierID: row.SupplierId, channelID: row.ChannelId, modelName: row.ModelName}
-			if _, exists := idx.exactModels[key]; !exists {
-				idx.exactModels[key] = row
-			}
-			continue
+		if !slices.Contains(supplierModelSources, row.Source) {
+			row.Source = ""
 		}
-		key := supplierModelKey{supplierID: row.SupplierId, modelName: row.ModelName}
-		if _, exists := idx.anyModels[key]; !exists {
-			idx.anyModels[key] = row
-		}
+		key := channelModelKey{row.SupplierId, row.ChannelId, row.ModelName}
+		idx.models[key] = append(idx.models[key], row)
 	}
 	return idx, nil
 }
@@ -497,7 +505,7 @@ func newCatalogItem(
 	}
 	if ratio, ok := wholesaleMap["="+strings.ToLower(modelName)]; ok {
 		item.WholesaleRatio = &ratio
-	} else if ratio, ok := wholesaleMap[modelName]; ok {
+	} else if ratio, ok := wholesaleMap[strings.ToLower(modelName)]; ok {
 		r := ratio
 		item.WholesaleRatio = &r
 	}
