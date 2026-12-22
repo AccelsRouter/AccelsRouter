@@ -209,16 +209,18 @@ func BuildResellerModelCatalog(org *Organization) (*ResellerModelCatalogResponse
 			byModel[modelName] = newCatalogItem(modelName, allowedSet, wholesaleMap, pricingByName, vendorByID, sortedPatterns)
 		}
 	}
-	for modelName := range wholesaleMap {
-		if strings.HasPrefix(modelName, "=") {
+	listed := make(map[string]bool, len(byModel))
+	for name := range byModel {
+		listed[strings.ToLower(name)] = true
+	}
+	for key := range wholesaleMap {
+		name := strings.TrimPrefix(key, "=")
+		name, _, valid := SplitSourceRate(name)
+		if !valid || name == "" || name == "*" || listed[strings.ToLower(name)] {
 			continue
 		}
-		if modelName == "*" {
-			continue
-		}
-		if _, exists := byModel[modelName]; !exists {
-			byModel[modelName] = newCatalogItem(modelName, allowedSet, wholesaleMap, pricingByName, vendorByID, sortedPatterns)
-		}
+		byModel[name] = newCatalogItem(name, allowedSet, wholesaleMap, pricingByName, vendorByID, sortedPatterns)
+		listed[strings.ToLower(name)] = true
 	}
 
 	// Preserve saved exclusive rules even when the pinned channel no longer

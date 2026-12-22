@@ -2,12 +2,15 @@ import { useMemo, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Search } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
-import { Dialog } from '@/components/dialog'
-import { EmptyState } from '@/components/empty-state'
-import { LoadingState } from '@/components/loading-state'
+import { ratioForModel, sourceRateKey } from '@/lib/wholesale-ratio'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import { Dialog } from '@/components/dialog'
+import { SourceTags } from '@/components/distributor-sources'
+import { EmptyState } from '@/components/empty-state'
+import { LoadingState } from '@/components/loading-state'
+import { SUPPLIER_MODEL_SOURCE_OPTIONS } from '@/features/suppliers/constants'
 import { getResellerModelUpstreams } from './api'
 import type {
   Organization,
@@ -54,6 +57,90 @@ function formatUpstreamLabel(o: ResellerUpstreamOffer): string {
   return parts.join(' · ')
 }
 
+function sourceWholesaleRates(
+  modelName: string,
+  rates: Record<string, number>
+) {
+  return SUPPLIER_MODEL_SOURCE_OPTIONS.flatMap(({ value }) => {
+    const ratio = rates['=' + sourceRateKey(modelName, value)]
+    return ratio > 0 && ratio <= 2 ? [{ source: value, ratio }] : []
+  })
+}
+
+function WholesaleRatioBadge(props: { ratio: number }) {
+  const { t } = useTranslation()
+  const label = new Intl.NumberFormat('en-US', {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 4,
+  }).format(props.ratio)
+  return props.ratio > 1 ? (
+    <span className='rounded bg-amber-500 px-2 py-0.5 text-xs font-semibold text-white tabular-nums'>
+      {label} (
+      {t('Markup +{{pct}}%', {
+        pct: Math.round((props.ratio - 1) * 100),
+      })}
+      )
+    </span>
+  ) : (
+    <span className='rounded bg-amber-500/15 px-2 py-0.5 text-xs font-semibold text-amber-700 tabular-nums dark:text-amber-400'>
+      {label}
+    </span>
+  )
+}
+
+export function ModelWholesaleRates(props: {
+  modelName: string
+  rates: Record<string, number>
+  wholesaleRatio?: number
+}) {
+  const { t } = useTranslation()
+  const defaultRatio =
+    props.wholesaleRatio ?? ratioForModel(props.modelName, props.rates)
+  const bySource = sourceWholesaleRates(props.modelName, props.rates)
+  return (
+    <div className='flex shrink-0 flex-col gap-1 sm:items-end'>
+      <span className='text-muted-foreground text-[11px]'>
+        {t('Wholesale ratio')}
+      </span>
+      <div className='flex flex-wrap items-center gap-1.5 sm:justify-end'>
+        <span className='inline-flex items-center gap-1'>
+          <span className='text-muted-foreground text-xs'>{t('Default')}</span>
+          <WholesaleRatioBadge ratio={defaultRatio} />
+        </span>
+        {bySource.map(({ source, ratio }) => (
+          <span key={source} className='inline-flex items-center gap-1'>
+            <SourceTags sources={[source]} />
+            <WholesaleRatioBadge ratio={ratio} />
+          </span>
+        ))}
+      </div>
+    </div>
+  )
+}
+
+export function configuredResellerModels(
+  models: ResellerModelCatalogItem[],
+  rates: Record<string, number>,
+  hasBoundChannels: boolean
+): ResellerModelCatalogItem[] {
+  const priced = (item: ResellerModelCatalogItem) =>
+    item.wholesale_ratio != null ||
+    sourceWholesaleRates(item.model_name, rates).length > 0
+  if (models.some((item) => item.allowed)) {
+    return models.filter((item) => item.allowed || priced(item))
+  }
+  if (hasBoundChannels) {
+    return models.filter(
+      (item) =>
+        priced(item) ||
+        item.upstreams.some(
+          (upstream) => upstream.bound && !upstream.model_missing
+        )
+    )
+  }
+  return models.filter(priced)
+}
+
 export function ResellerModelsDetailDialog(props: Props) {
   const { t } = useTranslation()
   const org = props.org
@@ -66,22 +153,15 @@ export function ResellerModelsDetailDialog(props: Props) {
     enabled: !!org,
   })
 
-  const configuredModels = useMemo(() => {
-    const models = catalogQuery.data?.models ?? []
-    const hasExplicitAllowed = models.some((m) => m.allowed)
-    if (hasExplicitAllowed) {
-      return models.filter((m) => m.allowed || m.wholesale_ratio != null)
-    }
-    const hasBoundChannels = (catalogQuery.data?.bound_channels?.length ?? 0) > 0
-    if (hasBoundChannels) {
-      return models.filter(
-        (m) =>
-          m.wholesale_ratio != null ||
-          m.upstreams.some((u) => u.bound && !u.model_missing)
-      )
-    }
-    return models.filter((m) => m.wholesale_ratio != null)
-  }, [catalogQuery.data])
+  const configuredModels = useMemo(
+    () =>
+      configuredResellerModels(
+        catalogQuery.data?.models ?? [],
+        org?.wholesale_ratios ?? {},
+        (catalogQuery.data?.bound_channels?.length ?? 0) > 0
+      ),
+    [catalogQuery.data, org?.wholesale_ratios]
+  )
 
   const vendorCounts = useMemo(() => {
     const counts = new Map<string, number>()
@@ -89,9 +169,7 @@ export function ResellerModelsDetailDialog(props: Props) {
       const v = m.vendor || t('Other')
       counts.set(v, (counts.get(v) ?? 0) + 1)
     }
-    return Array.from(counts.entries()).sort((a, b) =>
-      a[0].localeCompare(b[0])
-    )
+    return Array.from(counts.entries()).sort((a, b) => a[0].localeCompare(b[0]))
   }, [configuredModels, t])
 
   const filteredModels = useMemo(() => {
@@ -214,7 +292,9 @@ export function ResellerModelsDetailDialog(props: Props) {
                       ? exclusiveUpstreams
                       : item.upstreams
                           .filter((u) => u.bound)
-                          .sort((a, b) => (b.priority ?? -1) - (a.priority ?? -1))
+                          .sort(
+                            (a, b) => (b.priority ?? -1) - (a.priority ?? -1)
+                          )
                   const natures = modelNatureBadges(item, t)
                   return (
                     <div
@@ -264,30 +344,11 @@ export function ResellerModelsDetailDialog(props: Props) {
                           )}
                         </div>
                       </div>
-                      <div className='flex shrink-0 items-center gap-2 sm:flex-col sm:items-end'>
-                        <span className='text-muted-foreground text-[11px]'>
-                          {t('Wholesale ratio')}
-                        </span>
-                        {item.wholesale_ratio != null &&
-                        item.wholesale_ratio > 1 ? (
-                          <span className='rounded bg-amber-500 px-2 py-0.5 text-xs font-semibold text-white tabular-nums'>
-                            {item.wholesale_ratio
-                              .toFixed(4)
-                              .replace(/\.?0+$/, '')}{' '}
-                            ({t('Markup +{{pct}}%', {
-                              pct: Math.round((item.wholesale_ratio - 1) * 100),
-                            })})
-                          </span>
-                        ) : (
-                          <span className='rounded bg-amber-500/15 px-2 py-0.5 text-xs font-semibold text-amber-700 tabular-nums dark:text-amber-400'>
-                            {item.wholesale_ratio != null
-                              ? item.wholesale_ratio
-                                  .toFixed(4)
-                                  .replace(/\.?0+$/, '')
-                              : t('Standard (1.0)')}
-                          </span>
-                        )}
-                      </div>
+                      <ModelWholesaleRates
+                        modelName={item.model_name}
+                        rates={org?.wholesale_ratios ?? {}}
+                        wholesaleRatio={item.wholesale_ratio}
+                      />
                     </div>
                   )
                 })}

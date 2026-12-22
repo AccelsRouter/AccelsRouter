@@ -178,6 +178,21 @@ func TestAdminGetResellerModelUpstreams(t *testing.T) {
 	assert.Equal(t, "cloud_resale", selected.Source)
 	require.NotNil(t, selected.DiscountPct)
 	assert.Equal(t, 90.0, *selected.DiscountPct)
+
+	// A saved nature-specific discount remains visible in the details even
+	// when its model is no longer listed by any enabled channel.
+	sourceOnly := org
+	sourceOnly.WholesaleRatios = `{"=~source/official/retired-model":0.8,"=~source/third_party_relay/retired-model":0.9}`
+	catalog, err := model.BuildResellerModelCatalog(&sourceOnly)
+	require.NoError(t, err)
+	found := false
+	for _, item := range catalog.Models {
+		if item.ModelName == "retired-model" {
+			found = true
+			assert.Empty(t, item.Upstreams)
+		}
+	}
+	assert.True(t, found, "source-only prices counted in the list must appear in details")
 }
 
 func TestUnpricedSecondaryCanSeeModelCatalogForPricing(t *testing.T) {
