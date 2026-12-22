@@ -40,7 +40,23 @@ export function ResellerModelsSummaryCell(props: {
     .filter(([m]) => m !== '*')
     .map(([, rate]) => rate)
   const boundChannels = org.bound_channel_names ?? []
-  const totalModels = Math.max(allowed.length, ratioValues.length)
+  const pricedModels = new Set<string>()
+  for (const raw of Object.keys(ratios)) {
+    const key = raw.trim().toLowerCase()
+    if (key === '*') continue
+    if (key.startsWith('=~source/')) {
+      const separator = key.indexOf('/', '=~source/'.length)
+      if (separator !== -1 && separator + 1 < key.length) {
+        pricedModels.add(key.slice(separator + 1))
+      }
+    } else if (key) {
+      pricedModels.add(key.startsWith('=') ? key.slice(1) : key)
+    }
+  }
+  const totalModels = new Set([
+    ...allowed.map((name) => name.trim().toLowerCase()),
+    ...pricedModels,
+  ]).size
 
   if (org.parent_reseller_id) {
     let mode = t('Custom')
