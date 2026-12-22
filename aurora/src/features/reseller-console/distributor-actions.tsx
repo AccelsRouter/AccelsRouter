@@ -80,6 +80,7 @@ export function DistributorActions(props: {
       <Button
         variant='outline'
         disabled={
+          child.pricing_by_model ||
           !!child.pending_models ||
           child.parent_paused ||
           child.status !== 'active'

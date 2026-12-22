@@ -32,6 +32,10 @@ const (
 	OrgStatusActive    = "active"
 	OrgStatusSuspended = "suspended"
 
+	// OrgModelScopeQuoted permits only models explicitly priced by the parent.
+	// An empty allow-list is closed, unlike legacy empty allow-lists.
+	OrgModelScopeQuoted = "quoted"
+
 	// OrgFundingDirect is the FundingMode of a customer that pays the platform
 	// itself; see Organization.FundingMode.
 	OrgFundingDirect = "direct"
@@ -287,7 +291,15 @@ func (org *Organization) AllowedModelSet() map[string]bool {
 	if org.ModelScope == "none" {
 		return map[string]bool{}
 	}
-	return parseAllowedModels(org.AllowedModels)
+	allowed := parseAllowedModels(org.AllowedModels)
+	if org.ModelScope == OrgModelScopeQuoted {
+		exact := make(map[string]bool, len(allowed))
+		for name := range allowed {
+			exact["="+strings.ToLower(name)] = true
+		}
+		return exact
+	}
+	return allowed
 }
 
 // ModelAllowedBy reports whether a model is permitted by an allow-set. nil set =
@@ -297,6 +309,9 @@ func (org *Organization) AllowedModelSet() map[string]bool {
 // matching is case-insensitive; exact matching preserves the existing behavior.
 func ModelAllowedBy(allowed map[string]bool, model, matchName string) bool {
 	if allowed == nil {
+		return true
+	}
+	if allowed["="+strings.ToLower(model)] {
 		return true
 	}
 	if matchName == "" {

@@ -393,7 +393,7 @@ func TestInvitedDistributorRegistrationRequiresEmailAndJoinsAtomically(t *testin
 		setting.ResellerRoutingEnabled, constant.GenerateDefaultToken = routing, defaultToken
 		common.DeleteKey("verify-invite@example.org", common.EmailVerificationPurpose)
 	})
-	parent := model.Organization{Name: "Parent reseller", Type: model.OrgTypeReseller, Status: model.OrgStatusActive, WholesaleRatios: `{"*":0.6}`}
+	parent := model.Organization{Name: "Parent reseller", Type: model.OrgTypeReseller, Status: model.OrgStatusActive, ManageChildren: true, WholesaleRatios: `{"*":0.6}`}
 	require.NoError(t, db.Create(&parent).Error)
 	require.NoError(t, db.Create(&model.ResellerAdmin{ResellerOrgId: parent.Id, UserId: 100, Status: model.OrgStatusActive}).Error)
 	require.NoError(t, db.Create(&model.Ability{Group: "default", Model: "chat", ChannelId: 1, Enabled: true}).Error)
@@ -426,7 +426,7 @@ func TestInvitedDistributorRegistrationRequiresEmailAndJoinsAtomically(t *testin
 	})
 	sendInvite := func() *httptest.ResponseRecorder {
 		rec := httptest.NewRecorder()
-		inviteEngine.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/reseller/children", strings.NewReader(`{"email":"delivery@example.org","name":"Delivery Secondary","percent":80}`)))
+		inviteEngine.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/reseller/children", strings.NewReader(`{"email":"delivery@example.org","name":"Delivery Secondary"}`)))
 		return rec
 	}
 	assert.Contains(t, sendInvite().Body.String(), `"success":false`)
@@ -436,6 +436,8 @@ func TestInvitedDistributorRegistrationRequiresEmailAndJoinsAtomically(t *testin
 	mailFails = false
 	assert.Contains(t, sendInvite().Body.String(), `"success":true`)
 	assert.Contains(t, sentHTML, "https://gateway.example.org/distributor-invite?code=")
+	assert.Contains(t, sentHTML, "逐一配置进价")
+	assert.NotContains(t, sentHTML, "0%")
 	match := regexp.MustCompile(`code=([0-9a-f]{64})`).FindStringSubmatch(sentHTML)
 	require.Len(t, match, 2)
 	_, err := model.EmailDistributorOffer(match[1])
@@ -452,7 +454,7 @@ func TestInvitedDistributorRegistrationRequiresEmailAndJoinsAtomically(t *testin
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			common.EmailVerificationEnabled = tc.verifyEnabled
-			offer, code, err := model.InviteSubResellerByEmail(parent.Id, 100, tc.email, "Secondary "+tc.name, 80)
+			offer, code, err := model.InviteSubResellerByEmail(parent.Id, 100, tc.email, "Secondary "+tc.name, 0)
 			require.NoError(t, err)
 			body := fmt.Sprintf(`{"username":"%s","password":"SecurePass123!","email":"%s","distributor_invite_code":"%s"}`, strings.ReplaceAll(tc.name, " ", "-"), tc.email, code)
 			if tc.verifyEnabled {
@@ -481,6 +483,8 @@ func TestInvitedDistributorRegistrationRequiresEmailAndJoinsAtomically(t *testin
 			require.NoError(t, err)
 			require.NotNil(t, joined)
 			assert.Equal(t, parent.Id, joined.ParentResellerId)
+			assert.Equal(t, model.OrgModelScopeQuoted, joined.ModelScope)
+			assert.Empty(t, joined.AllowedModelSet())
 			var personalKeys int64
 			require.NoError(t, db.Model(&model.Token{}).Where("user_id = ?", user.Id).Count(&personalKeys).Error)
 			assert.Zero(t, personalKeys, "reseller registration must not mint a personal API key")

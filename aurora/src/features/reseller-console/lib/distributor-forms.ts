@@ -13,7 +13,6 @@ export const invitation = z
       .string()
       .trim()
       .regex(/^[\p{L}\p{Nd} _-]{3,64}$/u),
-    rate,
   })
   .superRefine(({ user, email }, ctx) => {
     if (email) {

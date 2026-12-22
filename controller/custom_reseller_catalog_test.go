@@ -180,50 +180,24 @@ func TestAdminGetResellerModelUpstreams(t *testing.T) {
 	assert.Equal(t, 90.0, *selected.DiscountPct)
 }
 
-func TestSubResellerInvitationShowsParentCostAcrossActiveSources(t *testing.T) {
+func TestUnpricedSecondaryCanSeeModelCatalogForPricing(t *testing.T) {
 	db := setupManageUserTestDB(t)
-	user := model.User{Username: "inviter", Email: "inviter@example.org", Status: common.UserStatusEnabled}
-	require.NoError(t, db.Create(&user).Error)
-	require.NoError(t, db.AutoMigrate(&model.Organization{}, &model.ResellerAdmin{}, &model.SubResellerOffer{}, &model.OrgUsageDaily{}, &model.Ability{}, &model.Channel{}, &model.Supplier{}, &model.SupplierChannel{}, &model.SupplierModel{}))
-	previousRouting := setting.ResellerRoutingEnabled
+	require.NoError(t, db.AutoMigrate(&model.Organization{}, &model.ResellerCustomerLink{}, &model.Ability{}, &model.Channel{}, &model.Supplier{}, &model.SupplierChannel{}, &model.SupplierModel{}))
+	previous := setting.ResellerRoutingEnabled
 	setting.ResellerRoutingEnabled = false
-	t.Cleanup(func() { setting.ResellerRoutingEnabled = previousRouting })
-	parent := model.Organization{Name: "Primary", Type: model.OrgTypeReseller, Status: model.OrgStatusActive, WholesaleRatios: `{"*":0.8,"=~source/official/chat":0.9,"=~source/cloud_resale/chat":0.2}`}
+	t.Cleanup(func() { setting.ResellerRoutingEnabled = previous })
+	parent := model.Organization{Name: "Primary", Type: model.OrgTypeReseller, Status: model.OrgStatusActive, WholesaleRatios: `{"*":0.6}`}
 	require.NoError(t, db.Create(&parent).Error)
-	require.NoError(t, db.Create(&model.ResellerAdmin{UserId: user.Id, ResellerOrgId: parent.Id, Status: model.OrgStatusActive}).Error)
-	channel := model.Channel{Name: "Active", Type: 1, Status: common.ChannelStatusEnabled, Models: "chat"}
+	child := model.Organization{Name: "Unpriced", Type: model.OrgTypeReseller, Status: model.OrgStatusActive, ParentResellerId: parent.Id, ModelScope: model.OrgModelScopeQuoted, AllowedModels: `[]`, WholesaleRatios: `{"*":1}`}
+	require.NoError(t, db.Create(&child).Error)
+	channel := model.Channel{Name: "Open", Type: 1, Status: common.ChannelStatusEnabled, Models: "chat"}
 	require.NoError(t, db.Create(&channel).Error)
 	require.NoError(t, db.Create(&model.Ability{Group: "default", Model: "chat", ChannelId: channel.Id, Enabled: true}).Error)
-	supplier := model.Supplier{Code: "ACTIVE", LegalName: "Active Supplier", ShortName: "Active", Status: model.SupplierStatusActive}
-	require.NoError(t, db.Create(&supplier).Error)
-	require.NoError(t, db.Create(&model.SupplierChannel{SupplierId: supplier.Id, ChannelId: channel.Id}).Error)
-	require.NoError(t, db.Create(&[]model.SupplierModel{
-		{SupplierId: supplier.Id, ChannelId: channel.Id, ModelName: "chat", Source: "official", Enabled: true},
-		{SupplierId: supplier.Id, ChannelId: channel.Id, ModelName: "chat", Source: "account_pool", Enabled: true},
-	}).Error)
-
-	router := gin.New()
-	router.GET("/api/reseller/children", func(c *gin.Context) {
-		c.Set("id", user.Id)
-		MySubResellers(c)
-	})
-	response := httptest.NewRecorder()
-	router.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/api/reseller/children", nil))
-	var body struct {
-		Success bool `json:"success"`
-		Data    struct {
-			Catalog []string `json:"catalog"`
-			Costs   map[string]struct {
-				Min float64 `json:"min"`
-				Max float64 `json:"max"`
-			} `json:"cost_ranges"`
-		} `json:"data"`
-	}
-	require.NoError(t, common.Unmarshal(response.Body.Bytes(), &body))
-	require.True(t, body.Success, response.Body.String())
-	assert.Equal(t, []string{"chat"}, body.Data.Catalog)
-	assert.InDelta(t, 0.8, body.Data.Costs["chat"].Min, 0.00001)
-	assert.InDelta(t, 0.9, body.Data.Costs["chat"].Max, 0.00001)
+	catalog, sources, err := childQuoteCatalog(&parent, &child)
+	require.NoError(t, err)
+	assert.Equal(t, []string{"chat"}, catalog, "parent can quote models even while the child cannot use them")
+	assert.Empty(t, model.OfferableCatalog(catalog, child.AllowedModelSet()), "runtime catalog remains closed")
+	assert.Equal(t, []string{""}, sources["chat"])
 }
 
 func TestDistributorActivationAndCatalog(t *testing.T) {

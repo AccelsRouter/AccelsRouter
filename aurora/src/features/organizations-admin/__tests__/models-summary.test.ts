@@ -62,6 +62,14 @@ test('a model with base and source-specific prices appears as one model in the l
   assert.match(markup, /0\.80–0\.90/)
 })
 
+test('a quoted child with no prices is not described as inherited and unrestricted', async () => {
+  const org = reseller({ '*': 1 })
+  org.parent_reseller_id = 1
+  org.model_scope = 'quoted'
+  const markup = await summaryMarkup(org)
+  assert.match(markup, /Priced individually by primary distributor/)
+  assert.doesNotMatch(markup, />Inherited</)
+})
 test('distinct model prices still count as distinct models', async () => {
   const markup = await summaryMarkup(
     reseller(

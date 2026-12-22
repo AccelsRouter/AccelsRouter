@@ -1186,6 +1186,9 @@ export type SubReseller = {
   pending_models?: Record<string, number>
   parent_paused: boolean
   pending_percent: number
+  pricing_by_model?: boolean
+  quoted_models?: string[]
+  awaiting_prices?: boolean
   config_version: number
   id: number
   name: string
@@ -1206,7 +1209,6 @@ export type DistributorNetworkData = {
   wallet_quota: number
   catalog: string[]
   rates: Record<string, number>
-  cost_ranges?: Record<string, { min: number; max: number }>
 }
 export async function distributorOffers(): Promise<DistributorOffer[]> {
   return unwrap(
@@ -1261,11 +1263,10 @@ export async function acceptEmailDistributorInvitation(
 
 export async function inviteDistributor(
   recipient: { user_id: number } | { email: string },
-  name: string,
-  percent: number
+  name: string
 ): Promise<void> {
   assertOk(
-    await api.post(childrenUrl, { ...recipient, name, percent }),
+    await api.post(childrenUrl, { ...recipient, name }),
     'Distributor operation unavailable'
   )
 }

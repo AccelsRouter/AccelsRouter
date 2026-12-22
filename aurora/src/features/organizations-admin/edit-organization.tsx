@@ -233,8 +233,13 @@ export function EditOrgDialog(props: {
     if (tab === 'scope')
       return {
         config_version: org!.config_version,
-        model_scope: scope,
-        allowed_models: scope === 'custom' ? offerableList : [],
+        model_scope: scope === 'quoted' ? undefined : scope,
+        allowed_models:
+          scope === 'quoted'
+            ? undefined
+            : scope === 'custom'
+              ? offerableList
+              : [],
       }
     const nextRatios = useModelPicker
       ? applyModelRates(
@@ -250,11 +255,12 @@ export function EditOrgDialog(props: {
           .map((m) => m.trim())
           .filter(Boolean)
     const nextScope = nextModels.length ? 'custom' : scope
+    const quoted = org!.model_scope === 'quoted'
     return {
       config_version: org!.config_version,
       wholesale_ratios: nextRatios,
-      allowed_models: nextModels,
-      ...(org!.parent_reseller_id ? { model_scope: nextScope } : {}),
+      ...(!quoted ? { allowed_models: nextModels } : {}),
+      ...(org!.parent_reseller_id && !quoted ? { model_scope: nextScope } : {}),
       ...(useModelPicker ? { model_limits: pickerDraft.modelLimits } : {}),
     }
   }
@@ -574,6 +580,11 @@ export function EditOrgDialog(props: {
                     value={scope}
                     onChange={(e) => setScope(e.target.value)}
                   >
+                    {scope === 'quoted' && (
+                      <NativeSelectOption value='quoted' disabled>
+                        {t('Priced individually by primary distributor')}
+                      </NativeSelectOption>
+                    )}
                     <NativeSelectOption value='inherit'>
                       {t('Inherited')}
                     </NativeSelectOption>

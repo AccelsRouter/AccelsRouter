@@ -78,7 +78,9 @@ export function DistributorNetwork(props: { id: number }) {
           <Badge variant='secondary'>{t('Pending')}</Badge>
           <div className='flex-1'>
             <p className='font-medium'>
-              {offer.name} · {formatNumber(offer.percent, locale)}%
+              {offer.name}
+              {offer.percent > 0 &&
+                ` · ${formatNumber(offer.percent, locale)}%`}
             </p>
             <p className='text-muted-foreground text-sm'>
               {offer.email ? (
@@ -141,8 +143,10 @@ export function DistributorNetwork(props: { id: number }) {
                       : t('Suspended')}
                   </Badge>
                   <div className='text-muted-foreground mt-1 text-xs'>
-                    #{r.id} · {t('Purchase rate')}{' '}
-                    {formatNumber((r.rates['*'] ?? 1) * 100, locale)}%
+                    #{r.id} ·{' '}
+                    {r.pricing_by_model
+                      ? `${t('Per-model wholesale')} · ${formatNumber(r.quoted_models?.length ?? 0, locale)} ${t('Available models')}`
+                      : `${t('Default purchase rate')} ${formatNumber((r.rates['*'] ?? 1) * 100, locale)}%`}
                   </div>
                 </div>
                 <dl className='grid grow grid-cols-2 gap-3 text-sm tabular-nums'>

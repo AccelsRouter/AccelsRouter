@@ -29,6 +29,11 @@ func TestAllowedModelsSerialization(t *testing.T) {
 	assert.Nil(t, (&Organization{AllowedModels: empty}).AllowedModelSet())
 	assert.Nil(t, (&Organization{AllowedModels: "[]"}).AllowedModelSet())
 	assert.Nil(t, (&Organization{AllowedModels: "not json"}).AllowedModelSet(), "invalid = unrestricted, never accidental lockout")
+
+	quoted := &Organization{ModelScope: OrgModelScopeQuoted, AllowedModels: "[]"}
+	assert.Empty(t, OfferableCatalog([]string{"gpt-4o", "gpt-4o-mini"}, quoted.AllowedModelSet()))
+	quoted.AllowedModels = `["gpt-4o"]`
+	assert.Equal(t, []string{"gpt-4o"}, OfferableCatalog([]string{"gpt-4o", "gpt-4o-mini"}, quoted.AllowedModelSet()), "a quoted model cannot silently enable an unquoted prefix")
 }
 
 // GetOrgPayerInfo surfaces the customer org's allow-list to the hot path, and

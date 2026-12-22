@@ -2,15 +2,12 @@ import { useId, useState } from 'react'
 import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { toIntlLocale } from '@/i18n/languages'
 import { Plus } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import { v4 as uuid } from 'uuid'
 import { formatQuotaWithCurrency, quotaFromUSD } from '@/lib/currency'
-import { formatNumber } from '@/lib/format'
 import { handleServerError } from '@/lib/handle-server-error'
-import { ratioForModel } from '@/lib/wholesale-ratio'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -31,43 +28,6 @@ import {
   type AmountFields,
 } from './lib/distributor-forms'
 
-export function InvitePriceComparison(props: {
-  costRanges?: Record<string, { min: number; max: number }>
-  quote: number
-}) {
-  const { t, i18n } = useTranslation()
-  const locale = toIntlLocale(i18n.resolvedLanguage || i18n.language)
-  const ranges = Object.values(props.costRanges ?? {}).filter(
-    (range) => Number.isFinite(range.min) && Number.isFinite(range.max)
-  )
-  const min = Math.min(...ranges.map((range) => range.min))
-  const max = Math.max(...ranges.map((range) => range.max))
-  const cost = ranges.length
-    ? `${formatNumber(min * 100, locale)}%${min === max ? '' : `–${formatNumber(max * 100, locale)}%`}`
-    : '—'
-  const quote = Number.isFinite(props.quote)
-    ? `${formatNumber(props.quote, locale)}%`
-    : '—'
-
-  return (
-    <div className='bg-muted/40 grid gap-1.5 rounded-md border p-3 text-sm'>
-      <div className='flex items-center justify-between gap-2'>
-        <span>{t('Your purchase cost (available models and sources)')}</span>
-        <strong className='tabular-nums'>{cost}</strong>
-      </div>
-      <div className='flex items-center justify-between gap-2'>
-        <span>{t('Secondary distributor’s default purchase rate')}</span>
-        <strong className='tabular-nums'>{quote}</strong>
-      </div>
-      <p className='text-muted-foreground text-xs'>
-        {t(
-          'Costs vary by model and source; the secondary rate is a default quote, not your cost or the customer price.'
-        )}
-      </p>
-    </div>
-  )
-}
-
 export function InviteDistributorDialog(props: {
   id: number
   data?: DistributorNetworkData
@@ -80,22 +40,16 @@ export function InviteDistributorDialog(props: {
   const form = useForm<InviteFields>({
     resolver: zodResolver(invitation),
     mode: 'onChange',
-    defaultValues: { user: '', email: '', name: '', rate: '100' },
+    defaultValues: { user: '', email: '', name: '' },
   })
   const { errors, isValid } = form.formState
-  const percent = Number(form.watch('rate'))
-  const catalog = props.data?.catalog ?? []
-  const unavailable = catalog.filter(
-    (m) => ratioForModel(m, props.data?.rates ?? {}) > percent / 100
-  )
   const submit = useMutation({
     mutationFn: (values: InviteFields) =>
       inviteDistributor(
         recipientMode === 'email'
           ? { email: values.email.trim() }
           : { user_id: Number(values.user) },
-        values.name,
-        Number(values.rate)
+        values.name
       ),
     onSuccess: () => {
       void client.invalidateQueries({ queryKey: ['sub-resellers', props.id] })
@@ -111,6 +65,12 @@ export function InviteDistributorDialog(props: {
   return (
     <>
       <Button
+        disabled={!props.data?.manage_children}
+        title={
+          !props.data?.manage_children
+            ? t('Enable secondary distributor management before inviting.')
+            : undefined
+        }
         onClick={() => {
           form.reset()
           setRecipientMode('email')
@@ -120,16 +80,19 @@ export function InviteDistributorDialog(props: {
         <Plus />
         {t('Invite distributor')}
       </Button>
+      {props.data && !props.data.manage_children && (
+        <p className='text-muted-foreground text-xs'>
+          {t('Enable secondary distributor management before inviting.')}
+        </p>
+      )}
       <ConfirmDialog
         open={open}
         onOpenChange={setOpen}
         title={t('Invite distributor')}
         desc={t(
-          'Set up the invited secondary distributor’s organization and your default purchase rate for them.'
+          'Set up the secondary distributor’s organization now. Price and enable each model after they join; no models are available until then.'
         )}
-        disabled={
-          !isValid || unavailable.length === props.data?.catalog?.length
-        }
+        disabled={!isValid}
         confirmText={t('Invite distributor')}
         isLoading={submit.isPending}
         handleConfirm={form.handleSubmit((values) => submit.mutate(values))}
@@ -204,41 +167,6 @@ export function InviteDistributorDialog(props: {
             <p role='alert' className='text-destructive text-xs'>
               {t('Use 3–64 letters, digits, spaces, underscores or hyphens.')}
             </p>
-          )}
-          <Label htmlFor={id + 'rate'}>
-            {t('Secondary distributor default purchase rate (%)')}
-          </Label>
-          <Input
-            id={id + 'rate'}
-            type='number'
-            min={1}
-            max={200}
-            aria-describedby={id + 'rate-help'}
-            {...form.register('rate')}
-          />
-          <p id={id + 'rate-help'} className='text-muted-foreground text-xs'>
-            {t(
-              'Based on each model’s list price: 100% is full price, 80% is 80% of list price. This is what the secondary distributor pays you, not the price they charge customers. Models below your cost are unavailable.'
-            )}
-          </p>
-          {errors.rate && (
-            <p role='alert' className='text-destructive text-xs'>
-              {t('Enter an integer from 1 to 200.')}
-            </p>
-          )}
-          <InvitePriceComparison
-            costRanges={props.data?.cost_ranges}
-            quote={percent}
-          />
-          <p className='text-sm'>
-            {t('Available models')} · {catalog.length - unavailable.length} /{' '}
-            {catalog.length}
-          </p>
-          {unavailable.length > 0 && (
-            <details className='text-muted-foreground max-h-32 overflow-y-auto text-sm'>
-              <summary>{t('Below cost')}</summary>
-              {unavailable.join(', ')}
-            </details>
           )}
         </div>
       </ConfirmDialog>

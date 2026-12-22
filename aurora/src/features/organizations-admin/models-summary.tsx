@@ -61,6 +61,8 @@ export function ResellerModelsSummaryCell(props: {
   if (org.parent_reseller_id) {
     let mode = t('Custom')
     if (org.model_scope === 'none') mode = t('All models disabled')
+    else if (org.model_scope === 'quoted')
+      mode = t('Priced individually by primary distributor')
     else if (!allowed.length) mode = t('Inherited')
     else if (!org.model_scope) mode = t('Review inheritance')
     return (

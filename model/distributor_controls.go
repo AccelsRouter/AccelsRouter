@@ -103,6 +103,27 @@ func ChangeDistributorTerms(parent, child, actor int, action string, percent int
 				}
 				updates["wholesale_ratios"] = live
 				updates["pending_models"] = pending
+				if org.ModelScope == OrgModelScopeQuoted {
+					allowed := org.AllowedModelSet()
+					current := ParseWholesaleRatios(live)
+					for key := range patch {
+						name, _, _ := SplitSourceRate(key)
+						delete(allowed, "="+name)
+						if current["="+name] > 0 {
+							allowed["="+name] = true
+						}
+					}
+					models := make([]string, 0, len(allowed))
+					for exact := range allowed {
+						models = append(models, strings.TrimPrefix(exact, "="))
+					}
+					slices.Sort(models)
+					encoded, err := common.Marshal(models)
+					if err != nil {
+						return err
+					}
+					updates["allowed_models"] = string(encoded)
+				}
 			}
 			encoded, err := common.Marshal(patch)
 			if err != nil {
@@ -113,7 +134,7 @@ func ChangeDistributorTerms(parent, child, actor int, action string, percent int
 				detail = fmt.Sprintf("models=%d", len(patch))
 			}
 		case DistributorActionPrice, DistributorActionAccept, DistributorActionDecline:
-			if org.PendingModels != "" {
+			if org.ModelScope == OrgModelScopeQuoted || org.PendingModels != "" {
 				return ErrDistributor
 			}
 			if org.Status != OrgStatusActive || org.ParentPaused || percent < 1 || percent > 200 {

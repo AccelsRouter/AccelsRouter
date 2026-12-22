@@ -1,5 +1,13 @@
 {
   "translation": {
+    "Set up the secondary distributor’s organization now. Price and enable each model after they join; no models are available until then.": "現在只填寫二級分銷商組織資訊。加入後再逐一為模型設定進價並啟用；未設定價格的模型不可用。",
+    "Per-model prices will be configured after you join.": "加入後由一級分銷商逐模型設定進價。",
+    "Awaiting per-model prices; no models available": "待設定逐模型進價；目前沒有可用模型",
+    "Not priced": "尚未報價",
+    "Priced individually by primary distributor": "由一級分銷商逐模型報價",
+    "Enable secondary distributor management before inviting.": "請先開通二級分銷商管理權限，再發送邀請。",
+    "Set a model price to enable it; source-specific prices alone do not enable a model.": "需先設定模型進價才能開放；只設定來源進價不會開放該模型。",
+    "Default purchase rate": "預設進價比例",
     "Your purchase cost (available models and sources)": "您的進價範圍（可用模型及來源）",
     "Secondary distributor’s default purchase rate": "提供給二級分銷商的預設報價",
     "Costs vary by model and source; the secondary rate is a default quote, not your cost or the customer price.": "進價隨模型與來源而異；提供給二級的比例是預設報價，不等於您的進價，也不是最終客戶售價。",

@@ -104,10 +104,21 @@ function DistributorInvite() {
                 <dt className='text-muted-foreground'>{t('Invited email')}</dt>
                 <dd>{preview.data.email}</dd>
               </div>
-              <div>
-                <dt className='text-muted-foreground'>{t('Purchase rate')}</dt>
-                <dd>{preview.data.percent}%</dd>
-              </div>
+              {preview.data.percent > 0 ? (
+                <div>
+                  <dt className='text-muted-foreground'>
+                    {t('Purchase rate')}
+                  </dt>
+                  <dd>{preview.data.percent}%</dd>
+                </div>
+              ) : (
+                <div>
+                  <dt className='text-muted-foreground'>{t('Pricing')}</dt>
+                  <dd>
+                    {t('Per-model prices will be configured after you join.')}
+                  </dd>
+                </div>
+              )}
               <div>
                 <dt className='text-muted-foreground'>{t('Expires at')}</dt>
                 <dd>{formatTimestamp(preview.data.expires_at)}</dd>

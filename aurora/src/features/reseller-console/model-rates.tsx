@@ -140,6 +140,9 @@ export function ModelRates(props: {
         fallback,
         dirty,
         invalid,
+        unpriced:
+          !!child.pricing_by_model &&
+          !child.quoted_models?.some((quoted) => quoted.toLowerCase() === name),
         current: ratioForSource(name, source, child.rates) * 100,
       }
     })
@@ -240,6 +243,13 @@ export function ModelRates(props: {
             </Button>
           </div>
           {review.review}
+          {child.pricing_by_model && (
+            <p className='text-muted-foreground text-xs'>
+              {t(
+                'Set a model price to enable it; source-specific prices alone do not enable a model.'
+              )}
+            </p>
+          )}
           {invalid.length > 0 && (
             <p role='alert' className='text-destructive text-xs'>
               {t('Review changes')} · {invalid.map((r) => r.name).join(', ')}
@@ -281,7 +291,9 @@ export function ModelRates(props: {
                   </span>
                 </label>
                 <span>{formatPercent(row.cost)}</span>
-                <span>{formatPercent(row.current)}</span>
+                <span>
+                  {row.unpriced ? t('Not priced') : formatPercent(row.current)}
+                </span>
                 <Input
                   aria-label={
                     row.name + (row.source ? ' · ' + row.source : '') + ' %'

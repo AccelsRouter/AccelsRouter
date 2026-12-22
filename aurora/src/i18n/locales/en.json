@@ -1,5 +1,13 @@
 {
   "translation": {
+    "Set up the secondary distributor’s organization now. Price and enable each model after they join; no models are available until then.": "Set up the secondary distributor’s organization now. Price and enable each model after they join; no models are available until then.",
+    "Per-model prices will be configured after you join.": "Per-model prices will be configured after you join.",
+    "Awaiting per-model prices; no models available": "Awaiting per-model prices; no models available",
+    "Not priced": "Not priced",
+    "Priced individually by primary distributor": "Priced individually by primary distributor",
+    "Enable secondary distributor management before inviting.": "Enable secondary distributor management before inviting.",
+    "Set a model price to enable it; source-specific prices alone do not enable a model.": "Set a model price to enable it; source-specific prices alone do not enable a model.",
+    "Default purchase rate": "Default purchase rate",
     "Your purchase cost (available models and sources)": "Your purchase cost (available models and sources)",
     "Secondary distributor’s default purchase rate": "Secondary distributor’s default purchase rate",
     "Costs vary by model and source; the secondary rate is a default quote, not your cost or the customer price.": "Costs vary by model and source; the secondary rate is a default quote, not your cost or the customer price.",

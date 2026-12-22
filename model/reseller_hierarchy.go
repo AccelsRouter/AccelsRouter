@@ -82,12 +82,16 @@ func lockPrimaryDistributor(tx *gorm.DB, parent, actor int) (*Organization, erro
 
 func InviteSubReseller(parent, actor, user int, name string, percent int) error {
 	name = strings.TrimSpace(name)
-	if user <= 0 || user == actor || ValidateOrgName(name) != nil || percent < 1 || percent > 200 {
+	if user <= 0 || user == actor || ValidateOrgName(name) != nil || percent < 0 || percent > 200 {
 		return ErrDistributor
 	}
 	return DB.Transaction(func(tx *gorm.DB) error {
-		if _, err := lockPrimaryDistributor(tx, parent, actor); err != nil {
+		primary, err := lockPrimaryDistributor(tx, parent, actor)
+		if err != nil {
 			return err
+		}
+		if percent == 0 && !primary.ManageChildren {
+			return ErrDistributor
 		}
 		now := common.GetTimestamp()
 		var n int64
@@ -109,7 +113,7 @@ func InviteSubReseller(parent, actor, user int, name string, percent int) error 
 func InviteSubResellerByEmail(parent, actor int, email, name string, percent int) (*SubResellerOffer, string, error) {
 	email, name = NormalizeEmail(email), strings.TrimSpace(name)
 	address, err := mail.ParseAddress(email)
-	if err != nil || address.Address != email || len(email) > 50 || ValidateOrgName(name) != nil || percent < 1 || percent > 200 {
+	if err != nil || address.Address != email || len(email) > 50 || ValidateOrgName(name) != nil || percent < 0 || percent > 200 {
 		return nil, "", ErrDistributor
 	}
 	secret := make([]byte, 32)
@@ -121,8 +125,12 @@ func InviteSubResellerByEmail(parent, actor int, email, name string, percent int
 	hash := hex.EncodeToString(digest[:])
 	var offer *SubResellerOffer
 	err = DB.Transaction(func(tx *gorm.DB) error {
-		if _, err := lockPrimaryDistributor(tx, parent, actor); err != nil {
+		primary, err := lockPrimaryDistributor(tx, parent, actor)
+		if err != nil {
 			return err
+		}
+		if percent == 0 && !primary.ManageChildren {
+			return ErrDistributor
 		}
 		now := common.GetTimestamp()
 		var pending int64
@@ -273,24 +281,39 @@ func activateSubResellerOffer(tx *gorm.DB, o *SubResellerOffer, user int) (*Orga
 	if err := lockForUpdate(tx).Where("id = ? AND type = ? AND status = ? AND parent_reseller_id = 0", o.ParentId, OrgTypeReseller, OrgStatusActive).First(&p).Error; err != nil {
 		return nil, err
 	}
-	if err := validateOfferCatalog(tx, &p, o.Percent); err != nil {
-		return nil, err
+	if o.Percent == 0 && !p.ManageChildren {
+		return nil, ErrDistributor
+	}
+	if o.Percent > 0 {
+		if err := validateOfferCatalog(tx, &p, o.Percent); err != nil {
+			return nil, err
+		}
 	}
 	org, err := openOrganizationFor(tx, user, o.Name, OrgTypeReseller, "default", "")
 	if err != nil {
 		return nil, err
 	}
-	rates, err := MarshalWholesaleRatios(map[string]float64{"*": float64(o.Percent) / 100})
+	rate := 1.0
+	scope := OrgModelScopeQuoted
+	allowed := "[]"
+	detail := "awaiting_model_prices"
+	if o.Percent > 0 {
+		rate = float64(o.Percent) / 100
+		scope = "inherit"
+		allowed = ""
+		detail = strconv.Itoa(o.Percent) + "%"
+	}
+	rates, err := MarshalWholesaleRatios(map[string]float64{"*": rate})
 	if err != nil {
 		return nil, err
 	}
-	if err = tx.Model(org).Updates(map[string]any{"parent_reseller_id": p.Id, "wholesale_ratios": rates, "model_scope": "inherit"}).Error; err != nil {
+	if err = tx.Model(org).Updates(map[string]any{"parent_reseller_id": p.Id, "wholesale_ratios": rates, "model_scope": scope, "allowed_models": allowed}).Error; err != nil {
 		return nil, err
 	}
 	now := common.GetTimestamp()
 	if err := tx.Create(&[]OrgAuditLog{
-		{OrgId: p.Id, ActorUserId: user, Action: "distributor.created", Target: fmt.Sprintf("org:%d", org.Id), Detail: strconv.Itoa(o.Percent) + "%", CreatedTime: now},
-		{OrgId: org.Id, ActorUserId: user, Action: "distributor.joined", Target: fmt.Sprintf("org:%d", p.Id), Detail: strconv.Itoa(o.Percent) + "%", CreatedTime: now},
+		{OrgId: p.Id, ActorUserId: user, Action: "distributor.created", Target: fmt.Sprintf("org:%d", org.Id), Detail: detail, CreatedTime: now},
+		{OrgId: org.Id, ActorUserId: user, Action: "distributor.joined", Target: fmt.Sprintf("org:%d", p.Id), Detail: detail, CreatedTime: now},
 	}).Error; err != nil {
 		return nil, err
 	}
@@ -388,6 +411,9 @@ type SubReseller struct {
 	Status         string              `json:"status"`
 	WalletQuota    int                 `json:"wallet_quota"`
 	Rates          map[string]float64  `json:"rates"`
+	PricingByModel bool                `json:"pricing_by_model"`
+	QuotedModels   []string            `json:"quoted_models"`
+	AwaitingPrices bool                `json:"awaiting_prices"`
 	Sales          int64               `json:"sales"`
 	Cost           int64               `json:"cost"`
 }
@@ -414,7 +440,11 @@ func SubResellersSince(parent int, since int64) ([]SubReseller, error) {
 	}
 	rows := make([]SubReseller, 0, len(orgs))
 	for _, o := range orgs {
-		r := SubReseller{Organization: o, PendingModels: o.PendingModelRates(), ParentPaused: o.ParentPaused, PendingPercent: o.PendingPercent, ConfigVersion: o.ConfigVersion, Id: o.Id, Name: o.Name, Status: o.Status, WalletQuota: o.WalletQuota, Rates: ParseWholesaleRatios(o.WholesaleRatios)}
+		r := SubReseller{Organization: o, PendingModels: o.PendingModelRates(), ParentPaused: o.ParentPaused, PendingPercent: o.PendingPercent, ConfigVersion: o.ConfigVersion, Id: o.Id, Name: o.Name, Status: o.Status, WalletQuota: o.WalletQuota, Rates: ParseWholesaleRatios(o.WholesaleRatios), PricingByModel: o.ModelScope == OrgModelScopeQuoted}
+		if r.PricingByModel {
+			r.QuotedModels = o.AllowedModelList()
+			r.AwaitingPrices = len(r.QuotedModels) == 0
+		}
 		if i, ok := index[o.Id]; ok {
 			r.Sales, r.Cost = sums[i].Sales, sums[i].Cost
 		}

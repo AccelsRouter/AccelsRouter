@@ -122,6 +122,9 @@ func TestResellerHierarchy(t *testing.T) {
 			require.NoError(t, db.Create(&ResellerAdmin{UserId: 10, ResellerOrgId: 1, Status: OrgStatusActive}).Error)
 			require.NoError(t, db.Create(&User{Id: 11, Username: "tier-two", Status: common.UserStatusEnabled, AuthVersion: 1}).Error)
 			require.Error(t, InviteSubReseller(1, 12, 11, "Secondary", 80))
+			require.Error(t, InviteSubReseller(1, 10, 11, "Unpriced without management", 0))
+			_, _, err = InviteSubResellerByEmail(1, 10, "unmanaged@example.org", "Unpriced email without management", 0)
+			require.Error(t, err)
 			require.NoError(t, InviteSubReseller(1, 10, 11, "Cancelled", 85))
 			pending, err := PendingDistributorOffers(1)
 			require.NoError(t, err)
@@ -705,6 +708,83 @@ func TestResellerHierarchy(t *testing.T) {
 			require.NotNil(t, joined)
 			assert.Equal(t, 1, joined.ParentResellerId)
 			assert.Equal(t, 0.9, WholesaleRatioFor("chat", ParseWholesaleRatios(joined.WholesaleRatios)))
+
+			// New invitations carry no commercial terms. Until an exact model
+			// quote is saved, the secondary has a closed model allow-list.
+			unpriced, unpricedCode, err := InviteSubResellerByEmail(1, 10, "unpriced@example.org", "Unpriced Secondary", 0)
+			require.NoError(t, err)
+			assert.Zero(t, unpriced.Percent)
+			unpricedUser := User{Username: "unpriced-invitee", Email: unpriced.Email, Password: "SecurePass123!", Role: common.RoleCommonUser}
+			require.NoError(t, db.Model(&Organization{}).Where("id = ?", 1).Update("manage_children", false).Error)
+			require.Error(t, RegisterInvitedSubReseller(&unpricedUser, 0, unpricedCode))
+			require.NoError(t, db.Model(&Organization{}).Where("id = ?", 1).Update("manage_children", true).Error)
+			require.NoError(t, RegisterInvitedSubReseller(&unpricedUser, 0, unpricedCode))
+			unpricedOrg, err := GetResellerAdminOrg(unpricedUser.Id)
+			require.NoError(t, err)
+			require.NotNil(t, unpricedOrg)
+			assert.Equal(t, OrgModelScopeQuoted, unpricedOrg.ModelScope)
+			assert.Empty(t, unpricedOrg.AllowedModelSet())
+			parentOrg, err := GetOrganizationById(1)
+			require.NoError(t, err)
+			assert.Empty(t, OfferableCatalog(AffordableDistributorModels(parentOrg, unpricedOrg, []string{"chat", "hidden"}), unpricedOrg.AllowedModelSet()))
+			assert.Equal(t, 1.0, WholesaleRatioFor("chat", ParseWholesaleRatios(unpricedOrg.WholesaleRatios)))
+			newQuote := DistributorQuote{Catalog: []string{"chat", "hidden"}, Percent: map[string]int{"chat": 80}}
+			require.NoError(t, ChangeDistributorTerms(1, unpricedOrg.Id, 10, DistributorActionModels, 0, unpricedOrg.ConfigVersion, "", newQuote))
+			require.NoError(t, db.First(unpricedOrg, unpricedOrg.Id).Error)
+			assert.Equal(t, map[string]bool{"=chat": true}, unpricedOrg.AllowedModelSet())
+			assert.Equal(t, []string{"chat"}, OfferableCatalog(AffordableDistributorModels(parentOrg, unpricedOrg, []string{"chat", "chat-pro", "hidden"}), unpricedOrg.AllowedModelSet()))
+			assert.Equal(t, 0.8, SourceWholesaleRatio("chat", "", ParseWholesaleRatios(unpricedOrg.WholesaleRatios)))
+			childRows, err := SubResellers(1)
+			require.NoError(t, err)
+			for _, row := range childRows {
+				if row.Id == unpricedOrg.Id {
+					assert.True(t, row.PricingByModel)
+					assert.Equal(t, []string{"chat"}, row.QuotedModels)
+					assert.False(t, row.AwaitingPrices)
+				}
+			}
+			// Withdrawing the last quote waits for the child's acceptance and
+			// then closes the model again; the global default never grants access.
+			withdraw := DistributorQuote{Catalog: []string{"chat", "hidden"}, Percent: map[string]int{"chat": 0}}
+			require.NoError(t, ChangeDistributorTerms(1, unpricedOrg.Id, 10, DistributorActionModels, 0, unpricedOrg.ConfigVersion, "", withdraw))
+			require.NoError(t, db.First(unpricedOrg, unpricedOrg.Id).Error)
+			assert.Equal(t, map[string]bool{"=chat": true}, unpricedOrg.AllowedModelSet())
+			require.NoError(t, ChangeDistributorTerms(1, unpricedOrg.Id, unpricedUser.Id, DistributorActionAcceptModels, 0, unpricedOrg.ConfigVersion, "", withdraw))
+			require.NoError(t, db.First(unpricedOrg, unpricedOrg.Id).Error)
+			assert.Empty(t, unpricedOrg.AllowedModelSet())
+			assert.Empty(t, OfferableCatalog([]string{"chat", "chat-pro"}, unpricedOrg.AllowedModelSet()))
+			require.Error(t, ChangeDistributorTerms(1, unpricedOrg.Id, 10, DistributorActionPrice, 90, unpricedOrg.ConfigVersion, "", DistributorQuote{}), "global pricing must not bypass the per-model gate")
+			pendingQuote := DistributorQuote{Catalog: []string{"chat", "hidden"}, Percent: map[string]int{"chat": 120}}
+			require.NoError(t, ChangeDistributorTerms(1, unpricedOrg.Id, 10, DistributorActionModels, 0, unpricedOrg.ConfigVersion, "", pendingQuote))
+			require.NoError(t, db.First(unpricedOrg, unpricedOrg.Id).Error)
+			assert.Empty(t, unpricedOrg.AllowedModelSet(), "an unaccepted quote must not enable the model")
+			require.NoError(t, ChangeDistributorTerms(1, unpricedOrg.Id, unpricedUser.Id, DistributorActionAcceptModels, 0, unpricedOrg.ConfigVersion, "", pendingQuote))
+			require.NoError(t, db.First(unpricedOrg, unpricedOrg.Id).Error)
+			assert.Equal(t, map[string]bool{"=chat": true}, unpricedOrg.AllowedModelSet())
+
+			// Existing-user invitations use the same closed-by-default path.
+			existingUser := User{Username: "existing-unpriced", AffCode: "EXISTING_UNPRICED", Status: common.UserStatusEnabled, CreatedAt: common.GetTimestamp() - 1}
+			require.NoError(t, db.Create(&existingUser).Error)
+			require.NoError(t, InviteSubReseller(1, 10, existingUser.Id, "Existing Unpriced", 0))
+			pendingUserOffers, err := DistributorOffers(existingUser.Id)
+			require.NoError(t, err)
+			require.Len(t, pendingUserOffers, 1)
+			require.NoError(t, ResolveSubResellerOffer(pendingUserOffers[0].Id, existingUser.Id, true))
+			existingUnpriced, err := GetResellerAdminOrg(existingUser.Id)
+			require.NoError(t, err)
+			require.NotNil(t, existingUnpriced)
+			assert.Equal(t, OrgModelScopeQuoted, existingUnpriced.ModelScope)
+			assert.Empty(t, existingUnpriced.AllowedModelSet())
+			// A source override is optional, but cannot enable an otherwise
+			// unpriced model and expose other sources at the internal 100% floor.
+			sourceOnly := DistributorQuote{Catalog: []string{"chat"}, Sources: map[string][]string{"chat": {"official"}}, Percent: map[string]int{"~source/official/chat": 75}}
+			require.NoError(t, ChangeDistributorTerms(1, existingUnpriced.Id, 10, DistributorActionModels, 0, existingUnpriced.ConfigVersion, "", sourceOnly))
+			require.NoError(t, db.First(existingUnpriced, existingUnpriced.Id).Error)
+			assert.Empty(t, existingUnpriced.AllowedModelSet())
+			baseQuote := DistributorQuote{Catalog: []string{"chat"}, Sources: sourceOnly.Sources, Percent: map[string]int{"chat": 80}}
+			require.NoError(t, ChangeDistributorTerms(1, existingUnpriced.Id, 10, DistributorActionModels, 0, existingUnpriced.ConfigVersion, "", baseQuote))
+			require.NoError(t, db.First(existingUnpriced, existingUnpriced.Id).Error)
+			assert.Equal(t, map[string]bool{"=chat": true}, existingUnpriced.AllowedModelSet())
 
 			expiredOffer, expiredCode, err := InviteSubResellerByEmail(1, 10, "expired@example.org", "Expired Secondary", 90)
 			require.NoError(t, err)
