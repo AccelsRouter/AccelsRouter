@@ -78,7 +78,7 @@ func TestResellerHierarchy(t *testing.T) {
 			t.Logf("database version: %s", version)
 
 			// TIER_* must point to dedicated, disposable databases only.
-			schemas := []any{&Organization{}, &OrgUsageDaily{}, &User{}, &Token{}, &WorkspaceToken{}, &ResellerAdmin{}, &CreditLedger{}, &OrgAuditLog{}}
+			schemas := []any{&OrgApplication{}, &Organization{}, &OrgUsageDaily{}, &User{}, &Token{}, &WorkspaceToken{}, &ResellerAdmin{}, &CreditLedger{}, &OrgAuditLog{}}
 
 			schemas = append(schemas, &Supplier{}, &SupplierChannel{}, &SupplierModel{}, &OrgAccount{}, &ResellerCustomerLink{}, &DistributorTeamInvite{}, &SubResellerOffer{}, &UserSession{}, &ResellerSettlementItem{}, &ResellerSettlementAdjustment{}, &TopUp{}, &OrgTopUp{}, &CustomChannelPrice{}, &QuotaData{}, &Channel{}, &ResellerPayout{}, &Ability{}, &ResellerRouting{}, &ChannelModel{})
 			// Upgrade a pre-email-invitation offer table and preserve legacy rows.
@@ -148,7 +148,7 @@ func TestResellerHierarchy(t *testing.T) {
 			require.NoError(t, db.First(&original, 1).Error)
 			v := original.ConfigVersion
 			change := func(ids ...int) error {
-				return UpdateDistributorConfig(1, &v, map[string]any{"wholesale_ratios": `{"*":0.7}`}, &ResellerRouting{ChannelIdList: ids, Fallback: true})
+				return UpdateDistributorConfig(1, 1, &v, map[string]any{"wholesale_ratios": `{"*":0.7}`}, &ResellerRouting{ChannelIdList: ids, Fallback: true})
 			}
 			require.Error(t, change(ch.Id, ch.Id+10000))
 			var unchanged Organization
@@ -348,8 +348,38 @@ func TestResellerHierarchy(t *testing.T) {
 			require.Len(t, mixed, 1)
 			assert.Equal(t, customer.Id, mixed[0].CustomerOrgId)
 			assert.EqualValues(t, 30, mixed[0].CommissionQuota)
-			require.Error(t, ChangeDistributorTerms(1, child.Id, 10, "pause", 0, 0, "review"))
-			require.NoError(t, db.Model(&Organization{}).Where("id = ?", 1).Update("manage_children", true).Error)
+			require.Error(t, RequestDistributorManagement(child.Id, 11, "secondary"))
+			require.Error(t, RequestDistributorManagement(1, 11, "other organization"))
+			require.NoError(t, RequestDistributorManagement(1, 10, "  Expand distribution  "))
+			app, err := LatestManagementRequest(1)
+			require.NoError(t, err)
+			require.NotNil(t, app)
+			assert.Equal(t, "Expand distribution", app.Remark)
+			assert.Equal(t, OrgApplicationPending, app.Status)
+			require.Error(t, RequestDistributorManagement(1, 10, "duplicate"))
+			require.Error(t, ReviewDistributorManagement(app.Id, 10, true, "self approval"))
+			_, err = ApproveOrgApplication(app.Id, 0, "", "onboarding")
+			require.Error(t, err)
+			require.Error(t, RejectOrgApplication(app.Id, 2, "wrong workflow"))
+			onboarding, err := GetLatestOrgApplicationByUser(10)
+			require.NoError(t, err)
+			assert.Nil(t, onboarding)
+			require.Error(t, ChangeDistributorTerms(1, child.Id, 10, "pause", 0, 0, "pending"))
+			require.NoError(t, ReviewDistributorManagement(app.Id, 2, false, "More information needed"))
+			app, err = LatestManagementRequest(1)
+			require.NoError(t, err)
+			assert.Equal(t, OrgApplicationRejected, app.Status)
+			assert.Equal(t, "More information needed", app.ReviewNote)
+			require.Error(t, ReviewDistributorManagement(app.Id, 2, true, "replay"))
+			require.NoError(t, RequestDistributorManagement(1, 10, "Reapply"))
+			app, err = LatestManagementRequest(1)
+			require.NoError(t, err)
+			require.NoError(t, db.Model(&ResellerAdmin{}).Where("user_id = ?", 10).Update("status", OrgStatusSuspended).Error)
+			require.Error(t, ReviewDistributorManagement(app.Id, 2, true, "suspended applicant"))
+			require.NoError(t, db.Model(&ResellerAdmin{}).Where("user_id = ?", 10).Update("status", OrgStatusActive).Error)
+			require.NoError(t, ReviewDistributorManagement(app.Id, 2, true, "Approved"))
+			require.Error(t, ReviewDistributorManagement(app.Id, 2, false, "replay"))
+			require.Error(t, RequestDistributorManagement(1, 10, "already enabled"))
 			require.NoError(t, ChangeDistributorTerms(1, child.Id, 10, "pause", 0, 0, "review"))
 			require.Error(t, GrantSubReseller(1, child.Id, 10, 1, common.GetUUID()))
 			reclaim := common.GetUUID()
@@ -717,7 +747,14 @@ func TestResellerHierarchy(t *testing.T) {
 			unpricedUser := User{Username: "unpriced-invitee", Email: unpriced.Email, Password: "SecurePass123!", Role: common.RoleCommonUser}
 			require.NoError(t, db.Model(&Organization{}).Where("id = ?", 1).Update("manage_children", false).Error)
 			require.Error(t, RegisterInvitedSubReseller(&unpricedUser, 0, unpricedCode))
-			require.NoError(t, db.Model(&Organization{}).Where("id = ?", 1).Update("manage_children", true).Error)
+			require.NoError(t, RequestDistributorManagement(1, 10, "Renew permission"))
+			require.NoError(t, UpdateDistributorConfig(1, 2, nil, map[string]any{"manage_children": true}, nil))
+			manual, err := LatestManagementRequest(1)
+			require.NoError(t, err)
+			require.NotNil(t, manual)
+			assert.Equal(t, OrgApplicationApproved, manual.Status)
+			assert.Equal(t, 2, manual.ReviewerId)
+			require.Error(t, ReviewDistributorManagement(manual.Id, 2, true, "already granted manually"))
 			require.NoError(t, RegisterInvitedSubReseller(&unpricedUser, 0, unpricedCode))
 			unpricedOrg, err := GetResellerAdminOrg(unpricedUser.Id)
 			require.NoError(t, err)

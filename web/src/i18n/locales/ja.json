@@ -1,5 +1,8 @@
 {
   "translation": {
+    "{{org}} requested secondary distributor management": "{{org}} が二次代理店の管理権限を申請しました",
+    "Secondary distributor management was approved for {{org}}": "{{org}} の二次代理店管理が承認されました",
+    "Secondary distributor management was declined for {{org}}": "{{org}} の二次代理店管理が却下されました",
     "360": "360",
     "1000": "1000",
     "10000": "10000",

@@ -16,6 +16,7 @@ import {
 } from '@/features/organization-console/api'
 import { MONEY_OPTS } from '@/features/organization-console/shared'
 import { DistributorActions } from './distributor-actions'
+import { ManagementRequest } from './management-request'
 import { GrantCreditDialog, InviteDistributorDialog } from './network-dialogs'
 
 export function DistributorNetwork(props: { id: number }) {
@@ -25,6 +26,7 @@ export function DistributorNetwork(props: { id: number }) {
   const list = useQuery({
     queryKey: ['sub-resellers', props.id],
     queryFn: listSubResellers,
+    refetchInterval: (query) => query.state.data?.management_request?.status === 'pending' ? 30_000 : false,
   })
   const cancel = useMutation({
     mutationFn: cancelDistributorOffer,
@@ -52,7 +54,11 @@ export function DistributorNetwork(props: { id: number }) {
             )}
           </p>
         </div>
-        <InviteDistributorDialog id={props.id} data={list.data} />
+        {list.data && !list.data.manage_children ? (
+          <ManagementRequest orgId={props.id} request={list.data.management_request} />
+        ) : (
+          <InviteDistributorDialog id={props.id} data={list.data} />
+        )}
       </div>
       {list.data && (
         <div className='bg-muted/40 flex flex-wrap gap-4 rounded-xl border p-4 text-sm'>

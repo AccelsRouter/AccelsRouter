@@ -341,7 +341,7 @@ func AdminUpdateOrganization(c *gin.Context) {
 		common.ApiSuccess(c, nil)
 		return
 	}
-	if err := model.UpdateDistributorConfig(id, req.ConfigVersion, fields, route); err != nil {
+	if err := model.UpdateDistributorConfig(id, c.GetInt("id"), req.ConfigVersion, fields, route); err != nil {
 		common.ApiError(c, err)
 		return
 	}

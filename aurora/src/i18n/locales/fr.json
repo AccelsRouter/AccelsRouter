@@ -1,5 +1,14 @@
 {
   "translation": {
+    "Request secondary distributor management": "Demander la gestion des distributeurs secondaires",
+    "Secondary distributor management": "Gestion des distributeurs secondaires",
+    "Pending platform review": "En attente de validation par la plateforme",
+    "Platform approval enables invitations, credit recovery, suspension and purchase price changes for secondary distributors.": "L’approbation permet d’inviter des distributeurs secondaires, de récupérer leur crédit, de les suspendre et de modifier leurs prix d’achat.",
+    "Reason (optional)": "Motif (facultatif)",
+    "Application reason": "Motif de la demande",
+    "{{org}} requested secondary distributor management": "{{org}} demande à gérer des distributeurs secondaires",
+    "Secondary distributor management was approved for {{org}}": "La gestion des distributeurs secondaires a été approuvée pour {{org}}",
+    "Secondary distributor management was declined for {{org}}": "La gestion des distributeurs secondaires a été refusée pour {{org}}",
     "Missing supplier discount": "Remise fournisseur manquante",
     "Below the highest supplier discount": "Tarif inférieur au taux d’achat le plus élevé",
     "Supplier discount range": "Plage des remises fournisseur",

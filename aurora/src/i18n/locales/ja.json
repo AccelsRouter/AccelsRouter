@@ -1,5 +1,14 @@
 {
   "translation": {
+    "Request secondary distributor management": "二次代理店の管理権限を申請",
+    "Secondary distributor management": "二次代理店の管理権限",
+    "Pending platform review": "プラットフォームの審査待ち",
+    "Platform approval enables invitations, credit recovery, suspension and purchase price changes for secondary distributors.": "承認されると、二次代理店の招待、与信枠の回収、利用停止、仕入価格の変更が可能になります。",
+    "Reason (optional)": "申請理由（任意）",
+    "Application reason": "申請理由",
+    "{{org}} requested secondary distributor management": "{{org}} が二次代理店の管理権限を申請しました",
+    "Secondary distributor management was approved for {{org}}": "{{org}} の二次代理店管理が承認されました",
+    "Secondary distributor management was declined for {{org}}": "{{org}} の二次代理店管理が却下されました",
     "Missing supplier discount": "仕入先の割引率が未設定です",
     "Below the highest supplier discount": "最高仕入率を下回っています",
     "Supplier discount range": "仕入先割引率の範囲",

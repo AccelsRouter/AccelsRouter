@@ -185,7 +185,7 @@ func ChangeDistributorTerms(parent, child, actor int, action string, percent int
 	return err
 }
 
-func UpdateDistributorConfig(id int, version *int64, fields map[string]any, route *ResellerRouting) error {
+func UpdateDistributorConfig(id, actor int, version *int64, fields map[string]any, route *ResellerRouting) error {
 	err := DB.Transaction(func(tx *gorm.DB) error {
 		fields["updated_time"] = common.GetTimestamp()
 		fields["config_version"] = gorm.Expr("config_version + 1")
@@ -202,6 +202,14 @@ func UpdateDistributorConfig(id int, version *int64, fields map[string]any, rout
 		}
 		if result.RowsAffected != 1 {
 			return common.NewMessage("Settings changed. Reload before saving.")
+		}
+		// A manual permission decision also resolves open requests. Revoking the
+		// permission later must never make an old request actionable again.
+		if enabled, _ := fields["manage_children"].(bool); enabled {
+			if err := tx.Model(&OrgApplication{}).Where("org_id = ? AND type = ? AND status = ?", id, OrgApplicationManageChildren, OrgApplicationPending).
+				Updates(map[string]any{"status": OrgApplicationApproved, "reviewer_id": actor, "processed_at": common.GetTimestamp()}).Error; err != nil {
+				return err
+			}
 		}
 		if route != nil {
 			route.ResellerOrgId = id

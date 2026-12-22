@@ -1,5 +1,14 @@
 {
   "translation": {
+    "Request secondary distributor management": "Request secondary distributor management",
+    "Secondary distributor management": "Secondary distributor management",
+    "Pending platform review": "Pending platform review",
+    "Platform approval enables invitations, credit recovery, suspension and purchase price changes for secondary distributors.": "Platform approval enables invitations, credit recovery, suspension and purchase price changes for secondary distributors.",
+    "Reason (optional)": "Reason (optional)",
+    "Application reason": "Application reason",
+    "{{org}} requested secondary distributor management": "{{org}} requested secondary distributor management",
+    "Secondary distributor management was approved for {{org}}": "Secondary distributor management was approved for {{org}}",
+    "Secondary distributor management was declined for {{org}}": "Secondary distributor management was declined for {{org}}",
     "Set up the secondary distributor’s organization now. Price and enable each model after they join; no models are available until then.": "Set up the secondary distributor’s organization now. Price and enable each model after they join; no models are available until then.",
     "Per-model prices will be configured after you join.": "Per-model prices will be configured after you join.",
     "Awaiting per-model prices; no models available": "Awaiting per-model prices; no models available",

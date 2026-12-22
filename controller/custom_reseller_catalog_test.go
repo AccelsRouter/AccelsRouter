@@ -215,6 +215,42 @@ func TestUnpricedSecondaryCanSeeModelCatalogForPricing(t *testing.T) {
 	assert.Equal(t, []string{""}, sources["chat"])
 }
 
+func TestDistributorManagementReviewRequiresPlatformAdmin(t *testing.T) {
+	admin, _ := setupAccessTokenAudit(t)
+	db := model.DB
+	require.NoError(t, db.AutoMigrate(&model.Organization{}, &model.ResellerAdmin{}, &model.OrgApplication{}, &model.OrgAuditLog{}, &model.CustomNotification{}))
+	applicant := model.User{Username: "reseller-request", Role: common.RoleCommonUser, Group: "default", Status: common.UserStatusEnabled, AuthVersion: 1, AffCode: "req001"}
+	require.NoError(t, db.Create(&applicant).Error)
+	org := model.Organization{Name: "Applicant distributor", Type: model.OrgTypeReseller, Status: model.OrgStatusActive}
+	require.NoError(t, db.Create(&org).Error)
+	require.NoError(t, db.Create(&model.ResellerAdmin{ResellerOrgId: org.Id, UserId: applicant.Id, Status: model.OrgStatusActive}).Error)
+	_, userSession := createAccessTokenTestSession(t, applicant.Id, common.GetUUID())
+	_, adminSession := createAccessTokenTestSession(t, admin.Id, common.GetUUID())
+	const request = "/api/reseller/children/management-request"
+	const applications = "/api/admin/organizations/applications"
+	r := gin.New()
+	r.POST(request, middleware.UserAuth(), RequestDistributorManagement)
+	r.GET(applications, middleware.AdminAuth(), AdminListOrgApplications)
+	r.POST(applications+"/:id/management-review", middleware.AdminAuth(), AdminReviewDistributorManagement)
+	require.Contains(t, accessTokenRequest(r, http.MethodPost, request, userSession, "", `{"reason":"Open a partner network"}`).Body.String(), `"success":true`)
+	app, err := model.LatestManagementRequest(org.Id)
+	require.NoError(t, err)
+	require.NotNil(t, app)
+	review := applications + "/" + strconv.Itoa(app.Id) + "/management-review"
+	inbox := accessTokenRequest(r, http.MethodGet, applications+"?type=manage_children&status=pending", adminSession, "", "")
+	require.Contains(t, inbox.Body.String(), "Open a partner network")
+	assert.NotContains(t, accessTokenRequest(r, http.MethodPost, review, userSession, "", `{"approve":true}`).Body.String(), `"success":true`)
+	require.NoError(t, db.First(&org, org.Id).Error)
+	assert.False(t, org.ManageChildren)
+	require.Contains(t, accessTokenRequest(r, http.MethodPost, review, adminSession, "", `{"approve":true}`).Body.String(), `"success":true`)
+	require.NoError(t, db.First(&org, org.Id).Error)
+	assert.True(t, org.ManageChildren)
+	notices, _, err := model.ListCustomNotifications(applicant.Id)
+	require.NoError(t, err)
+	require.Len(t, notices, 1)
+	assert.Contains(t, notices[0].Message.Error(), org.Name)
+}
+
 func TestDistributorActivationAndCatalog(t *testing.T) {
 	user, legacy := setupAccessTokenAudit(t)
 	db := model.DB

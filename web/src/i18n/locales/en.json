@@ -1,5 +1,8 @@
 {
   "translation": {
+    "{{org}} requested secondary distributor management": "{{org}} requested secondary distributor management",
+    "Secondary distributor management was approved for {{org}}": "Secondary distributor management was approved for {{org}}",
+    "Secondary distributor management was declined for {{org}}": "Secondary distributor management was declined for {{org}}",
     "360": "360",
     "1000": "1000",
     "10000": "10000",

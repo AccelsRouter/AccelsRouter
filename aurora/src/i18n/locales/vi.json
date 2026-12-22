@@ -1,5 +1,14 @@
 {
   "translation": {
+    "Request secondary distributor management": "Yêu cầu quyền quản lý nhà phân phối cấp hai",
+    "Secondary distributor management": "Quyền quản lý nhà phân phối cấp hai",
+    "Pending platform review": "Đang chờ nền tảng xét duyệt",
+    "Platform approval enables invitations, credit recovery, suspension and purchase price changes for secondary distributors.": "Sau khi được duyệt, bạn có thể mời nhà phân phối cấp hai, thu hồi hạn mức, tạm ngừng hoạt động và điều chỉnh giá nhập của họ.",
+    "Reason (optional)": "Lý do (không bắt buộc)",
+    "Application reason": "Lý do đăng ký",
+    "{{org}} requested secondary distributor management": "{{org}} yêu cầu quyền quản lý nhà phân phối cấp hai",
+    "Secondary distributor management was approved for {{org}}": "{{org}} đã được duyệt quyền quản lý nhà phân phối cấp hai",
+    "Secondary distributor management was declined for {{org}}": "Yêu cầu quyền quản lý nhà phân phối cấp hai của {{org}} đã bị từ chối",
     "Missing supplier discount": "Thiếu chiết khấu nhà cung cấp",
     "Below the highest supplier discount": "Giá thấp hơn tỷ lệ mua cao nhất",
     "Supplier discount range": "Khoảng chiết khấu nhà cung cấp",

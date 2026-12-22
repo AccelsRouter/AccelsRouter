@@ -267,7 +267,7 @@ func SaveResellerRouting(r *ResellerRouting) error {
 	if r == nil {
 		return ErrDistributor
 	}
-	return UpdateDistributorConfig(r.ResellerOrgId, nil, map[string]any{}, r)
+	return UpdateDistributorConfig(r.ResellerOrgId, 0, nil, map[string]any{}, r)
 }
 
 // The organization row is already locked by the versioned update. Keep the

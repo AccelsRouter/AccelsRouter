@@ -57,15 +57,16 @@ import {
   listApplications,
   listGroups,
   rejectApplication,
+  reviewDistributorManagement,
 } from './api'
 import type {
   OrgApplication,
   OrgApplicationStatus,
-  OrgType,
 } from './types'
 
+const applicationLabels = { enterprise: 'Enterprise', reseller: 'Reseller', manage_children: 'Secondary distributor management' } as const
 const PAGE_SIZE = 20
-type TypeFilter = OrgType | 'all'
+type TypeFilter = OrgApplication['type'] | 'all'
 type StatusFilter = OrgApplicationStatus | 'all'
 
 function StatusBadge({ status }: { status: OrgApplicationStatus }) {
@@ -137,6 +138,7 @@ export function ApplicationsPanel() {
           <TabsList>
             <TabsTrigger value='enterprise'>{t('Enterprise')}</TabsTrigger>
             <TabsTrigger value='reseller'>{t('Reseller')}</TabsTrigger>
+            <TabsTrigger value='manage_children'>{t('Secondary distributor management')}</TabsTrigger>
             <TabsTrigger value='all'>{t('All')}</TabsTrigger>
           </TabsList>
         </Tabs>
@@ -193,7 +195,7 @@ export function ApplicationsPanel() {
                     <Badge
                       variant={a.type === 'reseller' ? 'default' : 'secondary'}
                     >
-                      {a.type === 'reseller' ? t('Reseller') : t('Enterprise')}
+                      {t(applicationLabels[a.type])}
                     </Badge>
                   </Td>
                   <Td className='text-muted-foreground text-xs'>
@@ -281,6 +283,7 @@ function ReviewDialog(props: {
   const queryClient = useQueryClient()
   const review = props.review
   const isApprove = review?.mode === 'approve'
+  const isManagement = review?.app.type === 'manage_children'
   const isReseller = review?.app.type === 'reseller'
   const [priceGroup, setPriceGroup] = useState('')
   const [wholesaleRatios, setWholesaleRatios] = useState<
@@ -296,7 +299,7 @@ function ReviewDialog(props: {
   const { data: groups } = useQuery({
     queryKey: ['admin-groups'],
     queryFn: listGroups,
-    enabled: !!review && isApprove,
+    enabled: !!review && isApprove && !isManagement,
     staleTime: 60_000,
   })
 
@@ -310,17 +313,20 @@ function ReviewDialog(props: {
   }
 
   const mutation = useMutation({
-    mutationFn: () =>
-      isApprove
-        ? approveApplication(review!.app.id, {
+    mutationFn: () => {
+      if (!review) throw new Error('No application selected')
+      if (isManagement) return reviewDistributorManagement(review.app.id, isApprove, note.trim())
+      return isApprove
+        ? approveApplication(review.app.id, {
             price_group: priceGroup.trim() || undefined,
             wholesale_ratios:
               isReseller && wholesaleCount > 0 ? wholesaleRatios : undefined,
             note: note.trim() || undefined,
           })
-        : rejectApplication(review!.app.id, {
+        : rejectApplication(review.app.id, {
             note: note.trim() || undefined,
-          }),
+          })
+    },
     onSuccess: () => {
       toast.success(isApprove ? t('Application approved') : t('Application rejected'))
       queryClient.invalidateQueries({ queryKey: ['admin-org-applications'] })
@@ -354,11 +360,9 @@ function ReviewDialog(props: {
             {isApprove ? t('Approve application') : t('Reject application')}
           </DialogTitle>
           <DialogDescription>
-            {review
-              ? isApprove
-                ? t('Create the organization and grant the applicant access.')
-                : t('Decline this application. The applicant can re-apply.')
-              : ''}
+            {isManagement && isApprove && t('Platform approval enables invitations, credit recovery, suspension and purchase price changes for secondary distributors.')}
+            {!isManagement && isApprove && t('Create the organization and grant the applicant access.')}
+            {!isApprove && t('Decline this application. The applicant can re-apply.')}
           </DialogDescription>
         </DialogHeader>
         {review && (
@@ -367,14 +371,13 @@ function ReviewDialog(props: {
             <Badge
               variant={review.app.type === 'reseller' ? 'default' : 'secondary'}
             >
-              {review.app.type === 'reseller'
-                ? t('Reseller')
-                : t('Enterprise')}
+              {t(applicationLabels[review.app.type])}
             </Badge>
           </div>
         )}
         <div className='flex flex-col gap-3'>
-          {isApprove && (
+          {isManagement && review?.app.remark && <p className='text-sm break-words'>{t('Application reason')}: {review.app.remark}</p>}
+          {isApprove && !isManagement && (
             <div className='flex flex-col gap-1.5'>
               <Label className='text-xs'>{t('Price Group')}</Label>
               <NativeSelect
@@ -416,6 +419,7 @@ function ReviewDialog(props: {
             <Label className='text-xs'>{t('Reviewer note')}</Label>
             <Textarea
               value={note}
+              maxLength={255}
               onChange={(e) => setNote(e.target.value)}
               rows={2}
             />

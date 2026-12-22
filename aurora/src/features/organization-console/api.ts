@@ -1202,7 +1202,12 @@ export type SubReseller = {
 const offersUrl = '/api/organization/distributor-offers'
 const childrenUrl = '/api/reseller/children'
 
+export async function requestDistributorManagement(reason: string): Promise<void> {
+  assertOk(await api.post(`${childrenUrl}/management-request`, { reason }), 'Distributor operation unavailable')
+}
+
 export type DistributorNetworkData = {
+  management_request?: { status: 'pending' | 'rejected' | 'approved'; review_note: string } | null
   children: SubReseller[]
   pending: DistributorOffer[]
   manage_children: boolean

@@ -267,6 +267,11 @@ export async function listApplications(params: {
   return res.data.data
 }
 
+export async function reviewDistributorManagement(id: number, approve: boolean, note: string): Promise<void> {
+  const res = await api.post<ApiResp<unknown>>(`/api/admin/organizations/applications/${id}/management-review`, { approve, note })
+  if (!res.data?.success) throw new Error(res.data?.message || 'Distributor operation unavailable')
+}
+
 export async function approveApplication(
   id: number,
   payload: {

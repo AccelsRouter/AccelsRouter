@@ -41,6 +41,9 @@ export const invitation = z
       })
     }
   })
+export const managementRequest = z.object({ reason: z.string().trim().max(255) })
+export type ManagementRequestFields = z.infer<typeof managementRequest>
+
 export const amount = z.object({
   usd: z.string().refine((s) => {
     const n = quotaFromUSD(Number(s))

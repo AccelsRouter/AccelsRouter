@@ -108,7 +108,7 @@ func AdminSetResellerRouting(c *gin.Context) {
 		req.ConfigVersion = &org.ConfigVersion
 	}
 	cfg := req.config(org.Id)
-	if err := model.UpdateDistributorConfig(org.Id, req.ConfigVersion, map[string]any{}, cfg); err != nil {
+	if err := model.UpdateDistributorConfig(org.Id, c.GetInt("id"), req.ConfigVersion, map[string]any{}, cfg); err != nil {
 		common.ApiError(c, err)
 		return
 	}

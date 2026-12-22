@@ -1,5 +1,14 @@
 {
   "translation": {
+    "Request secondary distributor management": "Запросить управление дистрибьюторами второго уровня",
+    "Secondary distributor management": "Управление дистрибьюторами второго уровня",
+    "Pending platform review": "На рассмотрении платформы",
+    "Platform approval enables invitations, credit recovery, suspension and purchase price changes for secondary distributors.": "После одобрения можно приглашать дистрибьюторов второго уровня, отзывать их кредит, приостанавливать их работу и менять закупочные цены.",
+    "Reason (optional)": "Причина (необязательно)",
+    "Application reason": "Причина заявки",
+    "{{org}} requested secondary distributor management": "{{org}} запрашивает право управлять дистрибьюторами второго уровня",
+    "Secondary distributor management was approved for {{org}}": "Для {{org}} одобрено управление дистрибьюторами второго уровня",
+    "Secondary distributor management was declined for {{org}}": "Для {{org}} отклонено управление дистрибьюторами второго уровня",
     "Missing supplier discount": "Не указана скидка поставщика",
     "Below the highest supplier discount": "Цена ниже максимальной закупочной ставки",
     "Supplier discount range": "Диапазон скидок поставщика",

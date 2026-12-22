@@ -1,5 +1,14 @@
 {
   "translation": {
+    "Request secondary distributor management": "申請開通二級分銷商管理權限",
+    "Secondary distributor management": "二級分銷商管理權限",
+    "Pending platform review": "等待平台審核",
+    "Platform approval enables invitations, credit recovery, suspension and purchase price changes for secondary distributors.": "平台核准後，可邀請二級分銷商、收回額度、暫停二級分銷商及調整其進價。",
+    "Reason (optional)": "申請理由（選填）",
+    "Application reason": "申請理由",
+    "{{org}} requested secondary distributor management": "{{org}} 申請開通二級分銷商管理權限",
+    "Secondary distributor management was approved for {{org}}": "{{org}} 的二級分銷商管理權限申請已獲核准",
+    "Secondary distributor management was declined for {{org}}": "{{org}} 的二級分銷商管理權限申請未獲核准",
     "Set up the secondary distributor’s organization now. Price and enable each model after they join; no models are available until then.": "現在只填寫二級分銷商組織資訊。加入後再逐一為模型設定進價並啟用；未設定價格的模型不可用。",
     "Per-model prices will be configured after you join.": "加入後由一級分銷商逐模型設定進價。",
     "Awaiting per-model prices; no models available": "待設定逐模型進價；目前沒有可用模型",

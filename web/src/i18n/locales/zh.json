@@ -1,5 +1,8 @@
 {
   "translation": {
+    "{{org}} requested secondary distributor management": "{{org}} 申请开通二级分销商管理权限",
+    "Secondary distributor management was approved for {{org}}": "{{org}} 的二级分销商管理权限申请已获批准",
+    "Secondary distributor management was declined for {{org}}": "{{org}} 的二级分销商管理权限申请未获批准",
     "360": "360",
     "1000": "1000",
     "10000": "10000",

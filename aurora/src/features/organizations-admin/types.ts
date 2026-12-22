@@ -240,7 +240,7 @@ export type OrgApplicationStatus = 'pending' | 'approved' | 'rejected'
 export type OrgApplication = {
   id: number
   user_id: number
-  type: OrgType
+  type: OrgType | 'manage_children'
   org_name: string
   contact: string
   remark: string

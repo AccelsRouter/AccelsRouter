@@ -306,6 +306,7 @@ func SetApiRouter(router *gin.Engine) {
 			orgAdminRoute.GET("/:id/reseller-admins", controller.AdminListResellerAdmins)
 			orgAdminRoute.PUT("/:id/reseller-admins/:user_id", controller.AdminSetResellerAdminStatus)
 			orgAdminRoute.DELETE("/:id/reseller-admins/:user_id", controller.AdminRevokeResellerAdmin)
+			orgAdminRoute.POST("/applications/:id/management-review", middleware.CriticalRateLimit(), controller.AdminReviewDistributorManagement) // Fork: permission request, not onboarding
 			orgAdminRoute.GET("/applications", controller.AdminListOrgApplications)
 			orgAdminRoute.POST("/applications/:id/approve", controller.AdminApproveOrgApplication)
 			orgAdminRoute.POST("/applications/:id/reject", controller.AdminRejectOrgApplication)
@@ -412,7 +413,8 @@ func SetApiRouter(router *gin.Engine) {
 		{
 			resellerRoute.GET("/wallet", controller.GetMyResellerWallet)
 			// Fork: tier-one distributor operations
-			resellerRoute.GET("/team", controller.MyDistributorTeam) // Fork: read-only distributor roster
+			resellerRoute.GET("/team", controller.MyDistributorTeam)                                                                    // Fork: read-only distributor roster
+			resellerRoute.POST("/children/management-request", middleware.CriticalRateLimit(), controller.RequestDistributorManagement) // Fork: request platform approval
 			resellerRoute.GET("/children", controller.MySubResellers)
 			resellerRoute.POST("/children", middleware.CriticalRateLimit(), middleware.UserCriticalRateLimit("invite"), controller.InviteSubReseller)
 			resellerRoute.POST("/children/cancel", middleware.CriticalRateLimit(), controller.CancelDistributorOffer)
