@@ -267,9 +267,17 @@ export async function listApplications(params: {
   return res.data.data
 }
 
-export async function reviewDistributorManagement(id: number, approve: boolean, note: string): Promise<void> {
-  const res = await api.post<ApiResp<unknown>>(`/api/admin/organizations/applications/${id}/management-review`, { approve, note })
-  if (!res.data?.success) throw new Error(res.data?.message || 'Distributor operation unavailable')
+export async function reviewDistributorManagement(
+  id: number,
+  approve: boolean,
+  note: string
+): Promise<void> {
+  const res = await api.post<ApiResp<unknown>>(
+    `/api/admin/organizations/applications/${id}/management-review`,
+    { approve, note }
+  )
+  if (!res.data?.success)
+    throw new Error(res.data?.message || 'Distributor operation unavailable')
 }
 
 export async function approveApplication(
@@ -384,7 +392,12 @@ export type DistributionImpact = {
   source_prices?: Record<string, Record<string, [number, number]>>
   costs?: Record<
     string,
-    { min: number | null; max: number | null; missing: boolean }
+    {
+      min: number | null
+      max: number | null
+      missing: boolean
+      by_source?: Record<string, number>
+    }
   >
   rates?: Record<string, number>
   sources?: Record<string, string[]>

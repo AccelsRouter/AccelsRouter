@@ -306,7 +306,7 @@ function OfferDialog(props: {
     queryFn: getResellerSelf,
     staleTime: 60_000,
   })
-  const wholesale = self?.wholesale_ratios ?? {}
+  const wholesale = self?.retail_floors ?? self?.wholesale_ratios ?? {}
 
   const trimmedInvitee = invitee.trim()
   const emailInvalid =

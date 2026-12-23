@@ -57,19 +57,26 @@ func DistributorChannels(cfg *ResellerRouting, groups []string) (map[string][]in
 }
 
 type DistributorCostRange struct {
-	Min     *float64 `json:"min"`
-	Max     *float64 `json:"max"`
-	Missing bool     `json:"missing"`
+	Min      *float64           `json:"min"`
+	Max      *float64           `json:"max"`
+	Missing  bool               `json:"missing"`
+	BySource map[string]float64 `json:"by_source,omitempty"`
 }
 
 // Only disclose the nature of visible models. One rate applies to all sources.
 func DistributorModelSources(channels map[string][]int, visible []string) (map[string][]string, error) {
-	sources, _, err := DistributorPricing(channels, visible)
-	return sources, err
+	pricing, err := DistributorPricing(channels, visible)
+	return pricing.Sources, err
+}
+
+type DistributorPriceCatalog struct {
+	Sources map[string][]string
+	Costs   map[string]DistributorCostRange
+	Routes  DistributorChannelSources
 }
 
 // DistributorPricing also includes private commercial terms for the admin preview only.
-func DistributorPricing(channels map[string][]int, visible []string) (map[string][]string, map[string]DistributorCostRange, error) {
+func DistributorPricing(channels map[string][]int, visible []string) (DistributorPriceCatalog, error) {
 	ids := map[int]bool{}
 	for _, name := range visible {
 		for _, id := range channels[name] {
@@ -78,8 +85,9 @@ func DistributorPricing(channels map[string][]int, visible []string) (map[string
 	}
 	idx, err := loadChannelSupplierTerms(slices.Collect(maps.Keys(ids)))
 	if err != nil {
-		return nil, nil, err
+		return DistributorPriceCatalog{}, err
 	}
+	routes := DistributorChannelSources{}
 	costs := map[string]DistributorCostRange{}
 	result := map[string][]string{}
 	for _, name := range visible {
@@ -96,6 +104,12 @@ func DistributorPricing(channels map[string][]int, visible []string) (map[string
 					cost.Missing = true
 					continue
 				}
+				if cost.BySource == nil {
+					cost.BySource = make(map[string]float64)
+				}
+				if old, found := cost.BySource[row.Source]; !found || *pct > old {
+					cost.BySource[row.Source] = *pct
+				}
 				if cost.Min == nil || *pct < *cost.Min {
 					cost.Min = pct
 				}
@@ -104,7 +118,9 @@ func DistributorPricing(channels map[string][]int, visible []string) (map[string
 				}
 			}
 			costs[key] = cost
-			for _, source := range idx.modelSources(id, name) {
+			sources := idx.modelSources(id, name)
+			routes[name] = append(routes[name], sources)
+			for _, source := range sources {
 				if !slices.Contains(result[key], source) {
 					result[key] = append(result[key], source)
 				}
@@ -112,7 +128,7 @@ func DistributorPricing(channels map[string][]int, visible []string) (map[string
 		}
 		slices.Sort(result[key])
 	}
-	return result, costs, nil
+	return DistributorPriceCatalog{Sources: result, Costs: costs, Routes: routes}, nil
 }
 
 // Model-specific terms share the existing exact-rate map and quote workflow.
@@ -142,6 +158,41 @@ func SourceWholesaleRatio(name, source string, rates map[string]float64) float64
 		}
 	}
 	return WholesaleRatioFor(name, rates)
+}
+
+// A channel must have one unambiguous pair of settlement rates, even
+// when its supplier lists several possible sources for the same model.
+func DistributorChannelRates(name string, sources []string, buy, parent map[string]float64) (float64, float64, bool) {
+	if len(sources) == 0 {
+		return 0, 0, false
+	}
+	price := SourceWholesaleRatio(name, sources[0], buy)
+	cost := 0.0
+	if parent != nil {
+		cost = SourceWholesaleRatio(name, sources[0], parent)
+	}
+	for _, source := range sources[1:] {
+		if SourceWholesaleRatio(name, source, buy) != price || parent != nil && SourceWholesaleRatio(name, source, parent) != cost {
+			return 0, 0, false
+		}
+	}
+	return price, cost, price >= cost
+}
+
+// Keep sources grouped per channel: two independently selectable channels
+// are different from one channel whose upstream nature is ambiguous.
+type DistributorChannelSources map[string][][]string
+
+// RetailFloor is the lowest price that leaves at least one usable channel.
+// Higher priced channels are excluded individually by the relay.
+func (routes DistributorChannelSources) RetailFloor(name string, buy, parent map[string]float64) (float64, bool) {
+	var floor float64
+	for _, sources := range routes[name] {
+		if price, _, ok := DistributorChannelRates(name, sources, buy, parent); ok && (floor == 0 || price < floor) {
+			floor = price
+		}
+	}
+	return floor, floor > 0
 }
 
 func MinimumSourceRate(name string, rates map[string]float64) (float64, bool) {

@@ -177,6 +177,21 @@ func TestResellerHierarchy(t *testing.T) {
 			sources, err := DistributorModelSources(channels, names)
 			require.NoError(t, err)
 			assert.Equal(t, []string{""}, sources["chat"])
+			draftChild := &Organization{ParentResellerId: 1, WholesaleRatios: `{"*":0.5,"=~source/official/chat":0.9}`}
+			effective, _, err := ResellerEffectiveModels(draftChild, cfg)
+			require.NoError(t, err)
+			assert.Empty(t, effective, "unregistered channels must use the model price, not an unrelated source price")
+			supplier := Supplier{Code: "quote", LegalName: "Quote"}
+			require.NoError(t, db.Create(&supplier).Error)
+			require.NoError(t, db.Create(&SupplierChannel{SupplierId: supplier.Id, ChannelId: ch.Id}).Error)
+			pct := 85.0
+			require.NoError(t, db.Create(&SupplierModel{SupplierId: supplier.Id, ChannelId: ch.Id, ModelName: "chat", Source: "official", Enabled: true, DiscountPct: &pct}).Error)
+			priced, err := DistributorPricing(channels, names)
+			require.NoError(t, err)
+			assert.Equal(t, map[string]float64{"official": 85}, priced.Costs["chat"].BySource)
+			floor, ok := priced.Routes.RetailFloor("chat", ParseWholesaleRatios(draftChild.WholesaleRatios), map[string]float64{"*": 0.7})
+			require.True(t, ok)
+			assert.Equal(t, 0.9, floor)
 			require.NoError(t, db.Model(&Organization{}).Where("id = ?", 1).Update("wholesale_ratios", `{"*":0.9}`).Error)
 			require.ErrorIs(t, ResolveSubResellerOffer(id, 11, true), ErrDistributor)
 			require.NoError(t, db.Model(&Organization{}).Where("id = ?", 1).Update("wholesale_ratios", `{"*":0.6}`).Error)
@@ -763,13 +778,14 @@ func TestResellerHierarchy(t *testing.T) {
 			assert.Empty(t, unpricedOrg.AllowedModelSet())
 			parentOrg, err := GetOrganizationById(1)
 			require.NoError(t, err)
-			assert.Empty(t, OfferableCatalog(AffordableDistributorModels(parentOrg, unpricedOrg, []string{"chat", "hidden"}), unpricedOrg.AllowedModelSet()))
+			defaultRoutes := DistributorChannelSources{"chat": {{""}}, "hidden": {{""}}, "chat-pro": {{""}}}
+			assert.Empty(t, OfferableCatalog(AffordableDistributorModels(parentOrg, unpricedOrg, []string{"chat", "hidden"}, defaultRoutes), unpricedOrg.AllowedModelSet()))
 			assert.Equal(t, 1.0, WholesaleRatioFor("chat", ParseWholesaleRatios(unpricedOrg.WholesaleRatios)))
 			newQuote := DistributorQuote{Catalog: []string{"chat", "hidden"}, Percent: map[string]int{"chat": 80}}
 			require.NoError(t, ChangeDistributorTerms(1, unpricedOrg.Id, 10, DistributorActionModels, 0, unpricedOrg.ConfigVersion, "", newQuote))
 			require.NoError(t, db.First(unpricedOrg, unpricedOrg.Id).Error)
 			assert.Equal(t, map[string]bool{"=chat": true}, unpricedOrg.AllowedModelSet())
-			assert.Equal(t, []string{"chat"}, OfferableCatalog(AffordableDistributorModels(parentOrg, unpricedOrg, []string{"chat", "chat-pro", "hidden"}), unpricedOrg.AllowedModelSet()))
+			assert.Equal(t, []string{"chat"}, OfferableCatalog(AffordableDistributorModels(parentOrg, unpricedOrg, []string{"chat", "chat-pro", "hidden"}, defaultRoutes), unpricedOrg.AllowedModelSet()))
 			assert.Equal(t, 0.8, SourceWholesaleRatio("chat", "", ParseWholesaleRatios(unpricedOrg.WholesaleRatios)))
 			childRows, err := SubResellers(1)
 			require.NoError(t, err)

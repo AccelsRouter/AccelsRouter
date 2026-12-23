@@ -56,8 +56,15 @@ func TestSourceWholesalePricing(t *testing.T) {
 	require.ErrorIs(t, err, ErrDistributor, "a source may not be quoted below its parent")
 	_, _, err = child.modelQuote(parent, quote, map[string]int{SourceRateName("chat", "cloud_resale"): 100}, false)
 	require.ErrorIs(t, err, ErrDistributor, "the source must be part of the actual catalog")
-	assert.Equal(t, []string{"chat"}, AffordableDistributorModels(parent, child, []string{"chat"}))
-	assert.Equal(t, []string{"chat"}, AffordableDistributorModels(&Organization{WholesaleRatios: `{"*":0.85}`}, &Organization{WholesaleRatios: `{"*":0.7,"=~source/official/chat":0.9}`}, []string{"chat"}), "a usable source keeps the model available")
+	routes := DistributorChannelSources{"chat": {{"official"}, {"account_pool"}}}
+	assert.Equal(t, []string{"chat"}, AffordableDistributorModels(parent, child, []string{"chat"}, routes))
+	parent = &Organization{WholesaleRatios: `{"*":0.85}`}
+	child = &Organization{WholesaleRatios: `{"*":0.7,"=~source/official/chat":0.9}`}
+	assert.Equal(t, []string{"chat"}, AffordableDistributorModels(parent, child, []string{"chat"}, routes), "a usable source keeps the model available")
+	routes["chat"] = [][]string{{"account_pool"}}
+	assert.Empty(t, AffordableDistributorModels(parent, child, []string{"chat"}, routes))
+	child.WholesaleRatios = `{"*":1,"=~source/account_pool/chat":0.7}`
+	assert.Empty(t, AffordableDistributorModels(parent, child, []string{"chat"}, routes), "an overridden source cannot use the model-wide price")
 }
 
 // The offerable-model allow-set matches an exact name (or its normalized alias)

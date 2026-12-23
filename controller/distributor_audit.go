@@ -88,8 +88,8 @@ func AdminDistributionPreview(c *gin.Context) {
 		return
 	}
 	var req struct {
-		Scope    string                         `json:"model_scope"`
-		Models   []string                       `json:"allowed_models"`
+		Scope    *string                        `json:"model_scope"`
+		Models   *[]string                      `json:"allowed_models"`
 		Rates    map[string]float64             `json:"wholesale_ratios"`
 		Limits   map[string]model.OrgModelLimit `json:"model_limits"`
 		Channels []int                          `json:"channel_ids"`
@@ -101,12 +101,9 @@ func AdminDistributionPreview(c *gin.Context) {
 		distributorFailure(c, model.ErrDistributor)
 		return
 	}
-	draft := *org
-	draft.ModelScope = req.Scope
-	var err error
-	draft.AllowedModels, err = model.MarshalAllowedModels(req.Models)
+	draft, err := distributionScopeDraft(org, req.Scope, req.Models)
 	if err != nil {
-		common.ApiError(c, err)
+		distributorFailure(c, err)
 		return
 	}
 	if req.Rates != nil {
@@ -153,7 +150,8 @@ func distributionImpact(org, draft *model.Organization, proposed *model.Reseller
 		return distributionPreview{}, err
 	}
 	channels := old
-	if proposed != nil {
+	routeChanged := proposed != nil
+	if routeChanged {
 		if parent != nil && len(proposed.ChannelIdList) == 0 {
 			proposed = distributorRouting(parent)
 		}
@@ -164,15 +162,22 @@ func distributionImpact(org, draft *model.Organization, proposed *model.Reseller
 	}
 	route := slices.Sorted(maps.Keys(channels))
 	current := model.OfferableCatalog(slices.Sorted(maps.Keys(old)), org.AllowedModelSet())
-	if parent != nil {
-		current = model.AffordableDistributorModels(parent, org, current)
-	}
-	sources, costs, err := model.DistributorPricing(channels, route)
+	pricing, err := model.DistributorPricing(channels, route)
 	if err != nil {
 		return distributionPreview{}, err
 	}
-	preview := previewDistributorModels(org, draft, parent, route, current, limits, sources)
-	preview.Sources, preview.Costs = sources, costs
+	if parent != nil {
+		previous := pricing
+		if routeChanged {
+			previous, err = model.DistributorPricing(old, current)
+			if err != nil {
+				return distributionPreview{}, err
+			}
+		}
+		current = model.AffordableDistributorModels(parent, org, current, previous.Routes)
+	}
+	preview := previewDistributorModels(org, draft, parent, route, current, limits, pricing.Routes)
+	preview.Sources, preview.Costs = pricing.Sources, pricing.Costs
 	previous, next := model.ParseWholesaleRatios(org.WholesaleRatios), model.ParseWholesaleRatios(draft.WholesaleRatios)
 	preview.SourcePrices = map[string]map[string][2]float64{}
 	for _, name := range route {
@@ -227,7 +232,7 @@ func sourcesConfirmed(names []string, current, confirmed map[string][]string) bo
 	return true
 }
 
-func previewDistributorModels(org, draft, parent *model.Organization, route, current []string, limits map[string]model.OrgModelLimit, sources map[string][]string) distributionPreview {
+func previewDistributorModels(org, draft, parent *model.Organization, route, current []string, limits map[string]model.OrgModelLimit, routes model.DistributorChannelSources) distributionPreview {
 	p := distributionPreview{Rates: map[string]float64{}, ConfigVersion: org.ConfigVersion, Routed: route, Prices: map[string][2]float64{}}
 	names := map[string]bool{}
 	for _, list := range [][]string{current, route, draft.AllowedModelList(), org.AllowedModelList()} {
@@ -277,13 +282,9 @@ func previewDistributorModels(org, draft, parent *model.Organization, route, cur
 		price := model.WholesaleRatioFor(name, next)
 		p.Rates[name] = price
 		below := parent != nil && price < model.WholesaleRatioFor(name, parentCost)
-		if below {
-			for _, source := range sources[strings.ToLower(name)] {
-				if model.SourceWholesaleRatio(name, source, next) >= model.SourceWholesaleRatio(name, source, parentCost) {
-					below = false
-					break
-				}
-			}
+		if parent != nil && routed[name] {
+			_, affordable := routes.RetailFloor(name, next, parentCost)
+			below = !affordable
 		}
 		if below {
 			p.Below = append(p.Below, name)
@@ -342,10 +343,6 @@ func distributorAlerts() (map[string][]int, error) {
 	for _, row := range customers {
 		retail[row.ResellerOrgId] = append(retail[row.ResellerOrgId], row)
 	}
-	byID := map[int]*model.Organization{}
-	for i := range orgs {
-		byID[orgs[i].Id] = &orgs[i]
-	}
 	for i := range orgs {
 		o := &orgs[i]
 		if o.SpendingBalance() <= 0 {
@@ -354,7 +351,7 @@ func distributorAlerts() (map[string][]int, error) {
 		if o.DirectQuota < 0 || o.ParentResellerId == 0 && o.WalletQuota < 0 {
 			groups["debt"] = append(groups["debt"], o.Id)
 		}
-		costs := model.ParseWholesaleRatios(o.WholesaleRatios)
+
 		customers := retail[o.Id]
 		byGroup := map[string][]customer{"default": nil}
 		for _, row := range customers {
@@ -366,12 +363,11 @@ func distributorAlerts() (map[string][]int, error) {
 		}
 		available, below := false, false
 		for group, rows := range byGroup {
-			catalog := distributorRouteCatalog(o, group)
-			if parent := byID[o.ParentResellerId]; parent != nil {
-				eligible := model.OfferableCatalog(catalog, parent.AllowedModelSet())
-				catalog = model.AffordableDistributorModels(parent, o, eligible)
-				below = below || len(catalog) < len(eligible)
+			catalog, costs, unavailable, err := customerOfferCatalog(o, group)
+			if err != nil {
+				return nil, err
 			}
+			below = below || unavailable
 			available = available || len(catalog) > 0
 			for _, row := range rows {
 				rates := model.ParseRetailDiscounts(row.RetailDiscounts)

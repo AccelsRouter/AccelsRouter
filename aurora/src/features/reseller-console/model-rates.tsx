@@ -2,7 +2,11 @@ import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { matchesSource } from '@/lib/distributor-sources'
 import { formatNumber, formatPercent } from '@/lib/format'
-import { ratioForSource, sourceRateKey } from '@/lib/wholesale-ratio'
+import {
+  applyWholesalePatch,
+  ratioForSource,
+  sourceRateKey,
+} from '@/lib/wholesale-ratio'
 import { useSourceReview } from '@/hooks/use-source-review'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
@@ -18,9 +22,7 @@ import { rate } from './lib/distributor-forms'
 type Rates = Record<string, number>
 function Changes(props: { rates: Rates; pending: Rates }) {
   const { t } = useTranslation()
-  const inherited = Object.fromEntries(
-    Object.entries(props.rates).filter(([key]) => !key.startsWith('='))
-  )
+  const next = applyWholesalePatch(props.rates, props.pending)
   return (
     <ul className='max-h-[40vh] overflow-auto text-sm'>
       {Object.entries(props.pending).map(([key, pct]) => {
@@ -29,7 +31,7 @@ function Changes(props: { rates: Rates; pending: Rates }) {
           : ''
         const name = source ? key.slice(key.indexOf('/', 8) + 1) : key
         const old = ratioForSource(name, source, props.rates)
-        const inheritedRate = ratioForSource(name, source, inherited)
+        const effective = ratioForSource(name, source, next)
         return (
           <li
             key={key}
@@ -39,8 +41,7 @@ function Changes(props: { rates: Rates; pending: Rates }) {
               {name} {source && <SourceTags sources={[source]} />}
             </span>
             <span>
-              {formatPercent(old * 100)} →{' '}
-              {formatPercent(pct || inheritedRate * 100)}{' '}
+              {formatPercent(old * 100)} → {formatPercent(effective * 100)}{' '}
               {!pct && t('Use default')}
             </span>
           </li>
@@ -103,6 +104,12 @@ export function ModelRates(props: {
   const [changed, setChanged] = useState(false)
   const child = props.child
   const patch: Rates = Object.create(null)
+  const draftRates = applyWholesalePatch(
+    child.rates,
+    Object.fromEntries(
+      Object.entries(draft).map(([key, value]) => [key, Number(value)])
+    )
+  )
   const rows = Array.from(
     new Set(
       (child.catalog ?? props.data.catalog).map((m) => m.trim().toLowerCase())
@@ -120,7 +127,7 @@ export function ModelRates(props: {
       const initial = exact ? String(Math.round(exact * 100)) : ''
       const value = Object.hasOwn(draft, key) ? draft[key] : initial
       const cost = ratioForSource(name, source, props.data.rates) * 100
-      const inheritedRate = { ...child.rates }
+      const inheritedRate = { ...draftRates }
       delete inheritedRate['=' + key]
       const fallback = Math.round(
         ratioForSource(name, source, inheritedRate) * 100

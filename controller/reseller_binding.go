@@ -22,7 +22,7 @@ import (
 // not have yet — the same rules as an existing customer's offer, against the
 // standard catalog — and returns it in stored form, or a message.
 func storedBindOffer(reseller *model.Organization, models []string, discounts map[string]float64) (storedModels, storedDiscounts, msg string) {
-	if _, msg := validateCustomerOffer(reseller, resellerOfferableModels(reseller, "default"), models, discounts); msg != "" {
+	if _, msg := validateCustomerOffer(reseller, "default", models, discounts); msg != "" {
 		return "", "", msg
 	}
 	storedModels, err := model.MarshalAllowedModels(models)
@@ -50,7 +50,7 @@ func bindOfferStands(req *model.ResellerBindRequest) error {
 	if reseller == nil {
 		return model.ErrBindNotOffered
 	}
-	if _, msg := validateCustomerOffer(reseller, resellerOfferableModels(reseller, "default"), req.Models, req.Discounts); msg != "" {
+	if _, msg := validateCustomerOffer(reseller, "default", req.Models, req.Discounts); msg != "" {
 		return errBindOfferOutdated
 	}
 	return nil

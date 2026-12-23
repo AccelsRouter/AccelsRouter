@@ -114,7 +114,8 @@ export function CustomerOfferDialog(props: {
     queryFn: getResellerSelf,
     staleTime: 60_000,
   })
-  const wholesale = self?.wholesale_ratios ?? {}
+  const wholesale =
+    modelsQuery.data?.retail_floors ?? self?.wholesale_ratios ?? {}
 
   if (!customer && loadedId !== null) {
     setLoadedId(null)
@@ -196,8 +197,7 @@ export function CustomerOfferDialog(props: {
   }, [catalog, search, vendor, selectionFilter, selected, vendorOfModel])
 
   const ratioValidFor = (m: string, raw: string) => {
-    if (!raw.trim())
-      return !self?.parent_reseller_id || ratioForModel(m, wholesale) <= 1
+    if (!raw.trim()) return ratioForModel(m, wholesale) <= 1
     const num = Number(raw)
     const floor = ratioForModel(m, wholesale)
     return twoDecimals(raw) && num > 0 && num <= 2 && num >= floor

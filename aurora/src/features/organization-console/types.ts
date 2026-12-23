@@ -54,6 +54,7 @@ export type OrgSelf = {
   // Reseller only: per-model wholesale ratios (the per-model cost basis; each
   // customer discount for a model must be >= its wholesale ratio).
   wholesale_ratios?: Record<string, number>
+  retail_floors?: Record<string, number>
   // Reseller only: the platform lets it open customers that top up their own
   // wallet online.
   direct_pay_enabled?: boolean

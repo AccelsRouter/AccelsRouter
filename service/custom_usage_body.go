@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"mime"
 	"sort"
 	"strings"
@@ -19,9 +18,11 @@ import (
 )
 
 const (
-	usageBodyLimit = 2 << 20
-	usageBodyTTL   = time.Hour
-	usageBodySlots = 512
+	// Do not serve records produced by the previous masking policy.
+	usageBodyCachePrefix = "wspn:dev:usage-body:v2:"
+	usageBodyLimit       = 2 << 20
+	usageBodyTTL         = time.Hour
+	usageBodySlots       = 512
 
 	// Sampling budget for streamed responses. Payloads are kept raw until a
 	// worker decodes them, so the byte cap bounds memory, not just event count.
@@ -178,7 +179,7 @@ func (capture *UsageBodyCapture) sampleStructures() []any {
 			capture.skipped++
 			continue
 		}
-		encoded, err := json.Marshal(structure)
+		encoded, err := common.Marshal(structure)
 		if err != nil {
 			capture.skipped++
 			continue
@@ -229,23 +230,15 @@ func (capture *UsageBodyCapture) Summary() UsageBodySummary {
 
 func usageJSONStructure(data []byte) (any, error) {
 	var value any
-	decoder := json.NewDecoder(bytes.NewReader(data))
-	decoder.UseNumber()
-	if err := decoder.Decode(&value); err != nil {
+	if err := common.DecodeJSONWithNumbers(data, &value); err != nil {
 		return nil, err
-	}
-	var extra any
-	if err := decoder.Decode(&extra); err != io.EOF {
-		return nil, fmt.Errorf("invalid JSON suffix")
 	}
 	nodes := 0
 	return usageValueStructure(value, 0, &nodes, ""), nil
 }
 
-// usageValueStructure keeps values that are useful for debugging (model names,
-// token counts, flags, ids, status codes) and masks only user content and
-// credentials. Masking is field-name based: prompt and file payloads become a
-// length marker, while the surrounding structure stays fully visible.
+// Unknown strings, including new provider-specific text fields and streamed
+// deltas, are private by default. Keep only known protocol metadata.
 func usageValueStructure(value any, depth int, nodes *int, field string) any {
 	(*nodes)++
 	if depth > 8 || *nodes > 600 {
@@ -285,7 +278,7 @@ func usageValueStructure(value any, depth int, nodes *int, field string) any {
 		}
 		return result
 	case string:
-		if usageContentField(field) || len(typed) > usageBodyValueLimit {
+		if len(typed) > usageBodyValueLimit || !usageDiagnosticString(field, typed, depth) {
 			return fmt.Sprintf("<text %d chars>", len(typed))
 		}
 		return typed
@@ -314,15 +307,25 @@ func usageSensitiveField(key string) bool {
 	return false
 }
 
-// usageContentField reports the text payload field names that must never be
-// stored: prompts and message text. Everything else keeps its value and is only
-// bounded by usageBodyValueLimit. Token counters such as text_tokens or
-// prompt_tokens are deliberately absent.
-func usageContentField(key string) bool {
-	switch usageNormalizeField(key) {
-	case "text", "content", "contents", "prompt", "system", "instruction", "instructions",
-		"input", "outputtext", "completion", "completions", "arguments":
-		return true
+func usageDiagnosticString(field, value string, depth int) bool {
+	switch field {
+	case "model":
+		return depth == 1
+	case "role":
+		switch value {
+		case "system", "developer", "user", "assistant", "tool", "function", "model":
+			return true
+		}
+	case "finish_reason", "stop_reason":
+		switch value {
+		case "stop", "length", "tool_calls", "content_filter", "function_call", "end_turn", "max_tokens", "tool_use", "stop_sequence":
+			return true
+		}
+	case "status":
+		switch value {
+		case "queued", "in_progress", "completed", "failed", "cancelled", "incomplete":
+			return true
+		}
 	}
 	return false
 }
@@ -331,14 +334,14 @@ func StoreUsageBodyRecord(requestID string, record UsageBodyRecord) {
 	if requestID == "" || len(requestID) > 128 {
 		return
 	}
-	data, err := json.Marshal(record)
+	data, err := common.Marshal(record)
 	if err != nil {
 		return
 	}
 	if len(data) > 96<<10 {
 		record.Response.Structure = nil
 		record.Response.Omitted = "size_limit"
-		data, err = json.Marshal(record)
+		data, err = common.Marshal(record)
 		if err != nil {
 			return
 		}
@@ -346,7 +349,7 @@ func StoreUsageBodyRecord(requestID string, record UsageBodyRecord) {
 	if len(data) > 96<<10 {
 		record.Request.Structure = nil
 		record.Request.Omitted = "size_limit"
-		data, err = json.Marshal(record)
+		data, err = common.Marshal(record)
 		if err != nil {
 			return
 		}
@@ -355,7 +358,7 @@ func StoreUsageBodyRecord(requestID string, record UsageBodyRecord) {
 		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 		defer cancel()
 		// Do not log the value through the generic Redis helpers.
-		_ = common.RDB.Set(ctx, "wspn:dev:usage-body:"+requestID, data, usageBodyTTL).Err()
+		_ = common.RDB.Set(ctx, usageBodyCachePrefix+requestID, data, usageBodyTTL).Err()
 		return
 	}
 	usageBodyCache.Lock()
@@ -465,7 +468,7 @@ func GetUsageBodyRecord(ctx context.Context, requestID string) (*UsageBodyRecord
 	if common.RedisEnabled && common.RDB != nil {
 		ctx, cancel := context.WithTimeout(ctx, time.Second)
 		defer cancel()
-		data, err := common.RDB.Get(ctx, "wspn:dev:usage-body:"+requestID).Bytes()
+		data, err := common.RDB.Get(ctx, usageBodyCachePrefix+requestID).Bytes()
 		if err != nil {
 			if errors.Is(err, redis.Nil) {
 				return nil, nil
@@ -473,7 +476,7 @@ func GetUsageBodyRecord(ctx context.Context, requestID string) (*UsageBodyRecord
 			return nil, err
 		}
 		var record UsageBodyRecord
-		if err := json.Unmarshal(data, &record); err != nil {
+		if err := common.DecodeJSONWithNumbers(data, &record); err != nil {
 			return nil, err
 		}
 		return &record, nil

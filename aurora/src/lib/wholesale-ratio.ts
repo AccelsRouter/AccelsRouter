@@ -37,6 +37,18 @@ export function ratioForSource(
   return ratioForModel(model, rates)
 }
 
+export function applyWholesalePatch(
+  rates: Record<string, number>,
+  patch: Record<string, number>
+): Record<string, number> {
+  const next = { ...rates }
+  for (const [key, pct] of Object.entries(patch)) {
+    if (pct === 0) delete next['=' + key]
+    else next['=' + key] = pct / 100
+  }
+  return next
+}
+
 export function seriesFloor(
   token: string,
   catalog: string[],

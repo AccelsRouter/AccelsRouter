@@ -252,11 +252,12 @@ func distributorQuoteAvailable(parent, child *model.Organization, percent int) b
 	rates := model.ParseWholesaleRatios(draft.WholesaleRatios)
 	rates["*"] = float64(percent) / 100
 	draft.WholesaleRatios, _ = model.MarshalWholesaleRatios(rates)
-	catalog := distributorRouteCatalog(parent, "default")
+	route := parent
 	if draft.Id != 0 {
-		catalog = distributorRouteCatalog(&draft, "default")
+		route = &draft
 	}
-	return len(model.AffordableDistributorModels(parent, &draft, catalog)) > 0
+	catalog, err := model.DistributorSaleCatalog(parent, &draft, distributorRouting(route), "default")
+	return err == nil && len(model.OfferableCatalog(catalog, draft.AllowedModelSet())) > 0
 }
 
 func distributorRouting(org *model.Organization) *model.ResellerRouting {

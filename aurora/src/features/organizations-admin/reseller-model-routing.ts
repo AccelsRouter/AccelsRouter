@@ -177,7 +177,9 @@ export function applyModelRates(
   }
   for (const [key, value] of Object.entries(rates)) {
     if (!key.startsWith('~source/')) continue
-    const model = key.slice(key.lastIndexOf('/') + 1)
+    const separator = key.indexOf('/', '~source/'.length)
+    if (separator < 0) continue
+    const model = key.slice(separator + 1)
     if (!selected.some((name) => name.toLowerCase() === model)) continue
     const exact = '=' + key
     if (value === 0) delete next[exact]

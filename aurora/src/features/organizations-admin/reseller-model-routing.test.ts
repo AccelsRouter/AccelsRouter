@@ -244,4 +244,35 @@ test('a catalog without selections has no exceptions and genuine cost warnings s
   }
   const [row] = distributionPreviewRows(active, true)
   assert.ok(row.missing && row.lowRate)
+
+  const mixed = {
+    ...active,
+    rates: { m: 1 },
+    costs: {
+      m: {
+        min: 70,
+        max: 90,
+        missing: false,
+        by_source: { official: 90, account_pool: 70 },
+      },
+    },
+    source_prices: {
+      m: {
+        official: [1, 0.65] as [number, number],
+        account_pool: [1, 0.75] as [number, number],
+      },
+    },
+  }
+  assert.ok(distributionPreviewRows(mixed, true)[0].lowRate)
+  mixed.source_prices.m.official[1] = 0.9
+  assert.deepEqual(distributionPreviewRows(mixed, true), [])
+})
+
+test('source edits preserve namespace and only affect selected models', () => {
+  const key = '~source/official/openai/gpt-4o'
+  const selected = ['openai/gpt-4o']
+  const saved = applyModelRates({}, selected, { [key]: 0.8 })
+  assert.deepEqual(saved, { ['=' + key]: 0.8 })
+  assert.deepEqual(applyModelRates(saved, ['gpt-4o'], { [key]: 0 }), saved)
+  assert.deepEqual(applyModelRates(saved, selected, { [key]: 0 }), {})
 })

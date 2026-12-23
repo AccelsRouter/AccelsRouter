@@ -35,15 +35,24 @@ export function distributionPreviewRows(impact: Preview, changesOnly: boolean) {
     const cost = impact.costs?.[name.toLowerCase()]
     const rate = impact.rates?.[name]
     const missing = chosen && routed.has(name) && !!cost?.missing
+    const prices = impact.source_prices?.[name]
     const lowRate =
       chosen &&
       routed.has(name) &&
       rate != null &&
-      cost?.max != null &&
-      rate * 100 + 1e-8 < cost.max &&
-      !Object.values(impact.source_prices?.[name] ?? {}).some(
-        ([, next]) => next !== rate
-      )
+      (cost?.by_source
+        ? Object.entries(cost.by_source).some(
+            ([source, max]) =>
+              (prices?.[source]?.[1] ?? rate) * 100 + 1e-8 < max
+          )
+        : cost?.max != null &&
+          Math.min(
+            rate,
+            ...Object.values(prices ?? {}).map(([, next]) => next)
+          ) *
+            100 +
+            1e-8 <
+            cost.max)
     const blocked = chosen && !allowed.has(name)
     const unavailable = chosen && !routed.has(name)
     const belowCost = chosen && below.has(name)

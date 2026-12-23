@@ -2,7 +2,6 @@ package middleware
 
 import (
 	"context"
-	"encoding/json"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -26,13 +25,13 @@ func TestUsageBodyStructurePrivacyAndLimits(t *testing.T) {
 	summary := capture.Summary()
 	assert.Equal(t, "application/json", summary.ContentType)
 	assert.Equal(t, int64(len(payload)), summary.Bytes)
-	data, err := json.Marshal(summary.Structure)
+	data, err := common.Marshal(summary.Structure)
 	require.NoError(t, err)
 	assert.NotContains(t, string(data), "private-prompt")
 	assert.NotContains(t, string(data), "private-output")
 	assert.NotContains(t, string(data), "private-key")
 	var fields map[string]any
-	require.NoError(t, json.Unmarshal(data, &fields))
+	require.NoError(t, common.Unmarshal(data, &fields))
 	assert.Equal(t, "<redacted>", fields["api_key"])
 	// Diagnostics keep non-content values so request/response can be reconciled.
 	assert.Equal(t, "private-model", fields["model"])
@@ -45,6 +44,23 @@ func TestUsageBodyStructurePrivacyAndLimits(t *testing.T) {
 	assert.Equal(t, "user", first["role"])
 	assert.Equal(t, "<text 14 chars>", first["content"])
 	assert.Equal(t, "<1 items omitted>", messages[2])
+
+	for _, tc := range []struct{ media, payload string }{
+		{"application/json", `{"reasoning_content":"private-reasoning","thinking":"private-notes","metadata":{"model":"private-nested"},"file_data":"private-upload","custom":"private-data","usage":{"total_tokens":9007199254740993}}`},
+		{"text/event-stream", "data: " + `{"type":"response.output_text.delta","delta":"private-reply","usage":{"total_tokens":9007199254740993}}` + "\n\n"},
+	} {
+		body := service.NewUsageBodyCapture(tc.media)
+		_, err := body.Write([]byte(tc.payload))
+		require.NoError(t, err)
+		encoded, err := common.Marshal(body.Summary().Structure)
+		require.NoError(t, err)
+		assert.NotContains(t, string(encoded), "private-")
+		assert.Contains(t, string(encoded), `"total_tokens":9007199254740993`)
+	}
+	multiple := service.NewUsageBodyCapture("application/json")
+	_, err = multiple.Write([]byte(`{} {}`))
+	require.NoError(t, err)
+	assert.Equal(t, "non_json", multiple.Summary().Omitted)
 
 	binary := service.NewUsageBodyCapture("image/png")
 	_, err = binary.Write([]byte("private-image"))
@@ -110,7 +126,7 @@ func TestUsageBodyMiddlewarePreservesHTTPAndStream(t *testing.T) {
 				record = stored
 				return stored != nil
 			}, 5*time.Second, 10*time.Millisecond)
-			encoded, err := json.Marshal(record)
+			encoded, err := common.Marshal(record)
 			require.NoError(t, err)
 			assert.NotContains(t, string(encoded), "private-input")
 			assert.NotContains(t, string(encoded), "private-output")

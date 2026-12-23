@@ -165,6 +165,37 @@ type adminUpdateOrgRequest struct {
 	DirectPayEnabled *bool `json:"direct_pay_enabled"`
 }
 
+// Omitted fields preserve a quoted distributor's exact allow-list. Explicit
+// scope changes use the same normalization for preview and persistence.
+func distributionScopeDraft(org *model.Organization, scope *string, models *[]string) (model.Organization, error) {
+	draft := *org
+	if models != nil {
+		stored, err := model.MarshalAllowedModels(*models)
+		if err != nil {
+			return draft, err
+		}
+		draft.AllowedModels = stored
+	}
+	if scope == nil {
+		return draft, nil
+	}
+	if org.ParentResellerId == 0 {
+		return draft, model.ErrDistributor
+	}
+	switch *scope {
+	case "custom":
+		if models == nil || draft.AllowedModels == "" || draft.AllowedModels == "[]" {
+			return draft, model.ErrDistributor
+		}
+	case "inherit", "none":
+		draft.AllowedModels = ""
+	default:
+		return draft, model.ErrDistributor
+	}
+	draft.ModelScope = *scope
+	return draft, nil
+}
+
 // AdminUpdateOrganization — PUT /api/admin/organizations/:id
 func AdminUpdateOrganization(c *gin.Context) {
 	id, _ := strconv.Atoi(c.Param("id"))
@@ -251,14 +282,16 @@ func AdminUpdateOrganization(c *gin.Context) {
 		}
 		fields["wholesale_ratios"] = stored
 	}
-	if req.AllowedModels != nil {
-		// The reseller's offerable model set (names only). Empty = unrestricted.
-		stored, mErr := model.MarshalAllowedModels(*req.AllowedModels)
-		if mErr != nil {
-			common.ApiError(c, mErr)
-			return
-		}
-		fields["allowed_models"] = stored
+	draft, err := distributionScopeDraft(before, req.ModelScope, req.AllowedModels)
+	if err != nil {
+		distributorFailure(c, err)
+		return
+	}
+	if req.AllowedModels != nil || req.ModelScope != nil {
+		fields["allowed_models"] = draft.AllowedModels
+	}
+	if req.ModelScope != nil {
+		fields["model_scope"] = draft.ModelScope
 	}
 	if req.ModelLimits != nil {
 		stored, lErr := model.MarshalOrgModelLimits(*req.ModelLimits)
@@ -282,22 +315,6 @@ func AdminUpdateOrganization(c *gin.Context) {
 		}
 		fields["manage_children"] = *req.ManageChildren
 	}
-	if req.ModelScope != nil {
-		mode := *req.ModelScope
-		if before.ParentResellerId == 0 || (mode != "none" && mode != "inherit" && mode != "custom") {
-			distributorFailure(c, model.ErrDistributor)
-			return
-		}
-		if mode == "custom" {
-			if fields["allowed_models"] == nil || fields["allowed_models"] == "" || fields["allowed_models"] == "[]" {
-				distributorFailure(c, model.ErrDistributor)
-				return
-			}
-		} else {
-			fields["allowed_models"] = ""
-		}
-		fields["model_scope"] = mode
-	}
 	if req.WholesaleRatios != nil && before.ParentResellerId > 0 && fields["wholesale_ratios"] != before.WholesaleRatios {
 		fields["pending_percent"] = 0
 		fields["pending_models"] = ""
@@ -311,15 +328,8 @@ func AdminUpdateOrganization(c *gin.Context) {
 		route = req.Routing.config(id)
 	}
 	if before.Type == model.OrgTypeReseller && (req.WholesaleRatios != nil || req.AllowedModels != nil || req.ModelScope != nil || route != nil) {
-		draft := *before
 		if raw, ok := fields["wholesale_ratios"].(string); ok {
 			draft.WholesaleRatios = raw
-		}
-		if raw, ok := fields["allowed_models"].(string); ok {
-			draft.AllowedModels = raw
-		}
-		if req.ModelScope != nil {
-			draft.ModelScope = *req.ModelScope
 		}
 		impact, err := distributionImpact(before, &draft, route, nil)
 		if err != nil {

@@ -38,27 +38,9 @@ func ApplyDistributorChannelRate(c *gin.Context, info *relaycommon.RelayInfo, ch
 	if err != nil {
 		return false, types.NewError(err, types.ErrorCodeQueryDataError, types.ErrOptionWithSkipRetry())
 	}
-	if len(sources) == 0 {
-		return false, nil
-	}
 	rates := funding.sourceRates
-	buy := model.SourceWholesaleRatio(info.OriginModelName, sources[0], rates.buy)
-	parent := 0.0
-	if rates.parent != nil {
-		parent = model.SourceWholesaleRatio(info.OriginModelName, sources[0], rates.parent)
-	}
-	// A channel with multiple supplier natures cannot identify the actual
-	// upstream nature. Keep it usable only if every possible nature results in
-	// the same two settlement rates; never guess a cheaper one.
-	for _, source := range sources[1:] {
-		if model.SourceWholesaleRatio(info.OriginModelName, source, rates.buy) != buy {
-			return false, nil
-		}
-		if rates.parent != nil && model.SourceWholesaleRatio(info.OriginModelName, source, rates.parent) != parent {
-			return false, nil
-		}
-	}
-	if buy < parent || !rates.own && funding.discountRatio < buy {
+	buy, parent, ok := model.DistributorChannelRates(info.OriginModelName, sources, rates.buy, rates.parent)
+	if !ok || !rates.own && funding.discountRatio < buy {
 		return false, nil
 	}
 	if funding.parentID == 0 {

@@ -8,7 +8,9 @@ package controller
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"math"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -444,7 +446,7 @@ func SetMyCustomerPricing(c *gin.Context) {
 	}
 	// Judged together with the customer's current allow-list: the floor of each
 	// series is the highest wholesale among the models this customer can call.
-	if _, msg := validateCustomerOffer(reseller, resellerOfferableModels(reseller, customer.PriceGroup), customer.AllowedModelList(), req.Discounts); msg != "" {
+	if _, msg := validateCustomerOffer(reseller, customer.PriceGroup, customer.AllowedModelList(), req.Discounts); msg != "" {
 		common.ApiErrorMsg(c, msg)
 		return
 	}
@@ -598,20 +600,71 @@ func RevokeMyCustomerInvitation(c *gin.Context) {
 // the reseller's own admin-configured offerable set (empty = unrestricted).
 // Only model NAMES are returned — never any channel/upstream information.
 func resellerOfferableModels(reseller *model.Organization, group string) []string {
-	catalog := distributorRouteCatalog(reseller, group)
-	if reseller.ParentResellerId <= 0 {
-		return catalog
-	}
-	parent, err := model.GetOrganizationById(reseller.ParentResellerId)
+	catalog, _, _, err := customerOfferCatalog(reseller, group)
 	if err != nil {
 		common.SysError("distributor catalog lookup failed: " + err.Error())
 		return []string{}
 	}
-	if parent == nil || parent.Type != model.OrgTypeReseller || parent.ParentResellerId != 0 {
-		return []string{}
-	}
-	return model.AffordableDistributorModels(parent, reseller, catalog)
+	return catalog
 }
+
+// customerOfferCatalog resolves exact retail floors for the customer's group.
+// Keep the stored prefix prices for validation of currently unmatched series.
+func customerOfferCatalog(reseller *model.Organization, group string) ([]string, map[string]float64, bool, error) {
+	if group == "" {
+		group = "default"
+	}
+	var parentRates map[string]float64
+	var parentScope map[string]bool
+	if reseller.ParentResellerId > 0 {
+		parent, err := model.GetOrganizationById(reseller.ParentResellerId)
+		if err != nil {
+			return nil, nil, false, err
+		}
+		if parent == nil || parent.Type != model.OrgTypeReseller || parent.ParentResellerId != 0 {
+			return nil, nil, false, model.ErrDistributor
+		}
+		parentRates = model.ParseWholesaleRatios(parent.WholesaleRatios)
+		parentScope = parent.AllowedModelSet()
+	}
+	channels, err := model.DistributorChannels(distributorRouting(reseller), []string{group})
+	if err != nil {
+		return nil, nil, false, err
+	}
+	names := model.OfferableCatalog(slices.Sorted(maps.Keys(channels)), reseller.AllowedModelSet())
+	buy := model.ParseWholesaleRatios(reseller.WholesaleRatios)
+	hasSourceRates := false
+	for key := range buy {
+		if strings.HasPrefix(key, "=~source/") {
+			hasSourceRates = true
+			break
+		}
+	}
+	if parentRates == nil && !hasSourceRates {
+		return names, buy, false, nil
+	}
+	pricing, err := model.DistributorPricing(channels, names)
+	if err != nil {
+		return nil, nil, false, err
+	}
+	floors := maps.Clone(buy)
+	catalog := make([]string, 0, len(names))
+	unavailable := false
+	for _, name := range names {
+		if !model.ModelAllowedBy(parentScope, name, "") {
+			continue
+		}
+		floor, ok := pricing.Routes.RetailFloor(name, buy, parentRates)
+		if !ok {
+			unavailable = true
+			continue
+		}
+		catalog = append(catalog, name)
+		floors["="+strings.ToLower(name)] = floor
+	}
+	return catalog, floors, unavailable, nil
+}
+
 func distributorRouteCatalog(reseller *model.Organization, group string) []string {
 	var cfg *model.ResellerRouting
 	if setting.ResellerRoutingEnabled {
@@ -638,7 +691,11 @@ func GetMyCustomerModels(c *gin.Context) {
 		common.ApiErrorMsg(c, "客户组织不存在")
 		return
 	}
-	catalog := resellerOfferableModels(reseller, customer.PriceGroup)
+	catalog, floors, _, err := customerOfferCatalog(reseller, customer.PriceGroup)
+	if err != nil {
+		common.ApiError(c, err)
+		return
+	}
 	var parentLimits map[string]model.OrgModelLimit
 	if reseller.ParentResellerId > 0 {
 		parent, err := model.GetOrganizationById(reseller.ParentResellerId)
@@ -649,6 +706,7 @@ func GetMyCustomerModels(c *gin.Context) {
 		parentLimits = model.ParseOrgModelLimits(parent.ModelLimits)
 	}
 	common.ApiSuccess(c, gin.H{
+		"retail_floors":       floors,
 		"parent_model_limits": service.CatalogModelLimits(parentLimits, catalog),
 		"allowed":             customer.AllowedModelList(),
 		"catalog":             catalog,
@@ -684,7 +742,7 @@ func SetMyCustomerModels(c *gin.Context) {
 	// Judged together with the customer's existing discounts: assigning a model
 	// whose wholesale is above an existing series discount would make the
 	// reseller resell it below cost, so the pair must stay valid as a whole.
-	if _, msg := validateCustomerOffer(reseller, resellerOfferableModels(reseller, customer.PriceGroup), req.Models, model.ParseRetailDiscounts(customer.RetailDiscounts)); msg != "" {
+	if _, msg := validateCustomerOffer(reseller, customer.PriceGroup, req.Models, model.ParseRetailDiscounts(customer.RetailDiscounts)); msg != "" {
 		common.ApiErrorMsg(c, msg)
 		return
 	}
@@ -708,9 +766,14 @@ func SetMyCustomerModels(c *gin.Context) {
 // the models the customer will actually be able to call — the assigned set when
 // one is given, otherwise the whole catalog — taking the highest wholesale among
 // the models it covers (exact name or prefix, the request-time rule). Ratios
-// keep at most two decimals within (0,1]. Returns the callable set and, on
+// keep at most two decimals within (0,2]. Returns the callable set and, on
 // failure, a user-facing message.
-func validateCustomerOffer(reseller *model.Organization, catalog []string, assigned []string, discounts map[string]float64) (callable []string, msg string) {
+func validateCustomerOffer(reseller *model.Organization, group string, assigned []string, discounts map[string]float64) (callable []string, msg string) {
+	catalog, wholesale, _, err := customerOfferCatalog(reseller, group)
+	if err != nil {
+		common.SysError("distributor catalog lookup failed: " + err.Error())
+		return nil, "Distributor operation unavailable"
+	}
 	inCatalog := make(map[string]bool, len(catalog))
 	for _, m := range catalog {
 		inCatalog[m] = true
@@ -728,19 +791,16 @@ func validateCustomerOffer(reseller *model.Organization, catalog []string, assig
 		}
 		callable = model.OfferableCatalog(catalog, set)
 	}
-	wholesale := model.ParseWholesaleRatios(reseller.WholesaleRatios)
-	if reseller.ParentResellerId > 0 {
-		if len(callable) == 0 {
-			return nil, "No available models"
-		}
-		normalized := map[string]float64{}
-		for raw, value := range discounts {
-			normalized[strings.ToLower(strings.TrimSpace(raw))] = value
-		}
-		for _, name := range callable {
-			if model.RetailDiscountFor(name, normalized) < model.WholesaleRatioFor(name, wholesale) {
-				return nil, fmt.Sprintf("客户售价低于进价: %s", name)
-			}
+	if reseller.ParentResellerId > 0 && len(callable) == 0 {
+		return nil, "No available models"
+	}
+	normalized := map[string]float64{}
+	for raw, value := range discounts {
+		normalized[strings.ToLower(strings.TrimSpace(raw))] = value
+	}
+	for _, name := range callable {
+		if model.RetailDiscountFor(name, normalized) < model.WholesaleRatioFor(name, wholesale) {
+			return nil, fmt.Sprintf("客户售价低于进价: %s", name)
 		}
 	}
 	for token, ratio := range discounts {
@@ -785,7 +845,7 @@ func SetMyCustomerOffer(c *gin.Context) {
 		common.ApiErrorMsg(c, "客户组织不存在")
 		return
 	}
-	if _, msg := validateCustomerOffer(reseller, resellerOfferableModels(reseller, customer.PriceGroup), req.Models, req.Discounts); msg != "" {
+	if _, msg := validateCustomerOffer(reseller, customer.PriceGroup, req.Models, req.Discounts); msg != "" {
 		common.ApiErrorMsg(c, msg)
 		return
 	}
@@ -948,7 +1008,11 @@ func GetMyResellerOrg(c *gin.Context) {
 	if err != nil {
 		common.SysError(fmt.Sprintf("distributor month unavailable (%T)", err))
 	}
-	catalog := resellerOfferableModels(reseller, reseller.PriceGroup)
+	catalog, floors, _, catalogErr := customerOfferCatalog(reseller, reseller.PriceGroup)
+	if catalogErr != nil {
+		common.SysError("distributor catalog lookup failed: " + catalogErr.Error())
+		catalog = []string{}
+	}
 	canViewEarnings := reseller.ParentResellerId == 0 || reseller.DirectPayEnabled
 	if !canViewEarnings && month != nil {
 		canViewEarnings = month.Commission != 0 || month.Fees != 0
@@ -960,6 +1024,7 @@ func GetMyResellerOrg(c *gin.Context) {
 		}
 	}
 	common.ApiSuccess(c, gin.H{
+		"retail_floors":      floors,
 		"catalog":            catalog,
 		"id":                 reseller.Id,
 		"parent_reseller_id": reseller.ParentResellerId,

@@ -18,6 +18,7 @@ package model
 
 import (
 	"errors"
+	"maps"
 	"slices"
 	"sort"
 	"strconv"
@@ -538,10 +539,7 @@ func ResellerEffectiveModels(reseller *Organization, cfg *ResellerRouting) (effe
 			return nil, nil, err
 		}
 	}
-	servedList, err := DistributorCatalog(cfg, reseller.PriceGroup)
-	if err != nil {
-		return nil, nil, err
-	}
+	var servedList []string
 	if reseller.ParentResellerId > 0 {
 		parent, err := GetOrganizationById(reseller.ParentResellerId)
 		if err != nil {
@@ -550,13 +548,39 @@ func ResellerEffectiveModels(reseller *Organization, cfg *ResellerRouting) (effe
 		if parent == nil {
 			return nil, nil, ErrDistributor
 		}
-		servedList = AffordableDistributorModels(parent, reseller, servedList)
+		servedList, err = DistributorSaleCatalog(parent, reseller, cfg, reseller.PriceGroup)
+		if err != nil {
+			return nil, nil, err
+		}
+	} else {
+		servedList, err = DistributorCatalog(cfg, reseller.PriceGroup)
+		if err != nil {
+			return nil, nil, err
+		}
 	}
 	effective, uncovered = splitCoverage(servedList, reseller.AllowedModelSet())
 	return effective, uncovered, nil
 }
 
-func AffordableDistributorModels(parent, reseller *Organization, catalog []string) []string {
+// DistributorSaleCatalog checks the parent scope and the actual routed
+// sources. Callers apply the child's scope separately for coverage reports.
+func DistributorSaleCatalog(parent, reseller *Organization, cfg *ResellerRouting, group string) ([]string, error) {
+	if group == "" {
+		group = "default"
+	}
+	channels, err := DistributorChannels(cfg, []string{group})
+	if err != nil {
+		return nil, err
+	}
+	names := slices.Sorted(maps.Keys(channels))
+	pricing, err := DistributorPricing(channels, names)
+	if err != nil {
+		return nil, err
+	}
+	return AffordableDistributorModels(parent, reseller, names, pricing.Routes), nil
+}
+
+func AffordableDistributorModels(parent, reseller *Organization, catalog []string, routes DistributorChannelSources) []string {
 	allowed := parent.AllowedModelSet()
 	cost := ParseWholesaleRatios(parent.WholesaleRatios)
 	buy := ParseWholesaleRatios(reseller.WholesaleRatios)
@@ -565,18 +589,8 @@ func AffordableDistributorModels(parent, reseller *Organization, catalog []strin
 		if !ModelAllowedBy(allowed, name, ratio_setting.FormatMatchingModelName(name)) {
 			continue
 		}
-		if WholesaleRatioFor(name, buy) >= WholesaleRatioFor(name, cost) {
+		if _, ok := routes.RetailFloor(name, buy, cost); ok {
 			filtered = append(filtered, name)
-			continue
-		}
-		// A child may be affordable on one routed source even when its
-		// model-wide fallback is below the parent's cost. The selected route
-		// is checked again against its actual source before every upstream call.
-		for _, source := range supplierModelSources {
-			if SourceWholesaleRatio(name, source, buy) >= SourceWholesaleRatio(name, source, cost) {
-				filtered = append(filtered, name)
-				break
-			}
 		}
 	}
 	return filtered
