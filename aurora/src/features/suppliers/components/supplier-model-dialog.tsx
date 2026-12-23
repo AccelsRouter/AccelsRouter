@@ -35,7 +35,10 @@ import {
 import { Switch } from '@/components/ui/switch'
 import { Dialog } from '@/components/dialog'
 import { updateSupplierModel } from '../api'
-import { SUPPLIER_MODEL_SOURCE_OPTIONS } from '../constants'
+import {
+  SUPPLIER_MODEL_SOURCE_ALL_OPTIONS,
+  SUPPLIER_MODEL_SOURCE_OPTIONS,
+} from '../constants'
 import {
   SUPPLIER_MODEL_FORM_DEFAULTS,
   type SupplierModelFormValues,
@@ -73,6 +76,19 @@ export function SupplierModelDialog(props: SupplierModelDialogProps) {
         : SUPPLIER_MODEL_FORM_DEFAULTS
     )
   }, [props.open, props.model, form])
+
+  // A row saved before the nature list changed keeps its value selectable, so
+  // opening and saving it again does not silently drop the nature.
+  const natureOptions = useMemo(() => {
+    const current = props.model?.source
+    if (
+      current &&
+      !SUPPLIER_MODEL_SOURCE_OPTIONS.some((option) => option.value === current)
+    ) {
+      return SUPPLIER_MODEL_SOURCE_ALL_OPTIONS
+    }
+    return SUPPLIER_MODEL_SOURCE_OPTIONS
+  }, [props.model?.source])
 
   const save = useMutation({
     mutationFn: async (values: SupplierModelFormValues) => {
@@ -140,7 +156,7 @@ export function SupplierModelDialog(props: SupplierModelDialogProps) {
             control={form.control}
             name='source'
             label={t('Nature')}
-            options={SUPPLIER_MODEL_SOURCE_OPTIONS}
+            options={natureOptions}
             clearable
             clearLabel='Unset'
           />

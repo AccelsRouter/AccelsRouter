@@ -38,7 +38,10 @@ import { Switch } from '@/components/ui/switch'
 import { TitledCard } from '@/components/ui/titled-card'
 import { SuggestInput } from '@/features/bd/components/suggest-input'
 import { fuzzyModels, MODEL_CLASS_KEYS } from '@/features/bd/lib'
-import { SUPPLIER_MODEL_SOURCE_OPTIONS } from '../constants'
+import {
+  SUPPLIER_MODEL_SOURCE_ALL_OPTIONS,
+  SUPPLIER_MODEL_SOURCE_OPTIONS,
+} from '../constants'
 import { useSupplierMeta } from '../hooks/use-supplier-meta'
 import { BLANK_MODEL_ROW, type SupplierFormValues } from '../lib/supplier-form'
 import { OptionSelect } from './option-select'
@@ -74,6 +77,14 @@ export function SupplierModelsEditor(props: {
   const channelNames = new Map(
     meta.channels.map((channel) => [channel.channel_id, channel.name])
   )
+  // Rows saved before the nature list changed keep their value selectable.
+  const sourceOptions = fields.some(
+    (row) =>
+      row.source &&
+      !SUPPLIER_MODEL_SOURCE_OPTIONS.some((option) => option.value === row.source)
+  )
+    ? SUPPLIER_MODEL_SOURCE_ALL_OPTIONS
+    : SUPPLIER_MODEL_SOURCE_OPTIONS
 
   const textColumns: {
     key: ModelTextField
@@ -183,7 +194,7 @@ export function SupplierModelsEditor(props: {
                     inFormField
                     value={field.value}
                     onValueChange={field.onChange}
-                    options={SUPPLIER_MODEL_SOURCE_OPTIONS}
+                    options={sourceOptions}
                     clearable
                     clearLabel='Unset'
                   />
