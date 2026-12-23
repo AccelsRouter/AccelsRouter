@@ -19,7 +19,10 @@ For commercial licensing, please contact support@quantumnous.com
 import { toIntlLocale } from '@/i18n/languages'
 import { useTranslation } from 'react-i18next'
 import { formatNumber } from '@/lib/format'
-import { SUPPLIER_MODEL_SOURCE_OPTIONS, optionLabel } from '../constants'
+import {
+  SUPPLIER_MODEL_SOURCE_ALL_OPTIONS,
+  optionLabel,
+} from '../constants'
 import type { SupplierChannelOffer } from '../types'
 
 /**
@@ -42,7 +45,10 @@ export function SupplierOfferHint(props: {
   return (
     <span className='text-muted-foreground flex flex-col text-xs'>
       {matches.map((offer, index) => {
-        const nature = optionLabel(SUPPLIER_MODEL_SOURCE_OPTIONS, offer.source)
+        const nature = optionLabel(
+          SUPPLIER_MODEL_SOURCE_ALL_OPTIONS,
+          offer.source
+        )
         const parts = [
           offer.supplier_name,
           offer.variant,

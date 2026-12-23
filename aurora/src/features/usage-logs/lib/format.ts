@@ -545,6 +545,8 @@ const AUDIT_TEMPLATES: Record<string, string> = {
   // Suppliers
   'supplier.create': 'Created supplier {{name}} ({{code}})',
   'supplier.update': 'Updated supplier {{name}} ({{code}})',
+  'supplier.model.update':
+    'Updated model {{model}} of supplier {{name}} ({{code}})',
   'supplier.delete': 'Deleted supplier {{name}} ({{code}})',
   'supplier.contract.create': 'Created supplier contract {{contract_no}}',
   'supplier.contract.update': 'Updated supplier contract {{contract_no}}',

@@ -37,6 +37,8 @@ type OptionSelectProps = {
   placeholder?: string
   /** Adds a "Not set" item that clears the value. */
   clearable?: boolean
+  /** Label of the clearing item, an i18n key; defaults to "Not set". */
+  clearLabel?: string
   disabled?: boolean
   /** Wraps the trigger in FormControl; only inside a FormField. */
   inFormField?: boolean
@@ -58,7 +60,7 @@ export function OptionSelect(props: OptionSelectProps) {
     label: props.literalLabels ? option.label : t(option.label),
   }))
   if (props.clearable) {
-    items.unshift({ value: CLEAR_VALUE, label: t('Not set') })
+    items.unshift({ value: CLEAR_VALUE, label: t(props.clearLabel ?? 'Not set') })
   }
   const trigger = (
     <SelectTrigger

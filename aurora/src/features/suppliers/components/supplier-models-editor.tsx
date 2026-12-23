@@ -185,6 +185,7 @@ export function SupplierModelsEditor(props: {
                     onValueChange={field.onChange}
                     options={SUPPLIER_MODEL_SOURCE_OPTIONS}
                     clearable
+                    clearLabel='Unset'
                   />
                 </FormItem>
               )}

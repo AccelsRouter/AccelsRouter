@@ -18,14 +18,14 @@ For commercial licensing, please contact support@quantumnous.com
 */
 import { Link } from '@tanstack/react-router'
 import { toIntlLocale } from '@/i18n/languages'
-import { Download } from 'lucide-react'
+import { Download, Pencil } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { formatNumber } from '@/lib/format'
 import { Button } from '@/components/ui/button'
 import { StaticDataTable } from '@/components/data-table'
 import { StatusBadge } from '@/components/status-badge'
 import {
-  SUPPLIER_MODEL_SOURCE_OPTIONS,
+  SUPPLIER_MODEL_SOURCE_ALL_OPTIONS,
   SUPPLIER_MODEL_SOURCE_VARIANTS,
   optionLabel,
 } from '../constants'
@@ -37,6 +37,8 @@ export function SupplierModelsTable(props: {
   channels?: SupplierChannelView[]
   supplierCode?: string
   supplierName?: string
+  /** Offers a per-row edit; needs the write permission. */
+  onEdit?: (row: SupplierModel) => void
 }) {
   const { t, i18n } = useTranslation()
   const locale = toIntlLocale(i18n.resolvedLanguage || i18n.language)
@@ -83,7 +85,7 @@ export function SupplierModelsTable(props: {
             header: t('Nature'),
             cell: (row: SupplierModel) => {
               const label = optionLabel(
-                SUPPLIER_MODEL_SOURCE_OPTIONS,
+                SUPPLIER_MODEL_SOURCE_ALL_OPTIONS,
                 row.source
               )
               return label ? (
@@ -154,18 +156,34 @@ export function SupplierModelsTable(props: {
             cell: (row: SupplierModel) => row.remark || '—',
           },
           {
-            id: 'compare',
+            id: 'actions',
             header: <span className='sr-only'>{t('Actions')}</span>,
-            cell: (row: SupplierModel) =>
-              row.model_name ? (
-                <Link
-                  to='/suppliers/models'
-                  search={{ model: row.model_name }}
-                  className='text-primary text-sm hover:underline'
-                >
-                  {t('Compare prices')}
-                </Link>
-              ) : null,
+            cell: (row: SupplierModel) => (
+              <div className='flex flex-wrap items-center gap-3'>
+                {props.onEdit && row.id ? (
+                  <Button
+                    variant='ghost'
+                    size='sm'
+                    onClick={() => props.onEdit?.(row)}
+                    aria-label={t('Edit model {{name}}', {
+                      name: row.model_name,
+                    })}
+                  >
+                    <Pencil aria-hidden='true' />
+                    {t('Edit')}
+                  </Button>
+                ) : null}
+                {row.model_name ? (
+                  <Link
+                    to='/suppliers/models'
+                    search={{ model: row.model_name }}
+                    className='text-primary text-sm hover:underline'
+                  >
+                    {t('Compare prices')}
+                  </Link>
+                ) : null}
+              </div>
+            ),
           },
         ]}
         data={props.models}

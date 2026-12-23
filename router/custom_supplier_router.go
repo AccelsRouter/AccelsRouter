@@ -30,6 +30,7 @@ var supplierPermissionRoutes = []permissionRoute{
 	{method: http.MethodGet, path: "/models/catalog", permission: authz.SupplierRead, handler: controller.GetSupplierModelCatalog},
 	{method: http.MethodGet, path: "/models/compare", permission: authz.SupplierRead, handler: controller.CompareSupplierModel},
 	{method: http.MethodPost, path: "/models/search-log", permission: authz.SupplierRead, handler: controller.RecordSupplierModelSearch},
+	{method: http.MethodPut, path: "/:id/models/:model_id", permission: authz.SupplierWrite, handler: controller.UpdateSupplierModel},
 	{method: http.MethodPut, path: "/contracts/:contract_id", permission: authz.SupplierWrite, handler: controller.UpdateSupplierContract},
 	{method: http.MethodPost, path: "/contracts/:contract_id/void", permission: authz.SupplierWrite, handler: controller.VoidSupplierContract},
 	{method: http.MethodPost, path: "/contracts/:contract_id/current", permission: authz.SupplierWrite, handler: controller.SetCurrentSupplierContract},

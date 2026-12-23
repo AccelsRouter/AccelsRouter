@@ -27,7 +27,7 @@ import type {
 
 type YesNo = '' | 'yes' | 'no'
 
-function optionalNumber(t: TFunction, options: { integer?: boolean }) {
+export function optionalNumber(t: TFunction, options: { integer?: boolean }) {
   return z
     .string()
     .trim()
@@ -145,11 +145,11 @@ function fromYesNo(value: YesNo): boolean | null {
   return value === 'yes'
 }
 
-function numberText(value: number | null): string {
+export function numberText(value: number | null): string {
   return value === null ? '' : String(value)
 }
 
-function textNumber(value: string): number | null {
+export function textNumber(value: string): number | null {
   return value.trim() === '' ? null : Number(value)
 }
 

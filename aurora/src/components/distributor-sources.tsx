@@ -1,6 +1,6 @@
 import { useTranslation } from 'react-i18next'
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
-import { SUPPLIER_MODEL_SOURCE_OPTIONS as options } from '@/features/suppliers/constants'
+import { SUPPLIER_MODEL_SOURCE_ALL_OPTIONS as options } from '@/features/suppliers/constants'
 
 export function SourceFilter(props: {
   value: string

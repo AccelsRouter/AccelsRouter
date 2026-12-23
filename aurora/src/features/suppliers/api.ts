@@ -29,6 +29,7 @@ import type {
   SupplierModelCatalogItem,
   SupplierModelExportItem,
   SupplierModelOffer,
+  SupplierModelPayload,
   SupplierPage,
   SupplierPayload,
   SupplierStatsResponse,
@@ -99,6 +100,19 @@ export async function updateSupplier(
 
 export async function deleteSupplier(id: number): Promise<ApiResponse> {
   const res = await api.delete(`/api/admin/suppliers/${id}`)
+  return res.data
+}
+
+/** Saves one model row and returns the whole supplier detail. */
+export async function updateSupplierModel(
+  supplierId: number,
+  modelId: number,
+  payload: SupplierModelPayload
+): Promise<ApiResponse<SupplierDetail>> {
+  const res = await api.put(
+    `/api/admin/suppliers/${supplierId}/models/${modelId}`,
+    payload
+  )
   return res.data
 }
 

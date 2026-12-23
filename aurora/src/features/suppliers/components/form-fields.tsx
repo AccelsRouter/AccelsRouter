@@ -107,6 +107,7 @@ export function SelectFormField<T extends FieldValues>(
   props: BaseFieldProps<T> & {
     options: SupplierOption[]
     clearable?: boolean
+    clearLabel?: string
   }
 ) {
   return (
@@ -122,6 +123,7 @@ export function SelectFormField<T extends FieldValues>(
             onValueChange={field.onChange}
             options={props.options}
             clearable={props.clearable}
+            clearLabel={props.clearLabel}
             disabled={props.disabled}
           />
           {props.description && (

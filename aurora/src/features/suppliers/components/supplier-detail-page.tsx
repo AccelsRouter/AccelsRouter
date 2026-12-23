@@ -40,10 +40,12 @@ import {
   optionLabel,
 } from '../constants'
 import { useSupplierPermissions } from '../hooks/use-supplier-permissions'
+import type { SupplierModel } from '../types'
 import { describeMissingField } from '../lib/missing-fields'
 import { SupplierChannelsCard } from './supplier-channels-card'
 import { SupplierContractsPanel } from './supplier-contracts-panel'
 import { SupplierBasicTab, SupplierDueDiligenceTab } from './supplier-info-tabs'
+import { SupplierModelDialog } from './supplier-model-dialog'
 import { SupplierModelsTable } from './supplier-models-table'
 
 const route = getRouteApi('/_authenticated/suppliers/$supplierId/')
@@ -58,6 +60,7 @@ export function SupplierDetailPage() {
   const queryClient = useQueryClient()
   const { canWrite } = useSupplierPermissions()
   const [confirmDelete, setConfirmDelete] = useState(false)
+  const [editedModel, setEditedModel] = useState<SupplierModel | null>(null)
   const supplierId = Number(params.supplierId)
   const tab: DetailTab = search.tab ?? 'basic'
 
@@ -202,12 +205,21 @@ export function SupplierDetailPage() {
                   channels={data.channels}
                   supplierCode={data.code}
                   supplierName={data.short_name}
+                  onEdit={canWrite ? setEditedModel : undefined}
                 />
               </div>
             </TabsContent>
           </Tabs>
         </div>
       </SectionPageLayout.Content>
+      <SupplierModelDialog
+        supplierId={supplierId}
+        model={editedModel}
+        open={editedModel !== null}
+        onOpenChange={(open) => {
+          if (!open) setEditedModel(null)
+        }}
+      />
       <ConfirmDialog
         open={confirmDelete}
         onOpenChange={setConfirmDelete}

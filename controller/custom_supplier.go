@@ -30,6 +30,7 @@ func init() {
 	maps.Copy(auditContentTemplates, map[string]string{
 		"supplier.create":               "Created supplier ${name} (${code})",
 		"supplier.update":               "Updated supplier ${name} (${code})",
+		"supplier.model.update":         "Updated model ${model} of supplier ${name} (${code})",
 		"supplier.delete":               "Deleted supplier ${name} (${code})",
 		"supplier.contract.create":      "Created supplier contract ${contract_no}",
 		"supplier.contract.update":      "Updated supplier contract ${contract_no}",
@@ -167,6 +168,47 @@ func UpdateSupplier(c *gin.Context) {
 		common.ApiError(c, err)
 		return
 	}
+	if modelsReadErr == nil {
+		notifySupplierModelChanges(detail.Models, beforeModels, detail.Supplier, c)
+	}
+	common.ApiSuccess(c, detail)
+}
+
+// UpdateSupplierModel saves one row of a supplier's model list and returns the
+// supplier detail, so the console can refresh the table without a second call.
+func UpdateSupplierModel(c *gin.Context) {
+	supplierID, ok := supplierIDParam(c, "id")
+	if !ok {
+		return
+	}
+	modelID, ok := supplierIDParam(c, "model_id")
+	if !ok {
+		return
+	}
+	var input model.SupplierModel
+	if err := common.DecodeJson(c.Request.Body, &input); err != nil {
+		common.ApiErrorT(c, "Invalid parameters")
+		return
+	}
+	// Read before the save so the procurement card can report a repricing.
+	beforeModels, modelsReadErr := model.GetSupplierModels(supplierID)
+	before, after, err := model.UpdateSupplierModel(supplierID, modelID, &input)
+	if err != nil {
+		supplierAPIError(c, err, "Model not found")
+		return
+	}
+	detail, err := model.GetSupplierDetail(supplierID)
+	if err != nil {
+		common.ApiError(c, err)
+		return
+	}
+	recordManageAudit(c, "supplier.model.update", map[string]any{
+		"id":      supplierID,
+		"code":    detail.Code,
+		"name":    detail.ShortName,
+		"model":   after.ModelName,
+		"changes": model.SupplierAuditChanges(before, after),
+	})
 	if modelsReadErr == nil {
 		notifySupplierModelChanges(detail.Models, beforeModels, detail.Supplier, c)
 	}

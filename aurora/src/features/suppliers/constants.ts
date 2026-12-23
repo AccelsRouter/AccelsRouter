@@ -82,20 +82,33 @@ export const SUPPLIER_GST_OPTIONS: SupplierOption[] = [
 
 export const SUPPLIER_MODEL_SOURCE_OPTIONS: SupplierOption[] = [
   { value: 'official', label: 'Official direct' },
-  { value: 'official_key', label: 'Official key' },
   { value: 'cloud_resale', label: 'Cloud resale' },
+  { value: 'self_hosted', label: 'Cloud self-hosted' },
   { value: 'third_party_relay', label: 'Third-party relay' },
-  { value: 'self_hosted', label: 'Self-hosted open source' },
   { value: 'account_pool', label: 'Account pool' },
+  { value: 'mixed_pool', label: 'Mixed pool' },
+]
+
+/** Natures that only rows saved earlier still carry. They are read back in the
+ * tables and exports but never offered when a row is written. */
+export const SUPPLIER_MODEL_SOURCE_LEGACY_OPTIONS: SupplierOption[] = [
+  { value: 'official_key', label: 'Official key' },
+]
+
+/** Every nature a stored row may carry, for display and export. */
+export const SUPPLIER_MODEL_SOURCE_ALL_OPTIONS: SupplierOption[] = [
+  ...SUPPLIER_MODEL_SOURCE_OPTIONS,
+  ...SUPPLIER_MODEL_SOURCE_LEGACY_OPTIONS,
 ]
 
 export const SUPPLIER_MODEL_SOURCE_VARIANTS: Record<string, StatusVariant> = {
   official: 'success',
   official_key: 'info',
   cloud_resale: 'info',
-  third_party_relay: 'warning',
   self_hosted: 'neutral',
+  third_party_relay: 'warning',
   account_pool: 'danger',
+  mixed_pool: 'info',
 }
 
 export const SUPPLIER_BUSINESS_LINE_OPTIONS: SupplierOption[] = [

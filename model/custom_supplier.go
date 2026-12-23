@@ -98,7 +98,7 @@ var (
 	supplierSignEntities     = []string{"sg", "hk", "cn"}
 	supplierKybStatuses      = []string{"complete", "partial", "none"}
 	supplierPromptRetentions = []string{"none", "le_30d", "long_term", "unknown"}
-	supplierModelSources     = []string{"official", "official_key", "cloud_resale", "third_party_relay", "self_hosted", "account_pool"}
+	supplierModelSources     = []string{"official", "official_key", "cloud_resale", "self_hosted", "third_party_relay", "account_pool", "mixed_pool"}
 )
 
 // supplierInvalid is a request error the web console can translate.
@@ -759,6 +759,42 @@ func UpdateSupplier(id int, input *Supplier, models []SupplierModel, operatorID 
 			return err
 		}
 		if err := syncSupplierModels(tx, id, normalizedModels); err != nil {
+			return err
+		}
+		before, after = &previous, &current
+		return nil
+	})
+	return before, after, err
+}
+
+// supplierModelEditableFields are the columns a single-row edit may change. The
+// channel binding and the sort order belong to the channel sync, not to this
+// form.
+var supplierModelEditableFields = []string{"model_name", "variant", "source", "discount_pct", "concurrency", "enabled", "tested", "remark", "available_quantity"}
+
+// UpdateSupplierModel replaces the editable fields of one row of a supplier's
+// model list, so an operator can correct a single row without saving the whole
+// supplier form. The row must belong to the supplier.
+func UpdateSupplierModel(supplierID, modelID int, input *SupplierModel) (before *SupplierModel, after *SupplierModel, err error) {
+	normalized, err := normalizeSupplierModels([]SupplierModel{*input})
+	if err != nil {
+		return nil, nil, err
+	}
+	if len(normalized) == 0 || normalized[0].ModelName == "" {
+		return nil, nil, supplierInvalid("Invalid value for {{field}}", map[string]any{"field": "model_name"})
+	}
+	next := normalized[0]
+	err = DB.Transaction(func(tx *gorm.DB) error {
+		var current SupplierModel
+		if err := lockForUpdate(tx).Where("id = ? AND supplier_id = ?", modelID, supplierID).First(&current).Error; err != nil {
+			return err
+		}
+		previous := current
+		current.ModelName, current.Variant, current.Source = next.ModelName, next.Variant, next.Source
+		current.DiscountPct, current.Concurrency = next.DiscountPct, next.Concurrency
+		current.Enabled, current.Tested, current.Remark = next.Enabled, next.Tested, next.Remark
+		current.AvailableQuantity = next.AvailableQuantity
+		if err := tx.Model(&SupplierModel{Id: modelID}).Select(supplierModelEditableFields).Updates(&current).Error; err != nil {
 			return err
 		}
 		before, after = &previous, &current

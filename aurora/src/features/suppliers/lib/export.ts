@@ -17,7 +17,10 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { downloadCsv, toCsvLine } from '@/lib/csv'
-import { SUPPLIER_MODEL_SOURCE_OPTIONS, optionLabel } from '../constants'
+import {
+  SUPPLIER_MODEL_SOURCE_ALL_OPTIONS,
+  optionLabel,
+} from '../constants'
 import type {
   SupplierChannelView,
   SupplierModel,
@@ -55,7 +58,7 @@ function channelText(id: number, name: string | undefined): string {
 }
 
 function sourceText(source: string, t: Translate): string {
-  const label = optionLabel(SUPPLIER_MODEL_SOURCE_OPTIONS, source)
+  const label = optionLabel(SUPPLIER_MODEL_SOURCE_ALL_OPTIONS, source)
   return label ? t(label) : ''
 }
 

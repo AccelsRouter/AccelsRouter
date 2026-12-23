@@ -38,7 +38,7 @@ import {
   recordSupplierModelSearch,
 } from '../api'
 import {
-  SUPPLIER_MODEL_SOURCE_OPTIONS,
+  SUPPLIER_MODEL_SOURCE_ALL_OPTIONS,
   SUPPLIER_MODEL_SOURCE_VARIANTS,
   SUPPLIER_STATUS_OPTIONS,
   SUPPLIER_STATUS_VARIANTS,
@@ -213,7 +213,7 @@ export function SupplierModelCompare() {
                       header: t('Nature'),
                       cell: (row: SupplierModelOffer) => {
                         const label = optionLabel(
-                          SUPPLIER_MODEL_SOURCE_OPTIONS,
+                          SUPPLIER_MODEL_SOURCE_ALL_OPTIONS,
                           row.source
                         )
                         return label ? (

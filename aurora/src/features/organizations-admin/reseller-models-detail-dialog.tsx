@@ -10,7 +10,7 @@ import { Dialog } from '@/components/dialog'
 import { SourceTags } from '@/components/distributor-sources'
 import { EmptyState } from '@/components/empty-state'
 import { LoadingState } from '@/components/loading-state'
-import { SUPPLIER_MODEL_SOURCE_OPTIONS } from '@/features/suppliers/constants'
+import { SUPPLIER_MODEL_SOURCE_ALL_OPTIONS } from '@/features/suppliers/constants'
 import { getResellerModelUpstreams } from './api'
 import type {
   Organization,
@@ -61,7 +61,7 @@ function sourceWholesaleRates(
   modelName: string,
   rates: Record<string, number>
 ) {
-  return SUPPLIER_MODEL_SOURCE_OPTIONS.flatMap(({ value }) => {
+  return SUPPLIER_MODEL_SOURCE_ALL_OPTIONS.flatMap(({ value }) => {
     const ratio = rates['=' + sourceRateKey(modelName, value)]
     return ratio > 0 && ratio <= 2 ? [{ source: value, ratio }] : []
   })

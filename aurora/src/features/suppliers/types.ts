@@ -241,6 +241,21 @@ export interface SupplierModelOffer {
 
 export type SupplierPayload = SupplierFields & { models: SupplierModel[] }
 
+/** The fields a single-row model edit may change; the channel binding belongs to
+ * the channel sync. */
+export type SupplierModelPayload = Pick<
+  SupplierModel,
+  | 'model_name'
+  | 'variant'
+  | 'source'
+  | 'discount_pct'
+  | 'concurrency'
+  | 'enabled'
+  | 'tested'
+  | 'remark'
+  | 'available_quantity'
+>
+
 export type SupplierContractPayload = SupplierContractTerms & {
   business_line: string
   contract_type: string
