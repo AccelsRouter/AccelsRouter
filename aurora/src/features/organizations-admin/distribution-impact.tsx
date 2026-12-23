@@ -14,6 +14,7 @@ import { SourceTags } from '@/components/distributor-sources'
 import { ErrorState } from '@/components/error-state'
 import { LoadingState } from '@/components/loading-state'
 import { getDistributionAlerts, type DistributionImpact } from './api'
+import { distributionPreviewRows } from './distribution-preview'
 
 export function DistributionAlerts(props: {
   state: string
@@ -61,10 +62,7 @@ export function ImpactDialog(props: {
   const locale = toIntlLocale(i18n.resolvedLanguage || i18n.language)
   const [issues, setIssues] = useState(true)
   const impact = props.data
-  const allowed = new Set(impact.allowed)
-  const selected = new Set(impact.selected)
-  const routed = new Set(impact.routed)
-  const below = new Set(impact.below)
+  const rows = distributionPreviewRows(impact, issues)
   const added = new Set(impact.added)
   const removed = new Set(impact.removed)
   const changed = new Set(impact.repriced)
@@ -91,7 +89,7 @@ export function ImpactDialog(props: {
       handleConfirm={props.save}
       title={t('Review distribution changes')}
       confirmText={t('Save')}
-      className='sm:max-w-3xl'
+      className='max-h-[min(90dvh,var(--dialog-available-height))] min-w-0 overflow-y-auto data-[size=default]:max-w-[calc(100%-2rem)] data-[size=default]:sm:max-w-3xl'
       desc={t(
         'Potentially affected distributors and customers: {{children}} / {{customers}}',
         { children: count(impact.children), customers: count(impact.customers) }
@@ -118,39 +116,43 @@ export function ImpactDialog(props: {
         <span>
           {t('Price changes')} · {count(changed.size)}
         </span>
-        <Button size='sm' variant='outline' onClick={() => setIssues(!issues)}>
+        <Button
+          type='button'
+          className='ms-auto'
+          size='sm'
+          variant='outline'
+          onClick={() => setIssues(!issues)}
+        >
           {issues ? t('All models') : t('Only exceptions and changes')}
         </Button>
       </div>
-      <div className='max-h-[48vh] overflow-auto text-sm'>
-        {impact.models.map((name) => {
+      <div
+        key={issues ? 'changes' : 'all'}
+        className='max-h-[48dvh] min-w-0 overflow-auto text-sm'
+      >
+        {!rows.length && (
+          <p className='text-muted-foreground py-4 text-center'>
+            {issues ? t('No changes are listed') : t('No models found')}
+          </p>
+        )}
+        {rows.map((row) => {
+          const { name, cost } = row
           const reasons = []
-          const cost = impact.costs?.[name.toLowerCase()]
-          const rate = impact.rates?.[name]
-          if (selected.has(name) && routed.has(name) && cost?.missing)
-            reasons.push(t('Missing supplier discount'))
-          if (
-            selected.has(name) &&
-            rate != null &&
-            cost?.max != null &&
-            rate * 100 + 1e-8 < cost.max &&
-            !Object.values(impact.source_prices?.[name] ?? {}).some(
-              ([, next]) => next !== rate
-            )
-          )
+          if (row.blocked) reasons.push(t('Blocked by parent'))
+          if (row.unavailable) reasons.push(t('No available channel'))
+          if (row.belowCost) reasons.push(t('Below cost'))
+          if (row.lowRate)
             reasons.push(t('Below the highest supplier discount'))
-          if (!allowed.has(name)) reasons.push(t('Blocked by parent'))
-          if (!selected.has(name)) reasons.push(t('Not selected'))
-          if (!routed.has(name)) reasons.push(t('No available channel'))
-          if (below.has(name)) reasons.push(t('Below cost'))
-          if (
-            issues &&
-            !reasons.length &&
-            !added.has(name) &&
-            !removed.has(name) &&
-            !changed.has(name)
-          )
-            return null
+          let tone = 'text-muted-foreground'
+          if (reasons.length) tone = 'text-destructive'
+          else if (row.missing) tone = 'text-amber-700 dark:text-amber-400'
+          else if (added.has(name))
+            tone = 'text-emerald-700 dark:text-emerald-400'
+          if (row.missing) reasons.push(t('Missing supplier discount'))
+          let status = row.chosen ? t('Available') : t('Not selected')
+          if (removed.has(name) && !row.chosen) status = t('Removed')
+          if (added.has(name)) status = t('Added')
+          if (changed.has(name) && !added.has(name)) status = t('Price changes')
           const local = formatLimitBadges(
             limitToDraft(impact.limits?.[name]),
             t
@@ -163,29 +165,22 @@ export function ImpactDialog(props: {
             <div key={name} className='border-b py-2'>
               <div className='flex flex-wrap justify-between gap-1'>
                 <strong className='break-all'>{name}</strong>
-                <span
-                  className={
-                    reasons.length
-                      ? 'text-destructive'
-                      : 'text-muted-foreground'
-                  }
-                >
-                  {reasons.join(' · ') || t('Available')}
-                </span>
+                <span className={tone}>{reasons.join(' · ') || status}</span>
               </div>
-              <div className='text-muted-foreground text-xs'>
-                {cost?.min != null && cost.max != null && (
+              <div className='text-muted-foreground flex flex-wrap gap-x-3 text-xs'>
+                {row.chosen && cost?.min != null && cost.max != null && (
                   <span>
                     {t('Supplier discount range')}{' '}
                     {formatNumber(cost.min, locale)}% –{' '}
-                    {formatNumber(cost.max, locale)}% ·{' '}
+                    {formatNumber(cost.max, locale)}%
                   </span>
                 )}
-                {added.has(name) && t('Added')}{' '}
-                {removed.has(name) && t('Removed')}{' '}
+                {added.has(name) && reasons.length > 0 && t('Added')}{' '}
+                {removed.has(name) && row.chosen && t('Removed')}{' '}
                 {changed.has(name) && impact.prices[name] && (
                   <span>
-                    {t('Price changes')} ·{' '}
+                    {(reasons.length > 0 || added.has(name)) &&
+                      t('Price changes')}{' '}
                     {impact.prices[name]
                       .map((rate) => formatNumber(rate * 100, locale) + '%')
                       .join(' → ')}
@@ -197,18 +192,19 @@ export function ImpactDialog(props: {
                     limits: parent.join(' · '),
                   })}
               </div>
-              {Object.entries(impact.source_prices?.[name] ?? {}).map(
-                ([source, [previous, next]]) => (
-                  <div
-                    key={source}
-                    className='text-muted-foreground flex items-center gap-2 text-xs'
-                  >
-                    <SourceTags sources={[source]} />
-                    {formatNumber(previous * 100, locale)}% →{' '}
-                    {formatNumber(next * 100, locale)}%
-                  </div>
-                )
-              )}
+              {(row.chosen || changed.has(name)) &&
+                Object.entries(impact.source_prices?.[name] ?? {}).map(
+                  ([source, [previous, next]]) => (
+                    <div
+                      key={source}
+                      className='text-muted-foreground flex flex-wrap items-center gap-x-2 text-xs'
+                    >
+                      <SourceTags sources={[source]} />
+                      {formatNumber(previous * 100, locale)}% →{' '}
+                      {formatNumber(next * 100, locale)}%
+                    </div>
+                  )
+                )}
             </div>
           )
         })}

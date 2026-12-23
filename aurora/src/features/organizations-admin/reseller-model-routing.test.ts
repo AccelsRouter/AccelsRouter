@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { matchesSource } from '../../lib/distributor-sources'
+import { distributionPreviewRows } from './distribution-preview'
 import {
   initialChannels,
   cheapestChannels,
@@ -176,4 +177,71 @@ test('markup covers expensive variants and flags incomplete supplier terms', () 
     base: 100,
     missing: true,
   })
+})
+
+test('distribution review prioritizes edits and only flags problems on selected models', () => {
+  const data = {
+    models: [
+      'inactive',
+      'unchanged',
+      'unavailable',
+      'removed',
+      'new',
+      'repriced',
+    ],
+    allowed: ['unchanged', 'new', 'repriced'],
+    selected: ['unchanged', 'unavailable', 'new', 'repriced'],
+    routed: ['unchanged', 'new', 'repriced'],
+    below: ['inactive', 'unavailable'],
+    added: ['new'],
+    removed: ['removed'],
+    repriced: ['repriced'],
+    costs: { inactive: { min: null, max: null, missing: true } },
+  }
+  const rows = distributionPreviewRows(data, true)
+  assert.deepEqual(
+    rows.map((r) => r.name),
+    ['new', 'removed', 'repriced', 'unavailable']
+  )
+  assert.ok(rows[3].blocked && rows[3].unavailable && rows[3].belowCost)
+  const all = distributionPreviewRows(data, false)
+  assert.deepEqual(
+    all.map((r) => r.name),
+    data.models
+  )
+  for (const row of all.filter((r) => !r.chosen)) {
+    assert.equal(
+      row.blocked ||
+        row.unavailable ||
+        row.belowCost ||
+        row.missing ||
+        row.lowRate,
+      false
+    )
+  }
+})
+test('a catalog without selections has no exceptions and genuine cost warnings stay visible', () => {
+  const data = {
+    models: ['m'],
+    allowed: ['m'],
+    routed: ['m'],
+    selected: null,
+    below: null,
+    added: null,
+    removed: null,
+    repriced: null,
+  }
+  assert.deepEqual(distributionPreviewRows(data, true), [])
+  assert.deepEqual(
+    distributionPreviewRows({ ...data, models: null }, false),
+    []
+  )
+  const active = {
+    ...data,
+    selected: ['m'],
+    rates: { m: 0.75 },
+    costs: { m: { min: 70, max: 90, missing: true } },
+  }
+  const [row] = distributionPreviewRows(active, true)
+  assert.ok(row.missing && row.lowRate)
 })
