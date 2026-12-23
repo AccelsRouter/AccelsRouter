@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/i18n"
 	"github.com/QuantumNous/new-api/middleware"
 	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/setting"
@@ -165,12 +166,13 @@ func InviteSubReseller(c *gin.Context) {
 		}
 		link := strings.TrimRight(base.String(), "/") + "/distributor-invite?code=" + code
 		safeLink := html.EscapeString(link)
-		content := fmt.Sprintf("<p>%s 邀请您注册成为其二级分销商（%s）。</p><p>受邀加入后，模型需由一级分销商逐一配置进价并开放。</p><p><a href=\"%s\">查看邀请并注册</a>。链接 7 天内有效，仅限此邮箱使用一次。</p><p>如果无法点击，请复制链接：<br/>%s</p>", html.EscapeString(p.Name), html.EscapeString(offer.Name), safeLink, safeLink)
+		args := map[string]any{"Parent": html.EscapeString(p.Name), "Name": html.EscapeString(offer.Name), "Link": safeLink, "Percent": offer.Percent}
+		message := i18n.MsgChildInvite
 		if offer.Percent > 0 {
-			// Existing API clients may still send a legacy quoted offer.
-			content = fmt.Sprintf("<p>%s 邀请您注册成为其二级分销商（%s），进价比例为 %d%%。</p><p><a href=\"%s\">查看邀请并注册</a>。链接 7 天内有效，仅限此邮箱使用一次。</p><p>如果无法点击，请复制链接：<br/>%s</p>", html.EscapeString(p.Name), html.EscapeString(offer.Name), offer.Percent, safeLink, safeLink)
+			message = i18n.MsgChildInviteQuoted
 		}
-		if err := common.SendEmail("二级分销商邀请", offer.Email, content); err != nil {
+		content := i18n.T(c, message, args)
+		if err := common.SendEmail(i18n.T(c, i18n.MsgChildInviteSubject), offer.Email, content); err != nil {
 			if cleanup := model.DB.Where("id = ? AND parent_id = ? AND code_hash IS NOT NULL", offer.Id, p.Id).Delete(&model.SubResellerOffer{}).Error; cleanup != nil {
 				common.SysError("distributor invitation cleanup failed: " + cleanup.Error())
 			}
@@ -303,22 +305,22 @@ func ManageDistributor(c *gin.Context) {
 		return
 	}
 	var req struct {
-		ConfirmedSources map[string][]string `json:"confirmed_sources"`
-		Child            int                 `json:"child_id"`
-		Action           string              `json:"action"`
-		Percent          int                 `json:"percent"`
-		Models           map[string]int      `json:"models"`
-		Version          *int64              `json:"config_version"`
-		Reason           string              `json:"reason"`
-		Quota            int                 `json:"quota"`
-		Request          string              `json:"request_id"`
+		ConfirmedSources map[string][]string     `json:"confirmed_sources"`
+		Child            int                     `json:"child_id"`
+		Action           model.DistributorAction `json:"action"`
+		Percent          int                     `json:"percent"`
+		Models           map[string]int          `json:"models"`
+		Version          *int64                  `json:"config_version"`
+		Reason           string                  `json:"reason"`
+		Quota            int                     `json:"quota"`
+		Request          string                  `json:"request_id"`
 	}
 	if c.ShouldBindJSON(&req) != nil {
 		distributorFailure(c, model.ErrDistributor)
 		return
 	}
 	parent, child := org.Id, req.Child
-	if req.Action == model.DistributorActionWalletDirect || req.Action == model.DistributorActionWalletGrant || req.Action == model.DistributorActionAccept || req.Action == model.DistributorActionDecline || req.Action == model.DistributorActionAcceptModels || req.Action == model.DistributorActionDeclineModels {
+	if req.Action.ByChild() {
 		parent, child = org.ParentResellerId, org.Id
 		if parent <= 0 {
 			distributorFailure(c, model.ErrDistributor)
@@ -328,7 +330,7 @@ func ManageDistributor(c *gin.Context) {
 		distributorFailure(c, model.ErrDistributor)
 		return
 	}
-	if req.Action == "reclaim" {
+	if req.Action == model.DistributorActionReclaim {
 		if err := model.ChangeChildCredit(parent, child, c.GetInt("id"), req.Quota, req.Request, true, req.Reason); err != nil {
 			distributorFailure(c, err)
 			return
@@ -338,38 +340,35 @@ func ManageDistributor(c *gin.Context) {
 			distributorFailure(c, model.ErrDistributor)
 			return
 		}
-		if req.Action == model.DistributorActionPrice || req.Action == model.DistributorActionAccept {
+		quote := model.DistributorQuote{Percent: req.Models}
+		globalRate := req.Action == model.DistributorActionPrice || req.Action == model.DistributorActionAccept
+		modelRates := req.Action == model.DistributorActionModels || req.Action == model.DistributorActionAcceptModels
+		if globalRate || modelRates {
 			p, err := model.GetOrganizationById(parent)
-			if err != nil {
-				distributorFailure(c, err)
+			if err != nil || p == nil {
+				distributorFailure(c, model.ErrDistributor)
 				return
 			}
 			sub, err := model.GetOrganizationById(child)
-			if err != nil {
-				distributorFailure(c, err)
-				return
-			}
-			if sub == nil || sub.ParentResellerId != parent || sub.ModelScope == model.OrgModelScopeQuoted || !distributorQuoteAvailable(p, sub, req.Percent) {
+			if err != nil || sub == nil || sub.ParentResellerId != parent {
 				distributorFailure(c, model.ErrDistributor)
 				return
 			}
-		}
-		quote := model.DistributorQuote{Percent: req.Models}
-		if req.Action == model.DistributorActionModels || req.Action == model.DistributorActionAcceptModels {
-			p, err := model.GetOrganizationById(parent)
-			sub, subErr := model.GetOrganizationById(child)
-			if err != nil || subErr != nil || p == nil || sub == nil || sub.ParentResellerId != parent {
-				distributorFailure(c, model.ErrDistributor)
-				return
-			}
-			quote.Catalog, quote.Sources, err = childQuoteCatalog(p, sub)
-			if err == nil && req.Action == model.DistributorActionModels && !sourcesConfirmed(slices.Collect(maps.Keys(req.Models)), quote.Sources, req.ConfirmedSources) {
-				common.ApiErrorT(c, "Settings changed. Reload before saving.")
-				return
-			}
-			if err != nil {
-				distributorFailure(c, err)
-				return
+			if globalRate {
+				if sub.ModelScope == model.OrgModelScopeQuoted || !distributorQuoteAvailable(p, sub, req.Percent) {
+					distributorFailure(c, model.ErrDistributor)
+					return
+				}
+			} else {
+				quote.Catalog, quote.Sources, err = childQuoteCatalog(p, sub)
+				if err == nil && req.Action == model.DistributorActionModels && !sourcesConfirmed(slices.Collect(maps.Keys(req.Models)), quote.Sources, req.ConfirmedSources) {
+					common.ApiErrorT(c, "Settings changed. Reload before saving.")
+					return
+				}
+				if err != nil {
+					distributorFailure(c, err)
+					return
+				}
 			}
 		}
 		if err := model.ChangeDistributorTerms(parent, child, c.GetInt("id"), req.Action, req.Percent, *req.Version, req.Reason, quote); err != nil {

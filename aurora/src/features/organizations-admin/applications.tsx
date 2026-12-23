@@ -268,7 +268,11 @@ export function ApplicationsPanel() {
         </div>
       )}
 
-      <ReviewDialog review={reviewApp} onClose={() => setReviewApp(null)} />
+      <ReviewDialog
+        key={reviewApp ? `${reviewApp.app.id}:${reviewApp.mode}` : 'closed'}
+        review={reviewApp}
+        onClose={() => setReviewApp(null)}
+      />
     </div>
   )
 }
@@ -290,7 +294,6 @@ function ReviewDialog(props: {
   const [wholesaleValid, setWholesaleValid] = useState(true)
   const [note, setNote] = useState('')
   const [confirmOpen, setConfirmOpen] = useState(false)
-  const [loadedKey, setLoadedKey] = useState<string | null>(null)
 
   const wholesaleCount = Object.keys(wholesaleRatios).length
 
@@ -300,15 +303,6 @@ function ReviewDialog(props: {
     enabled: !!review && isApprove && !isManagement,
     staleTime: 60_000,
   })
-
-  const key = review ? `${review.app.id}:${review.mode}` : null
-  if (review && key !== loadedKey) {
-    setLoadedKey(key)
-    setPriceGroup('')
-    setWholesaleRatios({})
-    setWholesaleValid(true)
-    setNote('')
-  }
 
   const mutation = useMutation({
     mutationFn: () => {
@@ -337,7 +331,6 @@ function ReviewDialog(props: {
       queryClient.invalidateQueries({ queryKey: ['admin-org-applications'] })
       queryClient.invalidateQueries({ queryKey: ['admin-organizations'] })
       setConfirmOpen(false)
-      setLoadedKey(null)
       props.onClose()
     },
     onError: (e) => toast.error(e instanceof Error ? e.message : String(e)),
@@ -416,7 +409,6 @@ function ReviewDialog(props: {
                 {t('Per-model wholesale ratios')}
               </Label>
               <ModelRatioRows
-                key={key ?? 'none'}
                 initial={{}}
                 maxRatio={2}
                 onChange={(map, valid) => {

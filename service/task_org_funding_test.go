@@ -8,6 +8,7 @@ import (
 	"github.com/QuantumNous/new-api/i18n"
 	"github.com/QuantumNous/new-api/model"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
+	"github.com/QuantumNous/new-api/relaykit/types"
 	"github.com/gin-gonic/gin"
 	"github.com/glebarez/sqlite"
 	"github.com/stretchr/testify/assert"
@@ -435,6 +436,7 @@ func TestDirectPayCustomerLeavesResellerWalletAlone(t *testing.T) {
 }
 
 func TestTwoTierFunding(t *testing.T) {
+	require.NoError(t, i18n.Init())
 	db := orgFundingTestDB(t)
 	require.NoError(t, db.Create(&[]model.Organization{
 		{Id: 1, Name: "parent", Type: model.OrgTypeReseller, Status: model.OrgStatusActive, WalletQuota: 1000},
@@ -509,7 +511,7 @@ func TestTwoTierFunding(t *testing.T) {
 			err := f.PreConsume(quota)
 			require.Error(t, err)
 			assert.Equal(t, id, f.failedOrgID)
-			assert.Equal(t, 403, orgReserveError(err).StatusCode)
+			assert.Equal(t, 403, orgReserveError(i18n.LangEn, err).StatusCode)
 			if id == 3 {
 				assert.ErrorIs(t, err, errOrgWalletInsufficient)
 			} else {
@@ -569,6 +571,14 @@ func TestTwoTierWorkspacePricing(t *testing.T) {
 	assert.Equal(t, 0.6, snapshot.ParentRatio)
 	assert.Equal(t, 0.8, snapshot.WholesaleRatio)
 	assert.Equal(t, 0.9, snapshot.DiscountRatio)
+	require.NoError(t, db.Model(&model.Organization{}).Where("id = ?", 2).Update("allowed_models", `["other"]`).Error)
+	model.InvalidateTokenWorkspaceCache(token)
+	_, denied := tryOrgBillingSession(c, info, 0)
+	require.NotNil(t, denied)
+	assert.Equal(t, 403, denied.StatusCode)
+	assert.Equal(t, types.ErrorCodeAccessDenied, denied.GetErrorCode())
+	assert.Contains(t, denied.Error(), i18n.T(c, i18n.MsgOrgModelDenied))
+	require.NoError(t, db.Model(&model.Organization{}).Where("id = ?", 2).Update("allowed_models", "").Error)
 	require.NoError(t, db.Model(&model.Organization{}).Where("id = ?", 3).Update("funding_mode", model.OrgFundingDirect).Error)
 	for _, id := range []int{1, 2, 3} {
 		require.NoError(t, db.Model(&model.Organization{}).Where("id = ?", id).Update("status", model.OrgStatusSuspended).Error)
@@ -663,4 +673,27 @@ func TestTwoTierWorkspacePricing(t *testing.T) {
 	require.NoError(t, OrgWalletFundingFromSnapshot(own.Snapshot()).Refund())
 	require.NoError(t, db.First(&child, 2).Error)
 	assert.Equal(t, 100, child.DirectQuota)
+}
+
+func TestTaskBudgetMonth(t *testing.T) {
+	db := orgFundingTestDB(t)
+	org := model.Organization{Name: "rollover", Type: model.OrgTypeEnterprise, Status: model.OrgStatusActive, WalletQuota: 1000}
+	require.NoError(t, db.Create(&org).Error)
+	account := model.OrgAccount{OrgId: org.Id, UserId: 7}
+	require.NoError(t, db.Create(&account).Error)
+	funding := &OrgWalletFunding{orgId: org.Id, userId: 7, discountRatio: 1, budgetPeriod: "202501"}
+	require.NoError(t, funding.PreConsume(100))
+	snapshot := funding.Snapshot()
+	require.Equal(t, model.BudgetPeriod("202501"), snapshot.BudgetPeriod)
+	require.NoError(t, db.Model(&account).Updates(map[string]any{"period_key": "202502", "period_spend": 24}).Error)
+	restored := OrgWalletFundingFromSnapshot(snapshot)
+	require.NoError(t, restored.Settle(25))
+	require.NoError(t, restored.Refund())
+	require.NoError(t, db.First(&org, org.Id).Error)
+	assert.Equal(t, 1000, org.WalletQuota)
+	require.NoError(t, db.First(&account, account.Id).Error)
+	assert.Equal(t, "202502", account.PeriodKey)
+	assert.EqualValues(t, 24, account.PeriodSpend)
+	snapshot.BudgetPeriod = ""
+	assert.Equal(t, model.BudgetPeriod("202501"), taskOrgFundingAt(snapshot, 100, 1735689600).budgetPeriod)
 }

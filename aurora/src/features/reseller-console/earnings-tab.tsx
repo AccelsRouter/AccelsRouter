@@ -9,7 +9,6 @@ import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { toIntlLocale } from '@/i18n/languages'
 import { Loader2 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
-import { formatQuotaWithCurrency } from '@/lib/currency'
 import { formatNumber } from '@/lib/format'
 import { Badge } from '@/components/ui/badge'
 import { ErrorState } from '@/components/error-state'
@@ -26,16 +25,9 @@ import {
   payoutMethodLabel,
   settlementAdjustmentLabel,
 } from '@/features/reconciliation/finance-api'
+import { day, quota } from '@/features/reconciliation/settlement-fields'
 import { StatementExport } from './statement-export'
 import { StatementPager } from './statement-pager'
-
-function quota(value: number): string {
-  return formatQuotaWithCurrency(value, { digitsLarge: 2, digitsSmall: 4 })
-}
-
-function day(unixSec: number): string {
-  return unixSec ? new Date(unixSec * 1000).toLocaleDateString() : '-'
-}
 
 function statusBadge(
   status: ResellerSettlementItem['status'],
@@ -47,7 +39,13 @@ function statusBadge(
   return <Badge variant='outline'>{t('Held')}</Badge>
 }
 
-export function EarningsTab() {
+export function EarningsTab({
+  userId,
+  orgId,
+}: {
+  userId: number
+  orgId: number
+}) {
   const { t } = useTranslation()
   const {
     data: earnings,
@@ -55,7 +53,7 @@ export function EarningsTab() {
     isError,
     refetch,
   } = useQuery({
-    queryKey: ['reseller-earnings'],
+    queryKey: ['reseller-earnings', userId, orgId, 'reseller'],
     queryFn: getResellerEarnings,
   })
   if (isError) return <ErrorState onRetry={() => void refetch()} />
@@ -124,24 +122,36 @@ export function EarningsTab() {
     </div>
   )
 }
-export function SettlementTab() {
+export function SettlementTab({
+  userId,
+  orgId,
+}: {
+  userId: number
+  orgId: number
+}) {
   const { t, i18n } = useTranslation()
   const locale = toIntlLocale(i18n.resolvedLanguage || i18n.language)
   const [closedPage, setClosedPage] = useState(1)
   const closed = useQuery({
-    queryKey: ['reseller-settlements', closedPage],
+    queryKey: ['reseller-settlements', userId, orgId, 'reseller', closedPage],
     placeholderData: keepPreviousData,
     queryFn: () => listResellerSettlements(closedPage),
   })
   const [changesPage, setChangesPage] = useState(1)
   const changes = useQuery({
-    queryKey: ['reseller-settlement-adjustments', changesPage],
+    queryKey: [
+      'reseller-settlement-adjustments',
+      userId,
+      orgId,
+      'reseller',
+      changesPage,
+    ],
     placeholderData: keepPreviousData,
     queryFn: () => listResellerSettlementAdjustments(changesPage),
   })
   const [paymentsPage, setPaymentsPage] = useState(1)
   const payments = useQuery({
-    queryKey: ['reseller-payouts', paymentsPage],
+    queryKey: ['reseller-payouts', userId, orgId, 'reseller', paymentsPage],
     placeholderData: keepPreviousData,
     queryFn: () => listResellerPayouts(paymentsPage),
   })

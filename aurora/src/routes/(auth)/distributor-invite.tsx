@@ -23,7 +23,7 @@ import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import { useAuthStore } from '@/stores/auth-store'
 import { clearAuthenticatedClientState } from '@/lib/auth-session'
-import { formatTimestamp } from '@/lib/format'
+import { formatTimestamp, formatPercent } from '@/lib/format'
 import { Button } from '@/components/ui/button'
 import { logout } from '@/features/auth/api'
 import { AuthLayout } from '@/features/auth/auth-layout'
@@ -109,7 +109,7 @@ function DistributorInvite() {
                   <dt className='text-muted-foreground'>
                     {t('Purchase rate')}
                   </dt>
-                  <dd>{preview.data.percent}%</dd>
+                  <dd>{formatPercent(preview.data.percent)}</dd>
                 </div>
               ) : (
                 <div>

@@ -623,22 +623,30 @@ func customerOfferCatalog(reseller *model.Organization, group string) ([]string,
 	if group == "" {
 		group = "default"
 	}
-	var parentRates map[string]float64
-	var parentScope map[string]bool
+	var parent *model.Organization
 	if reseller.ParentResellerId > 0 {
-		parent, err := model.GetOrganizationById(reseller.ParentResellerId)
+		var err error
+		parent, err = model.GetOrganizationById(reseller.ParentResellerId)
 		if err != nil {
 			return nil, nil, false, err
 		}
+	}
+	channels, err := model.DistributorChannels(distributorRouting(reseller), []string{group})
+	if err != nil {
+		return nil, nil, false, err
+	}
+	return customerOfferFloors(reseller, parent, channels, nil)
+}
+
+func customerOfferFloors(reseller, parent *model.Organization, channels map[string][]int, audit *model.DistributorAuditCatalog) ([]string, map[string]float64, bool, error) {
+	var parentRates map[string]float64
+	var parentScope map[string]bool
+	if reseller.ParentResellerId > 0 {
 		if parent == nil || parent.Type != model.OrgTypeReseller || parent.ParentResellerId != 0 {
 			return nil, nil, false, model.ErrDistributor
 		}
 		parentRates = model.ParseWholesaleRatios(parent.WholesaleRatios)
 		parentScope = parent.AllowedModelSet()
-	}
-	channels, err := model.DistributorChannels(distributorRouting(reseller), []string{group})
-	if err != nil {
-		return nil, nil, false, err
 	}
 	names := model.OfferableCatalog(slices.Sorted(maps.Keys(channels)), reseller.AllowedModelSet())
 	buy := model.ParseWholesaleRatios(reseller.WholesaleRatios)
@@ -652,9 +660,15 @@ func customerOfferCatalog(reseller *model.Organization, group string) ([]string,
 	if parentRates == nil && !hasSourceRates {
 		return names, buy, false, nil
 	}
-	pricing, err := model.DistributorPricing(channels, names)
-	if err != nil {
-		return nil, nil, false, err
+	var routes model.DistributorChannelSources
+	if audit != nil {
+		routes = audit.Sources(channels, names)
+	} else {
+		pricing, err := model.DistributorPricing(channels, names)
+		if err != nil {
+			return nil, nil, false, err
+		}
+		routes = pricing.Routes
 	}
 	floors := maps.Clone(buy)
 	catalog := make([]string, 0, len(names))
@@ -663,7 +677,7 @@ func customerOfferCatalog(reseller *model.Organization, group string) ([]string,
 		if !model.ModelAllowedBy(parentScope, name, "") {
 			continue
 		}
-		floor, ok := pricing.Routes.RetailFloor(name, buy, parentRates)
+		floor, ok := routes.RetailFloor(name, buy, parentRates)
 		if !ok {
 			unavailable = true
 			continue

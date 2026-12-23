@@ -80,6 +80,7 @@ export function ResellerConsole(props: { initialTab?: string }) {
 
   const { data: self, isLoading } = useQuery({
     queryKey: ['reseller-self', user?.id],
+    enabled: !!user?.id,
     queryFn: getResellerSelf,
     staleTime: 60_000,
   })
@@ -117,9 +118,9 @@ export function ResellerConsole(props: { initialTab?: string }) {
     !context.data.is_reseller_customer &&
     context.data.org_funding_mode !== 'direct'
   const balances = useQuery({
-    queryKey: ['reseller-wallet', user?.id],
+    queryKey: ['reseller-wallet', user?.id, self?.id],
     queryFn: getResellerWallet,
-    enabled: wallet && !paused,
+    enabled: wallet && !!self && !paused,
   })
   return (
     <SectionPageLayout>
@@ -168,12 +169,12 @@ export function ResellerConsole(props: { initialTab?: string }) {
           <div className='flex h-40 items-center justify-center'>
             <Loader2 className='text-muted-foreground h-5 w-5 animate-spin' />
           </div>
-        ) : !self || !isReseller ? (
+        ) : !user || !self || !isReseller ? (
           // Not a reseller yet: offer the reseller application flow (reviewed by
           // an administrator) instead of a dead-end placeholder.
           <ApplyPanel fixedType='reseller' />
         ) : (
-          <div className='flex flex-col gap-5'>
+          <div key={`${user?.id}:${self.id}`} className='flex flex-col gap-5'>
             <div className='flex flex-wrap items-center gap-2 text-sm'>
               <span className='font-medium'>{self.name}</span>
               <Badge variant={paused ? 'destructive' : 'outline'}>
@@ -269,11 +270,13 @@ export function ResellerConsole(props: { initialTab?: string }) {
             )}
             {tab === 'earnings' && (
               <>
-                <EarningsRange id={self.id} />
-                {earnings && <EarningsTab />}
+                <EarningsRange id={self.id} userId={user.id} />
+                {earnings && <EarningsTab userId={user.id} orgId={self.id} />}
               </>
             )}
-            {tab === 'settlements' && earnings && <SettlementTab />}
+            {tab === 'settlements' && earnings && (
+              <SettlementTab userId={user.id} orgId={self.id} />
+            )}
             {tab === 'customers' && (
               <div className='flex flex-col gap-6'>
                 <CustomersTab
@@ -317,7 +320,9 @@ export function ResellerConsole(props: { initialTab?: string }) {
                   queryKey='reseller-ledger'
                   selfOrgId={self.id}
                 />
-                {self.direct_pay_enabled && !paused && <CustomerPayments />}
+                {self.direct_pay_enabled && !paused && (
+                  <CustomerPayments userId={user.id} orgId={self.id} />
+                )}
               </div>
             )}
             {tab === 'audit' && (

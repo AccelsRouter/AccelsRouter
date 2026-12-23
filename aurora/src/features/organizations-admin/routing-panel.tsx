@@ -30,6 +30,8 @@ import { Checkbox } from '@/components/ui/checkbox'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Switch } from '@/components/ui/switch'
+import { ErrorState } from '@/components/error-state'
+import { LoadingState } from '@/components/loading-state'
 import { getChannelTypeConfig } from '@/features/channels/lib/channel-type-config'
 import { updateSystemOption } from '@/features/system-settings/api'
 import {
@@ -38,6 +40,7 @@ import {
   setResellerRouting,
 } from './api'
 import type {
+  ResellerRouting,
   RoutingDraft,
   Organization,
   ResellerRoutingChannel,
@@ -97,7 +100,7 @@ function rulesFromMatrix(
   return out
 }
 
-export function RoutingPanel(props: {
+type RoutingPanelProps = {
   org: Organization
   // The reseller's offerable models as currently edited in the pricing tab
   // (empty = unrestricted). Drives the live served/unserved lists.
@@ -118,7 +121,44 @@ export function RoutingPanel(props: {
   // can place the offerable-model and discount editors there: channels →
   // models → discounts → matrix (the matrix only lists offerable models).
   middle?: ReactNode
-}) {
+}
+export function RoutingPanel(props: RoutingPanelProps) {
+  const org = props.org
+  const routingQuery = useQuery({
+    queryKey: ['reseller-routing', org.id],
+    queryFn: () => getResellerRouting(org.id),
+  })
+  const channelsQuery = useQuery({
+    queryKey: ['reseller-routing-channels', org.id],
+    queryFn: () => listResellerRoutingChannels(org.id),
+    staleTime: 60_000,
+  })
+
+  if (!routingQuery.data) {
+    if (routingQuery.isError)
+      return <ErrorState onRetry={() => void routingQuery.refetch()} />
+    return <LoadingState />
+  }
+  return (
+    <RoutingEditor
+      key={org.id}
+      {...props}
+      cfg={routingQuery.data}
+      channelsQuery={channelsQuery}
+    />
+  )
+}
+
+function RoutingEditor(
+  props: RoutingPanelProps & {
+    cfg: ResellerRouting
+    channelsQuery: import('@tanstack/react-query').UseQueryResult<
+      ResellerRoutingChannel[]
+    >
+  }
+) {
+  const { cfg, channelsQuery } = props
+
   const { t } = useTranslation()
   const queryClient = useQueryClient()
   const org = props.org
@@ -130,20 +170,12 @@ export function RoutingPanel(props: {
   // as "disabled".
   const globallyDisabled = status?.reseller_routing_enabled === false
 
-  const routingQuery = useQuery({
-    queryKey: ['reseller-routing', org.id],
-    queryFn: () => getResellerRouting(org.id),
-  })
-  const channelsQuery = useQuery({
-    queryKey: ['reseller-routing-channels', org.id],
-    queryFn: () => listResellerRoutingChannels(org.id),
-    staleTime: 60_000,
-  })
-
-  const [channelIds, setChannelIds] = useState<number[]>([])
-  const [fallback, setFallback] = useState(false)
-  const [affinity, setAffinity] = useState(true)
-  const [matrix, setMatrix] = useState<Matrix>({})
+  const [channelIds, setChannelIds] = useState<number[]>(cfg.channel_ids ?? [])
+  const [fallback, setFallback] = useState(cfg.fallback)
+  const [affinity, setAffinity] = useState(!cfg.affinity_off)
+  const [matrix, setMatrix] = useState<Matrix>(() =>
+    matrixFromRules(cfg.rules ?? [])
+  )
   const [newModel, setNewModel] = useState('')
   // Inline model picker (search + multi-select over the effective models).
   // Deliberately not a nested dialog/popover: overlays inside this dialog have
@@ -151,18 +183,6 @@ export function RoutingPanel(props: {
   const [pickerOpen, setPickerOpen] = useState(false)
   const [pickerQuery, setPickerQuery] = useState('')
   const [pickerSelected, setPickerSelected] = useState<string[]>([])
-
-  // A background refetch must not replace an unsaved matrix.
-  const [loadedOrg, setLoadedOrg] = useState<number>()
-  const cfg = routingQuery.data
-  if (cfg && loadedOrg !== org.id) {
-    setLoadedOrg(org.id)
-    setChannelIds(cfg.channel_ids ?? [])
-    setFallback(cfg.fallback)
-    setAffinity(!cfg.affinity_off)
-    setMatrix(matrixFromRules(cfg.rules ?? []))
-    setNewModel('')
-  }
 
   const channelById = useMemo(() => {
     const m = new Map<number, ResellerRoutingChannel>()
@@ -257,7 +277,7 @@ export function RoutingPanel(props: {
   const publish = props.onDraftChange
   useEffect(() => {
     if (!publish) return
-    if (loadedOrg !== org.id || !cfg) {
+    if (!channelsLoaded) {
       publish(null)
       return
     }
@@ -268,7 +288,7 @@ export function RoutingPanel(props: {
       affinity_off: !affinity,
     })
     return () => publish(null)
-  }, [publish, loadedOrg, org.id, cfg, channelIds, matrix, fallback, affinity])
+  }, [publish, channelsLoaded, channelIds, matrix, fallback, affinity])
 
   const switchMutation = useMutation({
     mutationFn: (next: boolean) =>
@@ -400,7 +420,9 @@ export function RoutingPanel(props: {
     })
   }
 
-  const loading = routingQuery.isLoading || channelsQuery.isLoading
+  if (channelsQuery.isError && !channelsLoaded)
+    return <ErrorState onRetry={() => void channelsQuery.refetch()} />
+  const loading = channelsQuery.isLoading
 
   return (
     <div className='flex flex-col gap-5'>

@@ -638,20 +638,32 @@ func DecreaseOrgQuota(orgId int, quota int) error {
 // Periodic budget counters (hard enforcement, cross-DB safe)
 // ---------------------------------------------------------------------------
 
+// BudgetPeriod pins a wallet reservation to its UTC accounting month.
+// Only one monthly counter is retained. Never roll it back for a late task.
+type BudgetPeriod string
+
+func CurrentBudgetPeriod() BudgetPeriod { return BudgetPeriod(currentPeriodKey()) }
+
+func (month BudgetPeriod) key() string {
+	if month == "" {
+		return currentPeriodKey()
+	}
+	return string(month)
+}
+
 func currentPeriodKey() string {
 	return time.Now().UTC().Format("200601")
 }
 
 // rollPeriodIfNeeded atomically resets the spend counter when the stored
-// period differs from the current one. The guarded WHERE makes concurrent
+// period predates the reservation month. The guarded WHERE makes concurrent
 // rollovers collapse into a single reset.
-func rollPeriodIfNeeded(table string, where string, args []interface{}, storedKey string) error {
-	period := currentPeriodKey()
-	if storedKey == period {
+func rollPeriodIfNeeded(table string, where string, args []any, storedKey, period string) error {
+	if storedKey >= period {
 		return nil
 	}
-	q := DB.Table(table).Where(where+" AND period_key = ?", append(append([]interface{}{}, args...), storedKey)...)
-	return q.Updates(map[string]interface{}{"period_key": period, "period_spend": 0}).Error
+	q := DB.Table(table).Where(where+" AND period_key = ?", append(append([]any{}, args...), storedKey)...)
+	return q.Updates(map[string]any{"period_key": period, "period_spend": 0}).Error
 }
 
 // AddOrgAccountSpend adds quota to the member's monthly counter, enforcing the
@@ -662,6 +674,12 @@ func rollPeriodIfNeeded(table string, where string, args []interface{}, storedKe
 // already consumed, so the counter must record the spend even past the budget
 // (the budget then blocks FUTURE requests instead of dropping the debt).
 func AddOrgAccountSpend(orgId, userId, quota int, enforceBudget bool) (bool, error) {
+	return CurrentBudgetPeriod().AddOrgAccountSpend(orgId, userId, quota, enforceBudget)
+}
+
+func (month BudgetPeriod) AddOrgAccountSpend(orgId, userId, quota int, enforceBudget bool) (bool, error) {
+	period := month.key()
+
 	if quota <= 0 {
 		return true, nil
 	}
@@ -674,10 +692,10 @@ func AddOrgAccountSpend(orgId, userId, quota int, enforceBudget bool) (bool, err
 		}
 		return false, err
 	}
-	if err := rollPeriodIfNeeded("org_accounts", "org_id = ? AND user_id = ?", []interface{}{orgId, userId}, acc.PeriodKey); err != nil {
+	if err := rollPeriodIfNeeded("org_accounts", "org_id = ? AND user_id = ?", []any{orgId, userId}, acc.PeriodKey, period); err != nil {
 		return false, err
 	}
-	period := currentPeriodKey()
+
 	q := DB.Model(&OrgAccount{}).Where("org_id = ? AND user_id = ? AND period_key = ?", orgId, userId, period)
 	if enforceBudget {
 		q = q.Where("monthly_budget = 0 OR period_spend + ? <= monthly_budget", quota)
@@ -689,17 +707,29 @@ func AddOrgAccountSpend(orgId, userId, quota int, enforceBudget bool) (bool, err
 // ReduceOrgAccountSpend returns quota to the member counter on refund or
 // negative settle. Floors at zero (CASE keeps it cross-DB portable).
 func ReduceOrgAccountSpend(orgId, userId, quota int) error {
+	return CurrentBudgetPeriod().ReduceOrgAccountSpend(orgId, userId, quota)
+}
+
+func (month BudgetPeriod) ReduceOrgAccountSpend(orgId, userId, quota int) error {
+	period := month.key()
+
 	if quota <= 0 {
 		return nil
 	}
 	return DB.Model(&OrgAccount{}).
-		Where("org_id = ? AND user_id = ? AND period_key = ?", orgId, userId, currentPeriodKey()).
+		Where("org_id = ? AND user_id = ? AND period_key = ?", orgId, userId, period).
 		Update("period_spend", gorm.Expr("CASE WHEN period_spend >= ? THEN period_spend - ? ELSE 0 END", quota, quota)).Error
 }
 
 // AddWorkspaceSpend / ReduceWorkspaceSpend mirror the account counters for
 // the workspace the request's token belongs to.
 func AddWorkspaceSpend(workspaceId, quota int, enforceBudget bool) (bool, error) {
+	return CurrentBudgetPeriod().AddWorkspaceSpend(workspaceId, quota, enforceBudget)
+}
+
+func (month BudgetPeriod) AddWorkspaceSpend(workspaceId, quota int, enforceBudget bool) (bool, error) {
+	period := month.key()
+
 	if quota <= 0 || workspaceId == 0 {
 		return true, nil
 	}
@@ -710,10 +740,10 @@ func AddWorkspaceSpend(workspaceId, quota int, enforceBudget bool) (bool, error)
 	if enforceBudget && ws.Status == OrgStatusSuspended {
 		return false, nil
 	}
-	if err := rollPeriodIfNeeded("workspaces", "id = ?", []interface{}{workspaceId}, ws.PeriodKey); err != nil {
+	if err := rollPeriodIfNeeded("workspaces", "id = ?", []any{workspaceId}, ws.PeriodKey, period); err != nil {
 		return false, err
 	}
-	q := DB.Model(&Workspace{}).Where("id = ? AND period_key = ?", workspaceId, currentPeriodKey())
+	q := DB.Model(&Workspace{}).Where("id = ? AND period_key = ?", workspaceId, period)
 	if enforceBudget {
 		q = q.Where("monthly_budget = 0 OR period_spend + ? <= monthly_budget", quota)
 	}
@@ -722,11 +752,17 @@ func AddWorkspaceSpend(workspaceId, quota int, enforceBudget bool) (bool, error)
 }
 
 func ReduceWorkspaceSpend(workspaceId, quota int) error {
+	return CurrentBudgetPeriod().ReduceWorkspaceSpend(workspaceId, quota)
+}
+
+func (month BudgetPeriod) ReduceWorkspaceSpend(workspaceId, quota int) error {
+	period := month.key()
+
 	if quota <= 0 || workspaceId == 0 {
 		return nil
 	}
 	return DB.Model(&Workspace{}).
-		Where("id = ? AND period_key = ?", workspaceId, currentPeriodKey()).
+		Where("id = ? AND period_key = ?", workspaceId, period).
 		Update("period_spend", gorm.Expr("CASE WHEN period_spend >= ? THEN period_spend - ? ELSE 0 END", quota, quota)).Error
 }
 

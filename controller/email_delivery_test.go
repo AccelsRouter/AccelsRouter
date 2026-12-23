@@ -426,7 +426,9 @@ func TestInvitedDistributorRegistrationRequiresEmailAndJoinsAtomically(t *testin
 	})
 	sendInvite := func() *httptest.ResponseRecorder {
 		rec := httptest.NewRecorder()
-		inviteEngine.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/reseller/children", strings.NewReader(`{"email":"delivery@example.org","name":"Delivery Secondary"}`)))
+		request := httptest.NewRequest(http.MethodPost, "/api/reseller/children", strings.NewReader(`{"email":"delivery@example.org","name":"Delivery Secondary"}`))
+		request.Header.Set("Accept-Language", "zh-CN")
+		inviteEngine.ServeHTTP(rec, request)
 		return rec
 	}
 	assert.Contains(t, sendInvite().Body.String(), `"success":false`)

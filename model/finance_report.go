@@ -1,6 +1,8 @@
 package model
 
 import (
+	"cmp"
+	"slices"
 	"sort"
 	"time"
 
@@ -571,7 +573,7 @@ func financeMargins(from, to int64) ([]FinanceMargin, error) {
 	for _, r := range rows {
 		out = append(out, *r)
 	}
-	sort.Slice(out, func(i, j int) bool { return out[i].Model < out[j].Model })
+	slices.SortFunc(out, func(a, b FinanceMargin) int { return cmp.Compare(a.Model, b.Model) })
 	return out, nil
 }
 

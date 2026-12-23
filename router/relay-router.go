@@ -17,7 +17,7 @@ func SetRelayRouter(router *gin.Engine) {
 	router.Use(middleware.DecompressRequestMiddleware())
 	router.Use(middleware.BodyStorageCleanup()) // 清理请求体存储
 	router.Use(middleware.StatsMiddleware())
-	router.Use(middleware.UsageBodyStructure()) // Fork: dev-only body structure diagnostics.
+	router.Use(middleware.UsageBodyStructure()) // Fork: per-key opt-in body structure diagnostics.
 	// https://platform.openai.com/docs/api-reference/introduction
 	modelsRouter := router.Group("/v1/models")
 	modelsRouter.Use(middleware.RouteTag("relay"))

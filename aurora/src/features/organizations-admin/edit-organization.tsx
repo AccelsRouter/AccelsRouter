@@ -68,40 +68,43 @@ import type {
 // Tabs of the reseller edit dialog; enterprise orgs keep the single form.
 export type EditTab = 'basics' | 'reseller' | 'scope' | 'permissions'
 
-export function EditOrgDialog(props: {
+type EditOrgProps = {
   org: Organization | null
   onClose: () => void
   onSaved: () => void
-}) {
+}
+export function EditOrgDialog(props: EditOrgProps) {
+  if (!props.org) return null
+  return <OrganizationForm key={props.org.id} {...props} org={props.org} />
+}
+
+function OrganizationForm(props: EditOrgProps & { org: Organization }) {
   const { t } = useTranslation()
   const queryClient = useQueryClient()
   const org = props.org
   const [resellerMode, setResellerMode] = useState<'model' | 'channel'>('model')
   const [pickerDraft, setPickerDraft] =
     useState<ResellerModelPickerDraft | null>(null)
-  const [offerableDialogOpen, setOfferableDialogOpen] = useState(false)
-  const [name, setName] = useState('')
-  const [priceGroup, setPriceGroup] = useState('')
-  const [status, setStatus] = useState<OrgStatus>('active')
-  const [remark, setRemark] = useState('')
+  const [name, setName] = useState(org.name)
+  const [priceGroup, setPriceGroup] = useState(org.price_group)
+  const [status, setStatus] = useState<OrgStatus>(org.status)
+  const [remark, setRemark] = useState(org.remark)
   const [wholesaleRatios, setWholesaleRatios] = useState<
     Record<string, number>
-  >({})
+  >(org.wholesale_ratios ?? {})
   const [wholesaleValid, setWholesaleValid] = useState(true)
-  // What the wholesale-ratio rows are (re)seeded from: the org's saved map,
-  // or the pruned map after a channel change dropped unserved models. The
-  // version remounts the rows so the dropped rows actually disappear.
-  const [ratioSeed, setRatioSeed] = useState<{
-    map: Record<string, number>
-    version: number
-  }>({ map: {}, version: 0 })
-  const [allowedModels, setAllowedModels] = useState('')
-  const [manage, setManage] = useState(false)
-  const [scope, setScope] = useState('inherit')
+  const [allowedModels, setAllowedModels] = useState(() =>
+    parseModelsField(org.allowed_models).join('\n')
+  )
+  const [manage, setManage] = useState(!!org.manage_children)
+  const [scope, setScope] = useState(
+    () =>
+      org.model_scope ||
+      (parseModelsField(org.allowed_models).length ? 'custom' : 'inherit')
+  )
   const [resetRoute, setResetRoute] = useState(false)
-  const [directPay, setDirectPay] = useState(false)
-  const [loadedId, setLoadedId] = useState<number | null>(null)
-  const isReseller = org?.type === 'reseller'
+  const [directPay, setDirectPay] = useState(org.direct_pay_enabled ?? false)
+  const isReseller = org.type === 'reseller'
   // Reseller edit is tabbed (basics / pricing & offerable models / upstream
   // routing). Panels stay mounted so unsaved matrix edits survive tab switches.
   const [tab, setTab] = useState<EditTab>('basics')
@@ -115,62 +118,10 @@ export function EditOrgDialog(props: {
   )
   const [channelDraft, setChannelDraft] = useState<RoutingDraft | null>(null)
 
-  // Sync local form state when a different org is opened.
-  if (org && org.id !== loadedId) {
-    setLoadedId(org.id)
-    setChannelDraft(null)
-    setName(org.name)
-    setPriceGroup(org.price_group)
-    setStatus(org.status)
-    setRemark(org.remark)
-    setWholesaleRatios(org.wholesale_ratios ?? {})
-    setRatioSeed({ map: org.wholesale_ratios ?? {}, version: 0 })
-    setWholesaleValid(true)
-    setAllowedModels(parseModelsField(org.allowed_models).join('\n'))
-    setManage(!!org.manage_children)
-    setResetRoute(false)
-    setScope(
-      org.model_scope ||
-        (parseModelsField(org.allowed_models).length ? 'custom' : 'inherit')
-    )
-    setDirectPay(org.direct_pay_enabled ?? false)
-    setTab('basics')
-    setResellerMode('model')
-    setPickerDraft(null)
-    setCovered([])
-    setBoundCount(0)
-    setBoundProviders(new Map())
-  }
-
   const offerableList = allowedModels
     .split(/[\n,]/)
     .map((m) => m.trim())
     .filter(Boolean)
-  // Catalog for the offerable-models picker: every model an enabled channel
-  // serves, labelled with the channels (and providers) serving it.
-  const summariesQuery = useQuery({
-    queryKey: ['channel-model-summaries'],
-    queryFn: getChannelModelSummaries,
-    enabled: !!org && isReseller,
-    staleTime: 60_000,
-  })
-  const modelCatalog = (() => {
-    const names = new Map<string, string>()
-    const providers = new Map<string, string[]>()
-    for (const ch of summariesQuery.data ?? []) {
-      const label = `${ch.name} · ${getChannelTypeConfig(ch.type).name}`
-      for (const m of ch.models) {
-        names.set(m.toLowerCase(), m)
-        const list = providers.get(m) ?? []
-        list.push(label)
-        providers.set(m, list)
-      }
-    }
-    return {
-      list: Array.from(names.values()).sort((a, b) => a.localeCompare(b)),
-      providers,
-    }
-  })()
   // Offerable models no bound channel serves. Only meaningful once at least
   // one channel is bound; before that the routing tab itself says so.
   const uncovered = (() => {
@@ -207,32 +158,32 @@ export function EditOrgDialog(props: {
   function draftFields(): UpdateOrgPayload {
     if (tab === 'basics') {
       return {
-        config_version: org!.config_version,
-        name: name.trim() !== org!.name ? name.trim() : undefined,
+        config_version: org.config_version,
+        name: name.trim() !== org.name ? name.trim() : undefined,
         remark:
-          remark.trim() !== (org!.remark ?? '') ? remark.trim() : undefined,
-        status: !isReseller && status !== org!.status ? status : undefined,
+          remark.trim() !== (org.remark ?? '') ? remark.trim() : undefined,
+        status: !isReseller && status !== org.status ? status : undefined,
         price_group:
-          !isReseller && priceGroup.trim() !== org!.price_group
+          !isReseller && priceGroup.trim() !== org.price_group
             ? priceGroup.trim()
             : undefined,
       }
     }
     if (tab === 'permissions') {
       return {
-        config_version: org!.config_version,
-        status: status !== org!.status ? status : undefined,
+        config_version: org.config_version,
+        status: status !== org.status ? status : undefined,
         direct_pay_enabled:
-          directPay !== !!org!.direct_pay_enabled ? directPay : undefined,
+          directPay !== !!org.direct_pay_enabled ? directPay : undefined,
         manage_children:
-          !org!.parent_reseller_id && manage !== !!org!.manage_children
+          !org.parent_reseller_id && manage !== !!org.manage_children
             ? manage
             : undefined,
       }
     }
     if (tab === 'scope')
       return {
-        config_version: org!.config_version,
+        config_version: org.config_version,
         model_scope: scope === 'quoted' ? undefined : scope,
         allowed_models:
           scope === 'quoted'
@@ -255,12 +206,12 @@ export function EditOrgDialog(props: {
           .map((m) => m.trim())
           .filter(Boolean)
     const nextScope = nextModels.length ? 'custom' : scope
-    const quoted = org!.model_scope === 'quoted'
+    const quoted = org.model_scope === 'quoted'
     return {
-      config_version: org!.config_version,
+      config_version: org.config_version,
       wholesale_ratios: nextRatios,
       ...(!quoted ? { allowed_models: nextModels } : {}),
-      ...(org!.parent_reseller_id && !quoted ? { model_scope: nextScope } : {}),
+      ...(org.parent_reseller_id && !quoted ? { model_scope: nextScope } : {}),
       ...(useModelPicker ? { model_limits: pickerDraft.modelLimits } : {}),
     }
   }
@@ -286,7 +237,7 @@ export function EditOrgDialog(props: {
         else if (channelDraft) fields.routing = channelDraft
         else throw new Error('Distributor operation unavailable')
       }
-      const id = org!.id
+      const id = org.id
       const impact = await previewDistribution(id, {
         ...fields,
         ...fields.routing,
@@ -298,12 +249,12 @@ export function EditOrgDialog(props: {
   })
   const mutation = useMutation({
     mutationFn: (fields: UpdateOrgPayload) =>
-      updateOrganization(org!.id, fields),
+      updateOrganization(org.id, fields),
     onSuccess: async (_, fields) => {
       if (fields.routing) {
         await Promise.all(
           ['admin-reseller-model-upstreams', 'reseller-routing'].map((key) =>
-            queryClient.invalidateQueries({ queryKey: [key, org!.id] })
+            queryClient.invalidateQueries({ queryKey: [key, org.id] })
           )
         )
       }
@@ -330,131 +281,10 @@ export function EditOrgDialog(props: {
     setRemark,
     isReseller,
   }
-  const pricingFields = (
-    <>
-      <Field label={t('2. Offerable models (blank = all)')}>
-        <div className='bg-muted/30 flex flex-wrap items-center justify-between gap-2 rounded-md border px-3 py-2'>
-          <div className='flex min-w-0 flex-1 flex-wrap items-center gap-1.5'>
-            {offerableList.length === 0 ? (
-              <span className='text-muted-foreground text-xs'>
-                {t('All models')}
-              </span>
-            ) : (
-              <>
-                <span className='text-xs font-medium tabular-nums'>
-                  {t('{{count}} models', { count: offerableList.length })}
-                </span>
-                {offerableList.slice(0, 5).map((m) => (
-                  <Badge
-                    key={m}
-                    variant='secondary'
-                    className='font-mono text-[11px]'
-                  >
-                    {m}
-                  </Badge>
-                ))}
-                {offerableList.length > 5 && (
-                  <span className='text-muted-foreground text-xs'>
-                    +{offerableList.length - 5}
-                  </span>
-                )}
-              </>
-            )}
-          </div>
-          <Button
-            type='button'
-            size='sm'
-            variant='outline'
-            onClick={() => setOfferableDialogOpen(true)}
-          >
-            {t('Select offerable models')}
-          </Button>
-        </div>
-        <Dialog
-          open={offerableDialogOpen}
-          onOpenChange={setOfferableDialogOpen}
-        >
-          <DialogContent className='flex max-h-[85vh] w-[95vw] max-w-3xl flex-col overflow-hidden'>
-            <DialogHeader>
-              <DialogTitle>
-                {t('2. Offerable models (blank = all)')}
-              </DialogTitle>
-            </DialogHeader>
-            <div className='min-h-0 flex-1 overflow-y-auto py-1'>
-              <ModelMultiPicker
-                value={offerableList}
-                onChange={(next) => setAllowedModels(next.join('\n'))}
-                catalog={boundCount > 0 ? covered : modelCatalog.list}
-                providers={
-                  boundCount > 0 ? boundProviders : modelCatalog.providers
-                }
-                loading={summariesQuery.isLoading}
-                allowCustom
-              />
-            </div>
-            <DialogFooter>
-              <Button
-                type='button'
-                onClick={() => setOfferableDialogOpen(false)}
-              >
-                {t('Done')}
-              </Button>
-            </DialogFooter>
-          </DialogContent>
-        </Dialog>
-        {/* Live coverage against the bound channels above. */}
-        {offerableList.length > 0 &&
-          (boundCount === 0 ? (
-            <span className='text-destructive text-xs'>
-              {t(
-                'Bind at least one upstream channel above; offerable models cannot be saved without a channel that serves them.'
-              )}
-            </span>
-          ) : uncovered.length > 0 ? (
-            <div className='flex flex-wrap items-center gap-1 text-xs'>
-              <span className='text-destructive'>
-                {t('Cannot save: not served by any bound channel')}:
-              </span>
-              {uncovered.map((m) => (
-                <Badge
-                  key={m}
-                  variant='destructive'
-                  className='font-mono text-[11px]'
-                >
-                  {m}
-                </Badge>
-              ))}
-            </div>
-          ) : (
-            <span className='text-xs text-emerald-600 dark:text-emerald-400'>
-              {t('All offerable models are served by a bound channel.')}
-            </span>
-          ))}
-      </Field>
-      <Field label={t('3. Per-model wholesale ratios (blank = no discount)')}>
-        <ModelRatioRows
-          key={`${org?.id}:${ratioSeed.version}`}
-          initial={ratioSeed.map}
-          tokens={offerableList}
-          maxRatio={2}
-          onChange={(map, valid) => {
-            setWholesaleRatios(map)
-            setWholesaleValid(valid)
-          }}
-        />
-        <span className='text-muted-foreground text-xs'>
-          {t(
-            'Enter 85 for 85% of list price. An exact model price overrides a prefix.'
-          )}
-        </span>
-      </Field>
-    </>
-  )
-
   const busy = review.isPending || mutation.isPending
 
   return (
-    <Dialog open={!!org} onOpenChange={(o) => !o && !busy && props.onClose()}>
+    <Dialog open onOpenChange={(o) => !o && !busy && props.onClose()}>
       <DialogContent
         inert={busy}
         className={
@@ -486,7 +316,7 @@ export function EditOrgDialog(props: {
                 <TabsTrigger value='permissions'>
                   {t('Permissions')}
                 </TabsTrigger>
-                {!!org?.parent_reseller_id && (
+                {!!org.parent_reseller_id && (
                   <TabsTrigger value='scope'>{t('Inheritance')}</TabsTrigger>
                 )}
                 <TabsTrigger value='reseller' className='gap-1.5'>
@@ -551,7 +381,7 @@ export function EditOrgDialog(props: {
                 <OrganizationSettings {...settings} />
               </div>
             </TabsContent>
-            {!!org?.parent_reseller_id && (
+            {!!org.parent_reseller_id && (
               <TabsContent
                 value='scope'
                 className='space-y-4 overflow-auto p-2'
@@ -657,7 +487,19 @@ export function EditOrgDialog(props: {
                         onDraftChange={setChannelDraft}
                         middle={
                           <section className='flex flex-col gap-3'>
-                            {pricingFields}
+                            <ChannelPricingFields
+                              initial={org.wholesale_ratios ?? {}}
+                              offerableList={offerableList}
+                              setAllowedModels={setAllowedModels}
+                              boundCount={boundCount}
+                              covered={covered}
+                              boundProviders={boundProviders}
+                              uncovered={uncovered}
+                              onRates={(rates, valid) => {
+                                setWholesaleRatios(rates)
+                                setWholesaleValid(valid)
+                              }}
+                            />
                           </section>
                         }
                       />
@@ -778,5 +620,169 @@ export function EditOrgDialog(props: {
         />
       )}
     </Dialog>
+  )
+}
+
+function ChannelPricingFields({
+  initial,
+  offerableList,
+  setAllowedModels,
+  boundCount,
+  covered,
+  boundProviders,
+  uncovered,
+  onRates,
+}: {
+  initial: Record<string, number>
+  offerableList: string[]
+  setAllowedModels: (value: string) => void
+  boundCount: number
+  covered: string[]
+  boundProviders: Map<string, string[]>
+  uncovered: string[]
+  onRates: (rates: Record<string, number>, valid: boolean) => void
+}) {
+  const { t } = useTranslation()
+  const [offerableDialogOpen, setOfferableDialogOpen] = useState(false)
+  // Catalog for the offerable-models picker: every model an enabled channel
+  // serves, labelled with the channels (and providers) serving it.
+  const summariesQuery = useQuery({
+    queryKey: ['channel-model-summaries'],
+    queryFn: getChannelModelSummaries,
+    enabled: offerableDialogOpen && boundCount === 0,
+    staleTime: 60_000,
+  })
+  const modelCatalog = (() => {
+    const names = new Map<string, string>()
+    const providers = new Map<string, string[]>()
+    for (const ch of summariesQuery.data ?? []) {
+      const label = `${ch.name} · ${getChannelTypeConfig(ch.type).name}`
+      for (const m of ch.models) {
+        names.set(m.toLowerCase(), m)
+        const list = providers.get(m) ?? []
+        list.push(label)
+        providers.set(m, list)
+      }
+    }
+    return {
+      list: Array.from(names.values()).sort((a, b) => a.localeCompare(b)),
+      providers,
+    }
+  })()
+  return (
+    <>
+      <Field label={t('2. Offerable models (blank = all)')}>
+        <div className='bg-muted/30 flex flex-wrap items-center justify-between gap-2 rounded-md border px-3 py-2'>
+          <div className='flex min-w-0 flex-1 flex-wrap items-center gap-1.5'>
+            {offerableList.length === 0 ? (
+              <span className='text-muted-foreground text-xs'>
+                {t('All models')}
+              </span>
+            ) : (
+              <>
+                <span className='text-xs font-medium tabular-nums'>
+                  {t('{{count}} models', { count: offerableList.length })}
+                </span>
+                {offerableList.slice(0, 5).map((m) => (
+                  <Badge
+                    key={m}
+                    variant='secondary'
+                    className='font-mono text-[11px]'
+                  >
+                    {m}
+                  </Badge>
+                ))}
+                {offerableList.length > 5 && (
+                  <span className='text-muted-foreground text-xs'>
+                    +{offerableList.length - 5}
+                  </span>
+                )}
+              </>
+            )}
+          </div>
+          <Button
+            type='button'
+            size='sm'
+            variant='outline'
+            onClick={() => setOfferableDialogOpen(true)}
+          >
+            {t('Select offerable models')}
+          </Button>
+        </div>
+        <Dialog
+          open={offerableDialogOpen}
+          onOpenChange={setOfferableDialogOpen}
+        >
+          <DialogContent className='flex max-h-[85vh] w-[95vw] max-w-3xl flex-col overflow-hidden'>
+            <DialogHeader>
+              <DialogTitle>
+                {t('2. Offerable models (blank = all)')}
+              </DialogTitle>
+            </DialogHeader>
+            <div className='min-h-0 flex-1 overflow-y-auto py-1'>
+              <ModelMultiPicker
+                value={offerableList}
+                onChange={(next) => setAllowedModels(next.join('\n'))}
+                catalog={boundCount > 0 ? covered : modelCatalog.list}
+                providers={
+                  boundCount > 0 ? boundProviders : modelCatalog.providers
+                }
+                loading={summariesQuery.isLoading}
+                allowCustom
+              />
+            </div>
+            <DialogFooter>
+              <Button
+                type='button'
+                onClick={() => setOfferableDialogOpen(false)}
+              >
+                {t('Done')}
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
+        {/* Live coverage against the bound channels above. */}
+        {offerableList.length > 0 &&
+          (boundCount === 0 ? (
+            <span className='text-destructive text-xs'>
+              {t(
+                'Bind at least one upstream channel above; offerable models cannot be saved without a channel that serves them.'
+              )}
+            </span>
+          ) : uncovered.length > 0 ? (
+            <div className='flex flex-wrap items-center gap-1 text-xs'>
+              <span className='text-destructive'>
+                {t('Cannot save: not served by any bound channel')}:
+              </span>
+              {uncovered.map((m) => (
+                <Badge
+                  key={m}
+                  variant='destructive'
+                  className='font-mono text-[11px]'
+                >
+                  {m}
+                </Badge>
+              ))}
+            </div>
+          ) : (
+            <span className='text-xs text-emerald-600 dark:text-emerald-400'>
+              {t('All offerable models are served by a bound channel.')}
+            </span>
+          ))}
+      </Field>
+      <Field label={t('3. Per-model wholesale ratios (blank = no discount)')}>
+        <ModelRatioRows
+          initial={initial}
+          tokens={offerableList}
+          maxRatio={2}
+          onChange={onRates}
+        />
+        <span className='text-muted-foreground text-xs'>
+          {t(
+            'Enter 85 for 85% of list price. An exact model price overrides a prefix.'
+          )}
+        </span>
+      </Field>
+    </>
   )
 }

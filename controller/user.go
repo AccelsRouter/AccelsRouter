@@ -245,6 +245,7 @@ func Register(c *gin.Context) {
 		common.ApiError(c, err)
 		return
 	}
+	// Fork: Accept the optional distributor invitation code.
 	var request struct {
 		model.User
 		DistributorInviteCode string `json:"distributor_invite_code"`
@@ -269,6 +270,7 @@ func Register(c *gin.Context) {
 		return
 	}
 	verifiedEmail := ""
+	// Fork: Verify the email bound to the distributor invitation.
 	if request.DistributorInviteCode != "" {
 		invitation, err := model.EmailDistributorOffer(request.DistributorInviteCode)
 		if err != nil || user.Email == "" || user.Email != invitation.Email {
@@ -321,6 +323,7 @@ func Register(c *gin.Context) {
 		InviterId:   inviterId,
 		Role:        common.RoleCommonUser, // 明确设置角色为普通用户
 	}
+	// Fork: Consume the invitation atomically with registration.
 	if request.DistributorInviteCode != "" {
 		err = model.RegisterInvitedSubReseller(&cleanUser, inviterId, request.DistributorInviteCode)
 	} else {
@@ -342,6 +345,7 @@ func Register(c *gin.Context) {
 		return
 	}
 	// 生成默认令牌
+	// Fork: Invited distributor accounts do not receive a default token.
 	if constant.GenerateDefaultToken && request.DistributorInviteCode == "" {
 		key, err := common.GenerateKey()
 		if err != nil {

@@ -7,24 +7,26 @@ so they are kept apart from its ledger.
 import { useState } from 'react'
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
-import { formatQuotaWithCurrency } from '@/lib/currency'
 import { Badge } from '@/components/ui/badge'
 import { listResellerCustomerPayments } from '@/features/organization-console/api'
 import { Td, Th, fmtTime } from '@/features/organization-console/shared'
 import { paymentChannelName } from '@/features/reconciliation/finance-api'
+import { quota } from '@/features/reconciliation/settlement-fields'
 import { StatementPager } from './statement-pager'
 
 const PAGE_SIZE = 20
 
-function quota(value: number): string {
-  return formatQuotaWithCurrency(value, { digitsLarge: 2, digitsSmall: 4 })
-}
-
-export function CustomerPayments() {
+export function CustomerPayments({
+  userId,
+  orgId,
+}: {
+  userId: number
+  orgId: number
+}) {
   const { t } = useTranslation()
   const [page, setPage] = useState(1)
   const { data, isFetching } = useQuery({
-    queryKey: ['reseller-customer-payments', page],
+    queryKey: ['reseller-customer-payments', userId, orgId, 'reseller', page],
     queryFn: () => listResellerCustomerPayments({ page, pageSize: PAGE_SIZE }),
     placeholderData: keepPreviousData,
   })

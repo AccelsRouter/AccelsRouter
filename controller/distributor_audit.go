@@ -11,6 +11,7 @@ import (
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/service"
+	"github.com/QuantumNous/new-api/setting"
 	"github.com/QuantumNous/new-api/setting/ratio_setting"
 	"github.com/gin-gonic/gin"
 )
@@ -339,9 +340,24 @@ func distributorAlerts() (map[string][]int, error) {
 	if err := model.DB.Model(&model.ResellerCustomerLink{}).Select("reseller_customer_links.reseller_org_id, organizations.retail_discounts, organizations.allowed_models, organizations.price_group, organizations.model_scope").Joins("JOIN organizations ON organizations.id = reseller_customer_links.customer_org_id").Scan(&customers).Error; err != nil {
 		return nil, err
 	}
+	if len(orgs) == 0 {
+		return groups, nil
+	}
+	parents := make(map[int]*model.Organization, len(orgs))
+	for i := range orgs {
+		parents[orgs[i].Id] = &orgs[i]
+	}
+	priceGroups := map[string]bool{"default": true}
 	retail := map[int][]customer{}
 	for _, row := range customers {
 		retail[row.ResellerOrgId] = append(retail[row.ResellerOrgId], row)
+		if row.PriceGroup != "" {
+			priceGroups[row.PriceGroup] = true
+		}
+	}
+	audit, err := model.LoadDistributorAuditCatalog(slices.Collect(maps.Keys(priceGroups)), setting.ResellerRoutingEnabled)
+	if err != nil {
+		return nil, err
 	}
 	for i := range orgs {
 		o := &orgs[i]
@@ -363,7 +379,7 @@ func distributorAlerts() (map[string][]int, error) {
 		}
 		available, below := false, false
 		for group, rows := range byGroup {
-			catalog, costs, unavailable, err := customerOfferCatalog(o, group)
+			catalog, costs, unavailable, err := customerOfferFloors(o, parents[o.ParentResellerId], audit.Channels(o, group), audit)
 			if err != nil {
 				return nil, err
 			}

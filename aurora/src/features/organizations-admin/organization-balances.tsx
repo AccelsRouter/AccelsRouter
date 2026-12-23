@@ -57,15 +57,6 @@ export function CreditOrgDialog(props: {
   const [dollars, setDollars] = useState('')
   const [tradeNo, setTradeNo] = useState('')
   const [remark, setRemark] = useState('')
-  const [loadedId, setLoadedId] = useState<number | null>(null)
-
-  if (org && org.id !== loadedId) {
-    setLoadedId(org.id)
-    setOp('add')
-    setDollars('')
-    setTradeNo('')
-    setRemark('')
-  }
 
   // Admins enter dollars; the API works in raw quota units, so convert before
   // submitting. "set" takes the target balance, the others an amount.

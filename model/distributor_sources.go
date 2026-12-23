@@ -131,6 +131,105 @@ func DistributorPricing(channels map[string][]int, visible []string) (Distributo
 	return DistributorPriceCatalog{Sources: result, Costs: costs, Routes: routes}, nil
 }
 
+// DistributorAuditCatalog is request-scoped. Route inheritance and group fallback
+// use the same selection rules as single-customer pricing, with no SQL in the loop.
+type DistributorAuditCatalog struct {
+	routes   map[int]*ResellerRouting
+	private  map[int]map[string][]int
+	fallback map[string]map[string][]int
+	terms    *channelSupplierTermsIndex
+}
+
+func LoadDistributorAuditCatalog(groups []string, routing bool) (*DistributorAuditCatalog, error) {
+	a := &DistributorAuditCatalog{
+		routes:   map[int]*ResellerRouting{},
+		private:  map[int]map[string][]int{},
+		fallback: map[string]map[string][]int{},
+	}
+	ids := map[int]bool{}
+	if routing {
+		var configs []ResellerRouting
+		if err := DB.Find(&configs).Error; err != nil {
+			return nil, err
+		}
+		for i := range configs {
+			cfg := &configs[i]
+			cfg.parseColumns()
+			a.routes[cfg.ResellerOrgId] = cfg
+			for _, id := range cfg.ChannelIdList {
+				ids[id] = true
+			}
+		}
+		if len(ids) > 0 {
+			var rows []Channel
+			if err := DB.Select("id", "status", "models").Where("id IN ?", slices.Collect(maps.Keys(ids))).Find(&rows).Error; err != nil {
+				return nil, err
+			}
+			byID := make(map[int]Channel, len(rows))
+			for _, row := range rows {
+				byID[row.Id] = row
+			}
+			for id, cfg := range a.routes {
+				bound := make([]Channel, 0, len(cfg.ChannelIdList))
+				for _, channel := range cfg.ChannelIdList {
+					if ch, ok := byID[channel]; ok {
+						bound = append(bound, ch)
+					}
+				}
+				a.private[id] = resellerServedModels(bound, cfg.RuleList)
+			}
+		}
+	}
+	var abilities []Ability
+	if err := DB.Select([]string{"group", "model", "channel_id"}).Where(map[string]any{"group": groups, "enabled": true}).Find(&abilities).Error; err != nil {
+		return nil, err
+	}
+	for _, row := range abilities {
+		if a.fallback[row.Group] == nil {
+			a.fallback[row.Group] = map[string][]int{}
+		}
+		models := a.fallback[row.Group]
+		models[row.Model] = append(models[row.Model], row.ChannelId)
+		ids[row.ChannelId] = true
+	}
+	terms, err := loadChannelSupplierTerms(slices.Collect(maps.Keys(ids)))
+	if err != nil {
+		return nil, err
+	}
+	a.terms = terms
+	return a, nil
+}
+
+func (a *DistributorAuditCatalog) Channels(org *Organization, group string) map[string][]int {
+	id := org.Id
+	cfg := a.routes[id]
+	if org.ParentResellerId > 0 && (cfg == nil || len(cfg.ChannelIdList) == 0) {
+		id = org.ParentResellerId
+		cfg = a.routes[id]
+	}
+	if cfg == nil || len(cfg.ChannelIdList) == 0 {
+		return a.fallback[group]
+	}
+	if !cfg.Fallback {
+		return a.private[id]
+	}
+	channels := maps.Clone(a.private[id])
+	for name, ids := range a.fallback[group] {
+		channels[name] = append(slices.Clip(channels[name]), ids...)
+	}
+	return channels
+}
+
+func (a *DistributorAuditCatalog) Sources(channels map[string][]int, names []string) DistributorChannelSources {
+	routes := DistributorChannelSources{}
+	for _, name := range names {
+		for _, id := range channels[name] {
+			routes[name] = append(routes[name], a.terms.modelSources(id, name))
+		}
+	}
+	return routes
+}
+
 // Model-specific terms share the existing exact-rate map and quote workflow.
 // The reserved prefix keeps these keys out of model and series matching.
 const sourceRatePrefix = "~source/"

@@ -231,6 +231,8 @@ type TaskOrgFunding struct {
 	StdConsumed int `json:"std_consumed,omitempty"`
 	// Older submissions saved configured markups but charged the standard price.
 	MarkupApplied bool `json:"markup_applied,omitempty"`
+	// Fork: preserve the reservation month for asynchronous settlement.
+	BudgetPeriod BudgetPeriod `json:"budget_period,omitempty"`
 }
 
 // ResultRetrievable reports whether retrieval surfaces (native query routes,

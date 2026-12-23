@@ -90,11 +90,10 @@ function upstreamNatureSummary(o: ResellerUpstreamOffer): string[] {
   return tags
 }
 
-const emptyModels: ResellerModelCatalogItem[] = []
+type ModelCatalog = Awaited<ReturnType<typeof getResellerModelUpstreams>>
 
 export function ResellerModelPicker(props: Props) {
-  const { t, i18n } = useTranslation()
-  const locale = toIntlLocale(i18n.resolvedLanguage || i18n.language)
+  const { t } = useTranslation()
   const org = props.org
 
   const catalogQuery = useQuery({
@@ -103,38 +102,29 @@ export function ResellerModelPicker(props: Props) {
     refetchOnMount: 'always',
   })
 
-  const [initializedOrgId, setInitializedOrgId] = useState<number | null>(null)
-  const [selectedModels, setSelectedModels] = useState<Record<string, boolean>>(
-    {}
-  )
-  const [modelChannels, setModelChannels] = useState<Record<string, number[]>>(
-    {}
-  )
-  const [wholesaleInputs, setWholesaleInputs] = useState<
-    Record<string, string>
-  >({})
-  const [limitInputs, setLimitInputs] = useState<
-    Record<string, OrgModelLimitDraft>
-  >({})
-  const [expandedLimitModel, setExpandedLimitModel] = useState<string | null>(
-    null
-  )
-  const [batchLimitOpen, setBatchLimitOpen] = useState(false)
-  const [batchLimitDraft, setBatchLimitDraft] =
-    useState<OrgModelLimitDraft>(emptyLimitDraft())
-  const [fallback, setFallback] = useState(false)
-  const [affinityOff, setAffinityOff] = useState(false)
-
-  const [search, setSearch] = useState('')
-  const [vendorFilter, setVendorFilter] = useState('ALL')
-  const [source, setSource] = useState('all')
-  const [billingFilter, setBillingFilter] = useState<BillingFilter>('ALL')
-  const [selectionFilter, setSelectionFilter] = useState<SelectionFilter>('ALL')
-  const [batchRatio, setBatchRatio] = useState('85')
-  const [batchMarkupPct, setBatchMarkupPct] = useState('5')
-
   const data = catalogQuery.isFetchedAfterMount ? catalogQuery.data : undefined
-  if (data && initializedOrgId !== data.reseller_org_id) {
+  if (catalogQuery.isError) {
+    return (
+      <ErrorState
+        title={t('Failed to load models')}
+        onRetry={() => void catalogQuery.refetch()}
+      />
+    )
+  }
+  if (!data || data.reseller_org_id !== org.id) {
+    return (
+      <LoadingState message={t('Loading models & supplier upstreams...')} />
+    )
+  }
+
+  return <ModelPricingEditor {...props} key={org.id} data={data} />
+}
+
+function ModelPricingEditor(props: Props & { data: ModelCatalog }) {
+  const { t, i18n } = useTranslation()
+  const locale = toIntlLocale(i18n.resolvedLanguage || i18n.language)
+  const { data, org } = props
+  const [initial] = useState(() => {
     const nextSelected: Record<string, boolean> = {}
     const nextChannels: Record<string, number[]> = {}
     const nextRatios: Record<string, string> = {}
@@ -160,17 +150,30 @@ export function ResellerModelPicker(props: Props) {
       }
     }
 
-    setSelectedModels(nextSelected)
-    setModelChannels(nextChannels)
-    setWholesaleInputs(nextRatios)
-    setLimitInputs(nextLimits)
-    setFallback(data.fallback)
-    setAffinityOff(data.affinity_off)
-    setInitializedOrgId(data.reseller_org_id)
-  }
+    return { nextSelected, nextChannels, nextRatios, nextLimits }
+  })
+  const [selectedModels, setSelectedModels] = useState(initial.nextSelected)
+  const [modelChannels, setModelChannels] = useState(initial.nextChannels)
+  const [wholesaleInputs, setWholesaleInputs] = useState(initial.nextRatios)
+  const [limitInputs, setLimitInputs] = useState(initial.nextLimits)
+  const [expandedLimitModel, setExpandedLimitModel] = useState<string | null>(
+    null
+  )
+  const [batchLimitOpen, setBatchLimitOpen] = useState(false)
+  const [batchLimitDraft, setBatchLimitDraft] =
+    useState<OrgModelLimitDraft>(emptyLimitDraft())
+  const [fallback, setFallback] = useState(data.fallback)
+  const [affinityOff, setAffinityOff] = useState(data.affinity_off)
+
+  const [search, setSearch] = useState('')
+  const [vendorFilter, setVendorFilter] = useState('ALL')
+  const [source, setSource] = useState('all')
+  const [billingFilter, setBillingFilter] = useState<BillingFilter>('ALL')
+  const [selectionFilter, setSelectionFilter] = useState<SelectionFilter>('ALL')
+  const [batchRatio, setBatchRatio] = useState('85')
+  const [batchMarkupPct, setBatchMarkupPct] = useState('5')
 
   const models = useMemo(() => {
-    if (!data) return emptyModels
     return data.models.filter(
       (m) =>
         selectedModels[m.model_name] ||
@@ -291,11 +294,11 @@ export function ResellerModelPicker(props: Props) {
     affinityOff,
   ])
 
-  const ready = initializedOrgId === org.id && !catalogQuery.isError
   const { onDraftChange } = props
   useEffect(() => {
-    onDraftChange(ready ? draft : null)
-  }, [draft, ready, onDraftChange])
+    onDraftChange(draft)
+    return () => onDraftChange(null)
+  }, [draft, onDraftChange])
 
   const toggleModel = (item: ResellerModelCatalogItem, checked: boolean) => {
     setSelectedModels((prev) => ({ ...prev, [item.model_name]: checked }))
@@ -412,20 +415,6 @@ export function ResellerModelPicker(props: Props) {
       return next
     })
     setBatchLimitOpen(false)
-  }
-
-  if (catalogQuery.isError) {
-    return (
-      <ErrorState
-        title={t('Failed to load models')}
-        onRetry={() => void catalogQuery.refetch()}
-      />
-    )
-  }
-  if (!ready) {
-    return (
-      <LoadingState message={t('Loading models & supplier upstreams...')} />
-    )
   }
 
   if (models.length === 0) {

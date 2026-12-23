@@ -30,7 +30,4 @@ export function parseModelsField(s?: string): string[] {
   }
 }
 
-export function fmtTime(unixSec: number): string {
-  if (!unixSec) return '-'
-  return new Date(unixSec * 1000).toLocaleString()
-}
+export { fmtTime } from '@/features/organization-console/shared'

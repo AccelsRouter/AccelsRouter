@@ -497,11 +497,13 @@ export function OrganizationsAdmin(props: {
           onEdit={(o) => setEditOrg(o)}
         />
         <AttachAccountDialog
+          key={attachOrg?.id}
           org={attachOrg}
           onClose={() => setAttachOrg(null)}
           onSaved={() => refetch()}
         />
         <CreditOrgDialog
+          key={creditOrg?.id}
           org={creditOrg}
           onClose={() => setCreditOrg(null)}
           onSaved={invalidate}

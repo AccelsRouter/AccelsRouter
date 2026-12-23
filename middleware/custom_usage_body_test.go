@@ -18,7 +18,7 @@ import (
 
 func TestUsageBodyStructurePrivacyAndLimits(t *testing.T) {
 	capture := service.NewUsageBodyCapture("application/json; charset=utf-8")
-	payload := `{"model":"private-model","api_key":"private-key","messages":[{"role":"user","content":"private-prompt"},{"role":"assistant","content":"private-output"},{"role":"user","content":"other"}],"temperature":0,"stream":false,"metadata":null}`
+	payload := `{"model":"private-model","api_key":"private-key","messages":[{"role":"user","content":"private-prompt"},{"role":"assistant","content":"private-output"},{"role":"user","content":"other"}],"id_token":123,"sessionToken":true,"private_key":{"model":"private"},"bearer":"private","temperature":0,"stream":false,"metadata":null}`
 	n, err := capture.Write([]byte(payload))
 	require.NoError(t, err)
 	assert.Equal(t, len(payload), n)
@@ -38,6 +38,9 @@ func TestUsageBodyStructurePrivacyAndLimits(t *testing.T) {
 	assert.Equal(t, float64(0), fields["temperature"])
 	assert.Equal(t, false, fields["stream"])
 	assert.Nil(t, fields["metadata"])
+	for _, key := range []string{"id_token", "sessionToken", "private_key", "bearer"} {
+		assert.Equal(t, "<redacted>", fields[key])
+	}
 	messages := fields["messages"].([]any)
 	assert.Len(t, messages, 3)
 	first := messages[0].(map[string]any)
@@ -75,6 +78,18 @@ func TestUsageBodyStructurePrivacyAndLimits(t *testing.T) {
 	_, err = invalid.Write([]byte("private-error"))
 	require.NoError(t, err)
 	assert.Equal(t, "non_json", invalid.Summary().Omitted)
+}
+
+func TestUsageBodyOptInAfterEarlyRead(t *testing.T) {
+	c, _ := gin.CreateTestContext(httptest.NewRecorder())
+	body := service.NewUsageBodyCapture("application/json")
+	reader := &usageBodyReader{ReadCloser: io.NopCloser(strings.NewReader(`private{"stream":true}`)), capture: body, context: c}
+	_, err := io.ReadFull(reader, make([]byte, 7))
+	require.NoError(t, err)
+	c.Set(common.UsageBodyDebugKey, true)
+	_, err = io.ReadAll(reader)
+	require.NoError(t, err)
+	assert.Equal(t, map[string]any{"stream": true}, body.Summary().Structure)
 }
 
 func TestUsageBodyMiddlewarePreservesHTTPAndStream(t *testing.T) {

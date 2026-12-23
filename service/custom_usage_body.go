@@ -7,7 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"mime"
-	"sort"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -19,7 +19,7 @@ import (
 
 const (
 	// Do not serve records produced by the previous masking policy.
-	usageBodyCachePrefix = "wspn:dev:usage-body:v2:"
+	usageBodyCachePrefix = "wspn:usage-body:v3:"
 	usageBodyLimit       = 2 << 20
 	usageBodyTTL         = time.Hour
 	usageBodySlots       = 512
@@ -250,7 +250,7 @@ func usageValueStructure(value any, depth int, nodes *int, field string) any {
 		for key := range typed {
 			keys = append(keys, key)
 		}
-		sort.Strings(keys)
+		slices.Sort(keys)
 		result := make(map[string]any)
 		for index, key := range keys {
 			if index >= 50 || *nodes > 600 {
@@ -270,7 +270,7 @@ func usageValueStructure(value any, depth int, nodes *int, field string) any {
 		return result
 	case []any:
 		result := make([]any, 0, min(len(typed), 3))
-		for index := 0; index < min(len(typed), 2); index++ {
+		for index := range min(len(typed), 2) {
 			result = append(result, usageValueStructure(typed[index], depth+1, nodes, field))
 		}
 		if len(typed) > 2 {
@@ -299,7 +299,7 @@ func usageNormalizeField(key string) string {
 
 func usageSensitiveField(key string) bool {
 	normalized := usageNormalizeField(key)
-	for _, part := range []string{"authorization", "apikey", "password", "secret", "cookie", "accesstoken", "refreshtoken", "credential"} {
+	for _, part := range []string{"authorization", "apikey", "password", "secret", "cookie", "accesstoken", "refreshtoken", "credential", "idtoken", "sessiontoken", "privatekey", "bearer"} {
 		if strings.Contains(normalized, part) {
 			return true
 		}
@@ -438,7 +438,7 @@ func RecordUsageBodyAsync(requestID string, request, response *UsageBodyCapture,
 func startUsageBodyWorkers() {
 	usageBodyStartOnce.Do(func() {
 		usageBodyQueue = make(chan usageBodyJob, usageBodyQueueDepth)
-		for index := 0; index < usageBodyWorkers; index++ {
+		for range usageBodyWorkers {
 			go usageBodyWorker()
 		}
 	})

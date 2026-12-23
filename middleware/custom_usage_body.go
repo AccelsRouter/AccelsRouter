@@ -17,13 +17,14 @@ type usageBodyReader struct {
 	enabled bool
 }
 
-// recording resolves the per-key diagnostics flag once. TokenAuth sets it after
-// this middleware is registered but before any handler reads the body, so a
-// per-chunk gin context lookup would only add lock traffic to every relayed read.
+// Ignore bytes read before authentication without caching an absent flag.
+// Once the authenticated key has opted in or out, avoid per-chunk lookups.
 func (reader *usageBodyReader) recording() bool {
 	if !reader.checked {
-		reader.checked = true
-		reader.enabled = reader.context.GetBool(common.UsageBodyDebugKey)
+		flag, ok := reader.context.Get(common.UsageBodyDebugKey)
+		if ok {
+			reader.enabled, reader.checked = flag.(bool)
+		}
 	}
 	return reader.enabled
 }
@@ -47,8 +48,10 @@ type usageBodyWriter struct {
 
 func (writer *usageBodyWriter) recording() bool {
 	if !writer.checked {
-		writer.checked = true
-		writer.enabled = writer.context.GetBool(common.UsageBodyDebugKey)
+		flag, ok := writer.context.Get(common.UsageBodyDebugKey)
+		if ok {
+			writer.enabled, writer.checked = flag.(bool)
+		}
 	}
 	return writer.enabled
 }

@@ -210,3 +210,18 @@ const (
 	MsgLarkVendorPriceUnitAudioIn = "lark.vendor_price_unit_audio_input"
 	MsgLarkVendorPriceUnitImageIn = "lark.vendor_price_unit_image_input"
 )
+
+// Fork: distributor access and invitation messages.
+const (
+	MsgOrgSuspended                   = "wspn.OrgSuspended"
+	MsgWorkspaceSuspended             = "wspn.WorkspaceSuspended"
+	MsgDistributorSuspended           = "wspn.DistributorSuspended"
+	MsgOrgModelDenied                 = "wspn.OrgModelDenied"
+	MsgChildInviteSubject             = "wspn.ChildInviteSubject"
+	MsgChildInvite                    = "wspn.ChildInvite"
+	MsgChildInviteQuoted              = "wspn.ChildInviteQuoted"
+	MsgOrgBudgetExceeded              = "wspn.OrgBudgetExceeded"
+	MsgWorkspaceBudgetExceeded        = "wspn.WorkspaceBudgetExceeded"
+	MsgOrgWalletInsufficient          = "wspn.OrgWalletInsufficient"
+	MsgDistributorBalanceInsufficient = "wspn.DistributorBalanceInsufficient"
+)

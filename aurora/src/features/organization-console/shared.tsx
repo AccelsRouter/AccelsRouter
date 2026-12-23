@@ -19,6 +19,8 @@ For commercial licensing, please contact support@quantumnous.com
 /*
 Small presentational primitives shared across the organization console tabs.
 */
+import { toIntlLocale } from '@/i18n/languages'
+import i18n from 'i18next'
 import { Label } from '@/components/ui/label'
 
 // Shared money formatting for consumption/cost figures across the org & reseller
@@ -59,5 +61,7 @@ export function Field(props: { label: string; children: React.ReactNode }) {
 
 export function fmtTime(unixSec: number): string {
   if (!unixSec) return '-'
-  return new Date(unixSec * 1000).toLocaleString()
+  return new Date(unixSec * 1000).toLocaleString(
+    toIntlLocale(i18n.resolvedLanguage || i18n.language)
+  )
 }

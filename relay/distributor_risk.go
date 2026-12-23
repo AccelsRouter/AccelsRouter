@@ -138,22 +138,7 @@ func belowPurchasePrice(info *relaycommon.RelayInfo, price map[string]any) (bool
 		return call > 0 || !perCall && input > 0, true
 	}
 	if snap != nil && snap.TaskUsageBilling {
-		cost := call
-		for key := range billingexpr.UsedUsageKeys(expr) {
-			if _, exists := snap.UsageFacts[key]; !exists {
-				return false, false
-			}
-		}
-		if expr != "" {
-			var err error
-			cost, _, err = billingexpr.RunExprWithRequest(expr, billingexpr.TokenParams{}, billingexpr.RequestInput{Usage: snap.UsageFacts})
-			if err != nil || cost < 0 || math.IsNaN(cost) || math.IsInf(cost, 0) {
-				return false, false
-			}
-		} else if !perCall {
-			return false, false
-		}
-		return belowCost(snap.EstimatedQuotaBeforeGroup, scale, cost*snap.QuotaPerUnit), true
+		return taskPurchaseBelow(snap, expr, perCall, call, scale)
 	}
 	req := billingexpr.RequestInput{}
 	if info.BillingRequestInput != nil {
@@ -167,26 +152,7 @@ func belowPurchasePrice(info *relaycommon.RelayInfo, price map[string]any) (bool
 		expr, call, perCall = "", cost/1e6, true
 	}
 	if expr == "" && perCall {
-		if scale.IsZero() {
-			return call > 0, true
-		}
-		if pd.UsePrice {
-			return belowCost(pd.ModelPrice, scale, call), true
-		}
-		if snap != nil && snap.EstimatedFixedPrice != nil {
-			return belowCost(snap.EstimatedQuotaBeforeGroup, scale, call*snap.QuotaPerUnit), true
-		}
-		// Token retail against a fixed upstream price: only input is guaranteed.
-		input := float64(info.GetEstimatePromptTokens())
-		revenue := input * pd.ModelRatio * min(1, pd.CacheRatio) / common.QuotaPerUnit
-		if snap != nil {
-			low, _, ok := mixedTokenRange(snap.ExprString, input, 0, req)
-			if !ok {
-				return low >= 0 && belowCost(low/1e6, scale, call), false
-			}
-			revenue = low / 1e6
-		}
-		return belowCost(revenue, scale, call), true
+		return fixedPurchaseBelow(info, req, call, scale)
 	}
 	if expr != "" && len(billingexpr.UsedUsageKeys(expr)) > 0 {
 		return false, false
@@ -222,6 +188,50 @@ func belowPurchasePrice(info *relaycommon.RelayInfo, price map[string]any) (bool
 	return tokenPriceBelow(info, price, scale, expr, input, req)
 }
 
+func taskPurchaseBelow(snap *billingexpr.BillingSnapshot, expr string, perCall bool, call float64, scale decimal.Decimal) (bool, bool) {
+	cost := call
+	for key := range billingexpr.UsedUsageKeys(expr) {
+		if _, exists := snap.UsageFacts[key]; !exists {
+			return false, false
+		}
+	}
+	if expr != "" {
+		var err error
+		cost, _, err = billingexpr.RunExprWithRequest(expr, billingexpr.TokenParams{}, billingexpr.RequestInput{Usage: snap.UsageFacts})
+		if err != nil || cost < 0 || math.IsNaN(cost) || math.IsInf(cost, 0) {
+			return false, false
+		}
+	} else if !perCall {
+		return false, false
+	}
+	return belowCost(snap.EstimatedQuotaBeforeGroup, scale, cost*snap.QuotaPerUnit), true
+}
+
+func fixedPurchaseBelow(info *relaycommon.RelayInfo, req billingexpr.RequestInput, call float64, scale decimal.Decimal) (bool, bool) {
+	pd, snap := info.PriceData, info.TieredBillingSnapshot
+
+	if scale.IsZero() {
+		return call > 0, true
+	}
+	if pd.UsePrice {
+		return belowCost(pd.ModelPrice, scale, call), true
+	}
+	if snap != nil && snap.EstimatedFixedPrice != nil {
+		return belowCost(snap.EstimatedQuotaBeforeGroup, scale, call*snap.QuotaPerUnit), true
+	}
+	// Token retail against a fixed upstream price: only input is guaranteed.
+	input := float64(info.GetEstimatePromptTokens())
+	revenue := input * pd.ModelRatio * min(1, pd.CacheRatio) / common.QuotaPerUnit
+	if snap != nil {
+		low, _, ok := mixedTokenRange(snap.ExprString, input, 0, req)
+		if !ok {
+			return low >= 0 && belowCost(low/1e6, scale, call), false
+		}
+		revenue = low / 1e6
+	}
+	return belowCost(revenue, scale, call), true
+}
+
 // Before dispatch cache hits are unknown. Check both uncached and fully
 // cached input, using the same token normalization as the settlement path.
 func mixedTokenRange(expr string, input, output float64, req billingexpr.RequestInput) (float64, float64, bool) {
@@ -241,6 +251,29 @@ func mixedTokenRange(expr string, input, output float64, req billingexpr.Request
 	return low, high, complete
 }
 
+type tokenCostProbe struct {
+	key              string
+	usage            dto.Usage
+	upstream, retail float64
+}
+
+func tokenCostProbes(info *relaycommon.RelayInfo, completion, cache float64) []tokenCostProbe {
+	pd := info.PriceData
+	return []tokenCostProbe{
+		{"p", dto.Usage{PromptTokens: 1}, 1, 1},
+		{"c", dto.Usage{CompletionTokens: 1}, completion, pd.CompletionRatio},
+		{"cr", dto.Usage{PromptTokens: 1, PromptTokensDetails: dto.InputTokenDetails{CachedTokens: 1}}, cache, pd.CacheRatio},
+		{"cc", dto.Usage{PromptTokens: 1, PromptTokensDetails: dto.InputTokenDetails{CacheWriteTokens: 1}}, 0, pd.CacheCreationRatio},
+		{"cc1h", dto.Usage{UsageSemantic: "anthropic", ClaudeCacheCreation1hTokens: 1, PromptTokensDetails: dto.InputTokenDetails{CachedCreationTokens: 1}}, 0, pd.CacheCreation1hRatio},
+		{"cc12h", dto.Usage{PromptTokens: 1, PromptTokensDetails: dto.InputTokenDetails{CacheWriteTokens: 1, CacheWriteTokensDetails: &dto.CacheWriteTokenDetails{TTL12hTokens: 1}}}, 0, pd.CacheCreation12hRatio},
+		{"img", dto.Usage{PromptTokens: 1, PromptTokensDetails: dto.InputTokenDetails{ImageTokens: 1}}, 0, pd.ImageRatio},
+		{"img_cr", dto.Usage{PromptTokens: 1, PromptTokensDetails: dto.InputTokenDetails{CachedTokens: 1, ImageTokens: 1, CachedTokensDetails: &dto.CachedTokenDetails{ImageTokens: common.GetPointer(1)}}}, cache, pd.CacheRatio},
+		{"img_o", dto.Usage{CompletionTokens: 1, CompletionTokenDetails: dto.OutputTokenDetails{ImageTokens: 1}}, 0, pd.CompletionRatio},
+		{"ai", dto.Usage{PromptTokens: 1, PromptTokensDetails: dto.InputTokenDetails{AudioTokens: 1}}, 0, pd.AudioRatio},
+		{"ao", dto.Usage{CompletionTokens: 1, CompletionTokenDetails: dto.OutputTokenDetails{AudioTokens: 1}}, 0, pd.AudioRatio * pd.AudioCompletionRatio},
+	}
+}
+
 func tokenPriceBelow(info *relaycommon.RelayInfo, price map[string]any, scale decimal.Decimal, expr string, input float64, req billingexpr.RequestInput) (bool, bool) {
 	pd, snap := info.PriceData, info.TieredBillingSnapshot
 	completion, cache := model.PurchaseTokenRatios(price)
@@ -254,25 +287,7 @@ func tokenPriceBelow(info *relaycommon.RelayInfo, price map[string]any, scale de
 	if snap != nil {
 		local = billingexpr.UsedVars(snap.ExprString)
 	}
-	type unit struct {
-		key              string
-		usage            dto.Usage
-		upstream, retail float64
-	}
-	probes := []unit{
-		{"p", dto.Usage{PromptTokens: 1}, 1, 1},
-		{"c", dto.Usage{CompletionTokens: 1}, completion, pd.CompletionRatio},
-		{"cr", dto.Usage{PromptTokens: 1, PromptTokensDetails: dto.InputTokenDetails{CachedTokens: 1}}, cache, pd.CacheRatio},
-		{"cc", dto.Usage{PromptTokens: 1, PromptTokensDetails: dto.InputTokenDetails{CacheWriteTokens: 1}}, 0, pd.CacheCreationRatio},
-		{"cc1h", dto.Usage{UsageSemantic: "anthropic", ClaudeCacheCreation1hTokens: 1, PromptTokensDetails: dto.InputTokenDetails{CachedCreationTokens: 1}}, 0, pd.CacheCreation1hRatio},
-		{"cc12h", dto.Usage{PromptTokens: 1, PromptTokensDetails: dto.InputTokenDetails{CacheWriteTokens: 1, CacheWriteTokensDetails: &dto.CacheWriteTokenDetails{TTL12hTokens: 1}}}, 0, pd.CacheCreation12hRatio},
-		{"img", dto.Usage{PromptTokens: 1, PromptTokensDetails: dto.InputTokenDetails{ImageTokens: 1}}, 0, pd.ImageRatio},
-		{"img_cr", dto.Usage{PromptTokens: 1, PromptTokensDetails: dto.InputTokenDetails{CachedTokens: 1, ImageTokens: 1, CachedTokensDetails: &dto.CachedTokenDetails{ImageTokens: common.GetPointer(1)}}}, cache, pd.CacheRatio},
-		{"img_o", dto.Usage{CompletionTokens: 1, CompletionTokenDetails: dto.OutputTokenDetails{ImageTokens: 1}}, 0, pd.CompletionRatio},
-		{"ai", dto.Usage{PromptTokens: 1, PromptTokensDetails: dto.InputTokenDetails{AudioTokens: 1}}, 0, pd.AudioRatio},
-		{"ao", dto.Usage{CompletionTokens: 1, CompletionTokenDetails: dto.OutputTokenDetails{AudioTokens: 1}}, 0, pd.AudioRatio * pd.AudioCompletionRatio},
-	}
-	for _, probe := range probes {
+	for _, probe := range tokenCostProbes(info, completion, cache) {
 		if probe.key != "p" && probe.key != "c" && !used[probe.key] && !local[probe.key] && probe.key != "cr" {
 			continue
 		}

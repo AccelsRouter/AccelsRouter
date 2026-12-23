@@ -317,7 +317,7 @@ func (s *BillingSession) reserveFunding(delta int, requireAvailableQuota bool) e
 			if err := funding.PreConsume(delta); err != nil {
 				// Fork: notify the payer that actually failed a top-up reservation.
 				funding.notifyBlocked(err)
-				return orgReserveError(err)
+				return orgReserveError(s.lang, err) // Fork: preserve the caller’s language on reserve failures.
 			}
 			return nil
 		}

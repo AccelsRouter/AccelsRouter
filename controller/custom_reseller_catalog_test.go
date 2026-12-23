@@ -14,6 +14,7 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"gorm.io/gorm"
 	"gorm.io/gorm/schema"
 )
 
@@ -309,16 +310,25 @@ func TestDistributorActivationAndCatalog(t *testing.T) {
 	assert.Equal(t, 1, preview.Children)
 	assert.Equal(t, 1, preview.Customers)
 	require.NoError(t, db.Model(&visible).Updates(map[string]any{"wholesale_ratios": draft.WholesaleRatios, "direct_quota": -10}).Error)
+	// Adding another customer price group must not add a catalogue lookup.
+	queries := 0
+	require.NoError(t, db.Callback().Query().Before("gorm:query").Register("test:count_catalog_queries", func(*gorm.DB) { queries++ }))
+	defer db.Callback().Query().Remove("test:count_catalog_queries")
 	groups, err := distributorAlerts()
 	require.NoError(t, err)
+	baselineQueries := queries
+	require.Positive(t, baselineQueries)
 	assert.Contains(t, groups["debt"], visible.Id)
 	assert.Contains(t, groups["below"], visible.Id)
 	// Retail below cost must be actionable in the customer's own group and scope.
 	require.NoError(t, db.Model(&visible).Updates(map[string]any{"wholesale_ratios": `{"*":0.8}`}).Error)
 	require.NoError(t, db.Create(&model.Ability{Group: "special", Model: "gpt-4o-gizmo-999", ChannelId: channel.Id, Enabled: true}).Error)
 	require.NoError(t, db.Model(&terminal).Updates(map[string]any{"price_group": "special", "allowed_models": `["gpt-4o-gizmo-123"]`, "retail_discounts": `{"gpt-4o-gizmo-999":0.7}`}).Error)
+	queries = 0
 	groups, err = distributorAlerts()
 	require.NoError(t, err)
+	assert.Equal(t, baselineQueries, queries, "price groups should share bulk lookups")
+	t.Logf("distributor alert query count for one and two price groups: %d and %d", baselineQueries, queries)
 	assert.NotContains(t, groups["below"], visible.Id)
 	previewGroups, err := model.DistributorGroups(parent.Id)
 	require.NoError(t, err)

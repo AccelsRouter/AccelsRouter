@@ -3,6 +3,7 @@ package service
 import (
 	"errors"
 
+	"github.com/QuantumNous/new-api/i18n"
 	"github.com/QuantumNous/new-api/model"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
 	"github.com/QuantumNous/new-api/relaykit/types"
@@ -25,7 +26,7 @@ func ApplyDistributorChannelRate(c *gin.Context, info *relaycommon.RelayInfo, ch
 		defer session.mu.Unlock()
 		funding, _ = session.funding.(*OrgWalletFunding)
 		if session.refunded || session.settled || session.fundingSettled {
-			return false, orgReserveError(model.ErrDistributor)
+			return false, orgReserveError(session.lang, model.ErrDistributor)
 		}
 	} else if info.PriceData.FreeModel {
 		raw, _ := c.Get(sourceFundingKey)
@@ -48,7 +49,7 @@ func ApplyDistributorChannelRate(c *gin.Context, info *relaycommon.RelayInfo, ch
 	}
 	if err := funding.reprice(buy, parent); err != nil {
 		funding.notifyBlocked(err)
-		return false, orgReserveError(err)
+		return false, orgReserveError(i18n.StatedLang(c), err)
 	}
 	info.OrgDiscountRatio = funding.discountRatio
 	info.OrgWholesaleRatio = buy
@@ -86,7 +87,7 @@ func (o *OrgWalletFunding) reprice(buy, parent float64) error {
 		deltas = append(deltas, model.WalletDelta{OrgID: o.parentID, Amount: after - before})
 	}
 	if o.stdConsumed > 0 {
-		failed, err := model.RepriceDistributorQuota(o.directID, model.RepriceBudget{OrgID: o.orgId, UserID: o.userId, WorkspaceID: o.workspaceId, Delta: delta}, deltas...)
+		failed, err := model.RepriceDistributorQuota(o.directID, model.RepriceBudget{Period: o.budgetPeriod, OrgID: o.orgId, UserID: o.userId, WorkspaceID: o.workspaceId, Delta: delta}, deltas...)
 		o.failedOrgID = failed
 		switch {
 		case errors.Is(err, model.ErrRepriceMember):

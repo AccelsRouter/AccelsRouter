@@ -10,22 +10,33 @@ import (
 	"gorm.io/gorm"
 )
 
-// ChangeDistributorTerms locks the primary before the child. A quote can
-// only be accepted by an active administrator of the receiving distributor.
+type DistributorAction string
+
 const (
-	DistributorActionWalletDirect  = "wallet_direct"
-	DistributorActionWalletGrant   = "wallet_grant"
-	DistributorActionAccept        = "accept"
-	DistributorActionDecline       = "decline"
-	DistributorActionAcceptModels  = "accept_models"
-	DistributorActionDeclineModels = "decline_models"
-	DistributorActionModels        = "models"
-	DistributorActionPrice         = "price"
-	DistributorActionPause         = "pause"
-	DistributorActionResume        = "resume"
+	DistributorActionReclaim       DistributorAction = "reclaim"
+	DistributorActionWalletDirect  DistributorAction = "wallet_direct"
+	DistributorActionWalletGrant   DistributorAction = "wallet_grant"
+	DistributorActionAccept        DistributorAction = "accept"
+	DistributorActionDecline       DistributorAction = "decline"
+	DistributorActionAcceptModels  DistributorAction = "accept_models"
+	DistributorActionDeclineModels DistributorAction = "decline_models"
+	DistributorActionModels        DistributorAction = "models"
+	DistributorActionPrice         DistributorAction = "price"
+	DistributorActionPause         DistributorAction = "pause"
+	DistributorActionResume        DistributorAction = "resume"
 )
 
-func ChangeDistributorTerms(parent, child, actor int, action string, percent int, version int64, reason string, quotes ...DistributorQuote) error {
+func (action DistributorAction) ByChild() bool {
+	switch action {
+	case DistributorActionWalletDirect, DistributorActionWalletGrant, DistributorActionAccept, DistributorActionDecline, DistributorActionAcceptModels, DistributorActionDeclineModels:
+		return true
+	}
+	return false
+}
+
+// ChangeDistributorTerms locks the primary before the child. A quote can
+// only be accepted by an active administrator of the receiving distributor.
+func ChangeDistributorTerms(parent, child, actor int, action DistributorAction, percent int, version int64, reason string, quotes ...DistributorQuote) error {
 	reason = strings.TrimSpace(reason)
 	if parent <= 0 || child <= 0 || actor <= 0 || len([]rune(reason)) > 200 {
 		return ErrDistributor
@@ -33,7 +44,7 @@ func ChangeDistributorTerms(parent, child, actor int, action string, percent int
 	err := DB.Transaction(func(tx *gorm.DB) error {
 		var primary *Organization
 		wallet := action == DistributorActionWalletDirect || action == DistributorActionWalletGrant
-		decision := wallet || action == DistributorActionAccept || action == DistributorActionDecline || action == DistributorActionAcceptModels || action == DistributorActionDeclineModels
+		decision := action.ByChild()
 		if decision {
 			var p Organization
 			if err := lockForUpdate(tx).Where("id = ? AND type = ? AND parent_reseller_id = 0", parent, OrgTypeReseller).First(&p).Error; err != nil {
@@ -172,11 +183,11 @@ func ChangeDistributorTerms(parent, child, actor int, action string, percent int
 			return ErrDistributor
 		}
 		if wallet {
-			return tx.Create(&OrgAuditLog{OrgId: child, ActorUserId: actor, Action: "distributor." + action, Target: fmt.Sprintf("org:%d", child), CreatedTime: common.GetTimestamp()}).Error
+			return tx.Create(&OrgAuditLog{OrgId: child, ActorUserId: actor, Action: "distributor." + string(action), Target: fmt.Sprintf("org:%d", child), CreatedTime: common.GetTimestamp()}).Error
 		}
 		return tx.Create(&[]OrgAuditLog{
-			{OrgId: parent, ActorUserId: actor, Action: "distributor." + action, Target: fmt.Sprintf("org:%d", child), Detail: detail, CreatedTime: common.GetTimestamp()},
-			{OrgId: child, ActorUserId: actor, Action: "distributor." + action, Target: fmt.Sprintf("org:%d", parent), Detail: detail, CreatedTime: common.GetTimestamp()},
+			{OrgId: parent, ActorUserId: actor, Action: "distributor." + string(action), Target: fmt.Sprintf("org:%d", child), Detail: detail, CreatedTime: common.GetTimestamp()},
+			{OrgId: child, ActorUserId: actor, Action: "distributor." + string(action), Target: fmt.Sprintf("org:%d", parent), Detail: detail, CreatedTime: common.GetTimestamp()},
 		}).Error
 	})
 	if err == nil {

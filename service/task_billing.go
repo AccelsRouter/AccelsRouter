@@ -7,6 +7,7 @@ import (
 	"maps"
 	"math"
 	"strings"
+	"time"
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/constant"
@@ -184,8 +185,12 @@ func taskIsSubscription(task *model.Task) bool {
 
 // The task is saved before submission settles. Its quota may be lower than
 // the original reserve, or already reflect a previous adjustment.
-func taskOrgFundingAt(snapshot *model.TaskOrgFunding, quota int) *OrgWalletFunding {
+func taskOrgFundingAt(snapshot *model.TaskOrgFunding, quota int, submitted int64) *OrgWalletFunding {
 	funding := OrgWalletFundingFromSnapshot(snapshot)
+	// Fork: old task snapshots predate the explicit budget month.
+	if funding.budgetPeriod == "" && submitted > 0 {
+		funding.budgetPeriod = model.BudgetPeriod(time.Unix(submitted, 0).UTC().Format("200601"))
+	}
 	if funding.stdConsumed != quota {
 		funding.stdConsumed = quota
 		totals := funding.amountsAt(quota)
@@ -205,7 +210,7 @@ func taskAdjustFunding(task *model.Task, delta int) error {
 		// full refund (-quota) and an overshoot (+delta) both land where the
 		// submission reserved.
 		snapshot := task.PrivateData.OrgFunding
-		funding := taskOrgFundingAt(snapshot, task.Quota)
+		funding := taskOrgFundingAt(snapshot, task.Quota, task.SubmitTime)
 		stdBefore, chargedBefore, resellerBefore := funding.stdConsumed, funding.consumed, funding.resellerConsumed
 		if err := funding.Settle(delta); err != nil {
 			return err
@@ -281,7 +286,7 @@ func attachTaskOrgCharge(task *model.Task, other *model.LogOther, before, delta 
 	if snapshot == nil {
 		return
 	}
-	funding := taskOrgFundingAt(snapshot, before)
+	funding := taskOrgFundingAt(snapshot, before, task.SubmitTime)
 	wholesale := 0.0
 	if funding.resellerOrgId > 0 {
 		wholesale = funding.wholesaleRatio

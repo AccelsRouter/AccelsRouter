@@ -179,3 +179,16 @@ lark.supplier_models_more: "另有 {{.Count}} 条未列出"
 lark.supplier_models_note: "{{.Operator}} 于 {{.Time}} 提交 · 折扣是标价的百分比：75% 表示支付标价的 75%"
 
 channel.notify_scheduled_subject: "渠道“{{.Name}}” (#{{.Id}}) 插件通知"
+
+# Fork: distributor access and invitation messages.
+wspn.OrgSuspended: "所属组织已被暂停"
+wspn.WorkspaceSuspended: "所属工作区已被暂停"
+wspn.DistributorSuspended: "所属分销商已被暂停"
+wspn.OrgModelDenied: "分销商未授权使用此模型"
+wspn.ChildInviteSubject: "二级分销商邀请"
+wspn.ChildInvite: "<p>{{.Parent}} 邀请您注册成为其二级分销商（{{.Name}}）。</p><p>受邀加入后，模型需由一级分销商逐一配置进价并开放。</p><p><a href=\"{{.Link}}\">查看邀请并注册</a></p><p>链接 7 天内有效，仅限此邮箱使用一次。如果无法点击，请复制下方链接。<br/>{{.Link}}</p>"
+wspn.ChildInviteQuoted: "<p>{{.Parent}} 邀请您注册成为其二级分销商（{{.Name}}）。</p><p>进价为刊例价的 {{.Percent}}%。</p><p><a href=\"{{.Link}}\">查看邀请并注册</a></p><p>链接 7 天内有效，仅限此邮箱使用一次。如果无法点击，请复制下方链接。<br/>{{.Link}}</p>"
+wspn.OrgBudgetExceeded: "本月组织预算已用尽，请联系组织管理员调整"
+wspn.WorkspaceBudgetExceeded: "本月工作区预算已用尽，请联系组织管理员调整"
+wspn.OrgWalletInsufficient: "组织钱包余额不足，请联系组织管理员充值"
+wspn.DistributorBalanceInsufficient: "上游分销商余额不足，请联系分销商充值"

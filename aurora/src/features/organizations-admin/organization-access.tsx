@@ -60,14 +60,6 @@ export function AttachAccountDialog(props: {
   const [userId, setUserId] = useState('')
   const [budget, setBudget] = useState('')
   const [registeredBy, setRegisteredBy] = useState('')
-  const [loadedId, setLoadedId] = useState<number | null>(null)
-
-  if (org && org.id !== loadedId) {
-    setLoadedId(org.id)
-    setUserId('')
-    setBudget('')
-    setRegisteredBy('')
-  }
 
   const mutation = useMutation({
     mutationFn: () =>

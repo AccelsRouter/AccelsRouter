@@ -482,7 +482,68 @@ func CheckDistributorBalances(directID int, deltas ...WalletDelta) (int, error) 
 var ErrRepriceMember = errors.New("member budget unavailable")
 var ErrRepriceWorkspace = errors.New("workspace budget unavailable")
 
-type RepriceBudget struct{ OrgID, UserID, WorkspaceID, Delta int }
+type RepriceBudget struct {
+	Period                            BudgetPeriod
+	OrgID, UserID, WorkspaceID, Delta int
+}
+
+// Only the original counter can be adjusted. A newer counter means the
+// reservation month has closed, so leave it untouched and settle the wallets.
+func (b RepriceBudget) reprice(tx *gorm.DB) error {
+	period := b.Period
+	if period == "" {
+		period = CurrentBudgetPeriod()
+	}
+	member := tx.Model(&OrgAccount{}).Where("org_id = ? AND user_id = ?", b.OrgID, b.UserID)
+	if err := b.adjustCounter(member, period, false); err != nil {
+		return err
+	}
+	if b.WorkspaceID == 0 {
+		return nil
+	}
+	return b.adjustCounter(tx.Model(&Workspace{}).Where("id = ?", b.WorkspaceID), period, true)
+}
+
+func (b RepriceBudget) adjustCounter(q *gorm.DB, period BudgetPeriod, workspace bool) error {
+	var row struct {
+		PeriodKey string
+		Status    string
+	}
+	fields := []string{"period_key"}
+	denied := ErrRepriceMember
+	if workspace {
+		fields = append(fields, "status")
+		denied = ErrRepriceWorkspace
+	}
+	found := lockForUpdate(q.Session(&gorm.Session{})).Select(fields).Limit(1).Find(&row)
+	if found.Error != nil {
+		return found.Error
+	}
+	if found.RowsAffected == 0 {
+		if workspace {
+			return denied
+		}
+		return nil // Key-level billing allows non-member token owners.
+	}
+	if workspace && row.Status == OrgStatusSuspended {
+		return denied
+	}
+	if row.PeriodKey > string(period) {
+		return nil
+	}
+	q = q.Where("period_key = ?", period)
+	if b.Delta > 0 {
+		q = q.Where("monthly_budget = 0 OR period_spend + ? <= monthly_budget", b.Delta)
+	}
+	result := q.Update("period_spend", gorm.Expr("CASE WHEN period_spend + ? < 0 THEN 0 ELSE period_spend + ? END", b.Delta, b.Delta))
+	if result.Error != nil {
+		return result.Error
+	}
+	if result.RowsAffected != 1 {
+		return denied
+	}
+	return nil
+}
 
 func RepriceDistributorQuota(directID int, budget RepriceBudget, deltas ...WalletDelta) (int, error) {
 	return applyDistributorQuota(true, directID, false, &budget, deltas)
@@ -528,32 +589,7 @@ func applyDistributorQuota(reserve bool, directID int, checkOnly bool, budget *R
 			}
 		}
 		if budget != nil && budget.Delta != 0 {
-			// An existing nonzero reserve already initialized both period counters.
-			b := budget
-			period := currentPeriodKey()
-			member := tx.Model(&OrgAccount{}).Where("org_id = ? AND user_id = ?", b.OrgID, b.UserID)
-			var n int64
-			if err := member.Count(&n).Error; err != nil {
-				return err
-			}
-			if n > 0 {
-				result := tx.Model(&OrgAccount{}).Where("org_id = ? AND user_id = ? AND period_key = ?", b.OrgID, b.UserID, period).Where("monthly_budget = 0 OR period_spend + ? <= monthly_budget", b.Delta).Update("period_spend", gorm.Expr("CASE WHEN period_spend + ? < 0 THEN 0 ELSE period_spend + ? END", b.Delta, b.Delta))
-				if result.Error != nil {
-					return result.Error
-				}
-				if result.RowsAffected != 1 {
-					return ErrRepriceMember
-				}
-			}
-			if b.WorkspaceID > 0 {
-				result := tx.Model(&Workspace{}).Where("id = ? AND period_key = ? AND status <> ?", b.WorkspaceID, period, OrgStatusSuspended).Where("monthly_budget = 0 OR period_spend + ? <= monthly_budget", b.Delta).Update("period_spend", gorm.Expr("CASE WHEN period_spend + ? < 0 THEN 0 ELSE period_spend + ? END", b.Delta, b.Delta))
-				if result.Error != nil {
-					return result.Error
-				}
-				if result.RowsAffected != 1 {
-					return ErrRepriceWorkspace
-				}
-			}
+			return budget.reprice(tx)
 		}
 		return nil
 	})

@@ -22,7 +22,7 @@ distributor admins all arrive here; which console renders is decided by the
 caller's org context, and a person who holds both roles gets a switch. The
 consoles themselves stay separate components.
 */
-import { useState } from 'react'
+import { useEffect } from 'react'
 import { useQueryClient, useQuery } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
 import { Loader2 } from 'lucide-react'
@@ -51,6 +51,7 @@ export function OrganizationHub({
   const { data: ctx, isLoading } = useQuery({
     queryKey: ['org-context', user],
     queryFn: getOrgContext,
+    enabled: !!user,
     staleTime: 60_000,
   })
 
@@ -59,7 +60,7 @@ export function OrganizationHub({
   const both = isResellerAdmin && isOrgMember
 
   const navigate = useNavigate()
-  const [savedView] = useState<OrgHubView>(() => {
+  const chosen: OrgHubView = (() => {
     if (view) return view
     try {
       const saved = localStorage.getItem(viewStorageKey)
@@ -68,14 +69,24 @@ export function OrganizationHub({
       // storage unavailable: fall through to the default
     }
     return 'org'
-  })
-  const chosen = view ?? savedView
-  const pick = (v: OrgHubView) => {
+  })()
+  const ready = !!ctx
+  const activeView = both ? chosen : isResellerAdmin ? 'reseller' : 'org'
+  // Run after the previous console detaches. Removing an inactive query
+  // also cancels its pending fetch, including navigation via back/forward.
+  useEffect(() => {
+    if (!ready) return
     client.removeQueries({
+      type: 'inactive',
       predicate: (q) =>
-        !q.isActive() &&
-        /^(reseller-|org-|customer-|sub-resellers)/.test(String(q.queryKey[0])),
+        q.getObserversCount() === 0 &&
+        /^(reseller-|org-|customer-|sub-resellers|distributor-)/.test(
+          String(q.queryKey[0])
+        ),
     })
+  }, [client, user, activeView, ready])
+  const pick = (v: OrgHubView) => {
+    if (v === chosen) return
     void navigate({ to: '/organization', search: { view: v }, replace: true })
     try {
       localStorage.setItem(viewStorageKey, v)
@@ -84,7 +95,7 @@ export function OrganizationHub({
     }
   }
 
-  if (isLoading) {
+  if (!user || isLoading) {
     return (
       <SectionPageLayout>
         <SectionPageLayout.Title>{t('Organization')}</SectionPageLayout.Title>
@@ -101,13 +112,13 @@ export function OrganizationHub({
   // or no org at all (the console shows the apply page): the org console.
   if (!both) {
     return isResellerAdmin ? (
-      <ResellerConsole key={tab} initialTab={tab} />
+      <ResellerConsole key={`${user}:${tab}`} initialTab={tab} />
     ) : (
       <>
         <div className='space-y-2 px-4 empty:hidden sm:px-6'>
           <DistributorInvitations />
         </div>
-        <OrganizationConsole key={tab} initialTab={tab} />
+        <OrganizationConsole key={`${user}:${tab}`} initialTab={tab} />
       </>
     )
   }
@@ -123,9 +134,9 @@ export function OrganizationHub({
         </Tabs>
       </div>
       {chosen === 'reseller' ? (
-        <ResellerConsole key={tab} initialTab={tab} />
+        <ResellerConsole key={`${user}:${tab}`} initialTab={tab} />
       ) : (
-        <OrganizationConsole key={tab} initialTab={tab} />
+        <OrganizationConsole key={`${user}:${tab}`} initialTab={tab} />
       )}
     </div>
   )

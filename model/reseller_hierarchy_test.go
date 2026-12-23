@@ -78,7 +78,7 @@ func TestResellerHierarchy(t *testing.T) {
 			t.Logf("database version: %s", version)
 
 			// TIER_* must point to dedicated, disposable databases only.
-			schemas := []any{&OrgApplication{}, &Organization{}, &OrgUsageDaily{}, &User{}, &Token{}, &WorkspaceToken{}, &ResellerAdmin{}, &CreditLedger{}, &OrgAuditLog{}}
+			schemas := []any{&Workspace{}, &OrgApplication{}, &Organization{}, &OrgUsageDaily{}, &User{}, &Token{}, &WorkspaceToken{}, &ResellerAdmin{}, &CreditLedger{}, &OrgAuditLog{}}
 
 			schemas = append(schemas, &Supplier{}, &SupplierChannel{}, &SupplierModel{}, &OrgAccount{}, &ResellerCustomerLink{}, &DistributorTeamInvite{}, &SubResellerOffer{}, &UserSession{}, &ResellerSettlementItem{}, &ResellerSettlementAdjustment{}, &TopUp{}, &OrgTopUp{}, &CustomChannelPrice{}, &QuotaData{}, &Channel{}, &ResellerPayout{}, &Ability{}, &ResellerRouting{}, &ChannelModel{})
 			// Upgrade a pre-email-invitation offer table and preserve legacy rows.
@@ -98,6 +98,37 @@ func TestResellerHierarchy(t *testing.T) {
 				require.NoError(t, db.AutoMigrate(schemas...))
 				require.NoError(t, migrateDistributorUsageIndex(db))
 			}
+			t.Run("reservation month survives rollover", func(t *testing.T) {
+				const original BudgetPeriod = "202511"
+				account := OrgAccount{OrgId: 9001, UserId: 9001, PeriodKey: string(original), PeriodSpend: 70, MonthlyBudget: 80}
+				workspace := Workspace{OrgId: 9001, Name: "rollover", Status: OrgStatusActive, PeriodKey: string(original), PeriodSpend: 70, MonthlyBudget: 75}
+				require.NoError(t, db.Create(&account).Error)
+				require.NoError(t, db.Create(&workspace).Error)
+				defer db.Delete(&workspace)
+				defer db.Delete(&account)
+				budget := RepriceBudget{OrgID: 9001, UserID: 9001, WorkspaceID: workspace.Id, Delta: 10, Period: original}
+				_, err := RepriceDistributorQuota(0, budget)
+				require.ErrorIs(t, err, ErrRepriceWorkspace)
+				budget.Delta = -10
+				_, err = RepriceDistributorQuota(0, budget)
+				require.NoError(t, err)
+				require.NoError(t, db.First(&account, account.Id).Error)
+				assert.EqualValues(t, 60, account.PeriodSpend)
+				for _, row := range []any{&workspace, &account} {
+					require.NoError(t, db.Model(row).Updates(map[string]any{"period_key": "202512", "period_spend": 12}).Error)
+				}
+				for _, delta := range []int{10, -10} {
+					budget.Delta = delta
+					_, err = RepriceDistributorQuota(0, budget)
+					require.NoError(t, err)
+				}
+				require.NoError(t, original.ReduceOrgAccountSpend(9001, 9001, 10))
+				require.NoError(t, original.ReduceWorkspaceSpend(workspace.Id, 10))
+				require.NoError(t, db.First(&workspace, workspace.Id).Error)
+				require.NoError(t, db.First(&account, account.Id).Error)
+				assert.EqualValues(t, 12, account.PeriodSpend)
+				assert.EqualValues(t, 12, workspace.PeriodSpend)
+			})
 			assert.Empty(t, changes, "repeated migration altered distributor flags")
 			var migrated SubResellerOffer
 			require.NoError(t, db.First(&migrated, legacy.Id).Error)
@@ -189,6 +220,11 @@ func TestResellerHierarchy(t *testing.T) {
 			priced, err := DistributorPricing(channels, names)
 			require.NoError(t, err)
 			assert.Equal(t, map[string]float64{"official": 85}, priced.Costs["chat"].BySource)
+			audit, err := LoadDistributorAuditCatalog(groups, true)
+			require.NoError(t, err)
+			inherited := audit.Channels(draftChild, "default")
+			assert.Equal(t, channels, inherited)
+			assert.Equal(t, priced.Routes, audit.Sources(inherited, names))
 			floor, ok := priced.Routes.RetailFloor("chat", ParseWholesaleRatios(draftChild.WholesaleRatios), map[string]float64{"*": 0.7})
 			require.True(t, ok)
 			assert.Equal(t, 0.9, floor)

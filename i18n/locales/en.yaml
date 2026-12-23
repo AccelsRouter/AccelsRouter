@@ -178,3 +178,16 @@ lark.supplier_models_more: "{{.Count}} more not listed"
 lark.supplier_models_note: "Saved by {{.Operator}} at {{.Time}} · the discount is a share of list price: 75% means 75% of list price"
 
 channel.notify_scheduled_subject: "Channel \"{{.Name}}\" (#{{.Id}}) plugin notification"
+
+# Fork: distributor access and invitation messages.
+wspn.OrgSuspended: "Your organization has been suspended."
+wspn.WorkspaceSuspended: "Your workspace has been suspended."
+wspn.DistributorSuspended: "Your distributor has been suspended."
+wspn.OrgModelDenied: "Your distributor has not enabled this model."
+wspn.ChildInviteSubject: "Secondary distributor invitation"
+wspn.ChildInvite: "<p>{{.Parent}} invites you to register as a secondary distributor ({{.Name}}).</p><p>Your primary distributor must set a price and enable each model after you join.</p><p><a href=\"{{.Link}}\">View invitation and register</a></p><p>This link is valid for 7 days and can be used once by this email address. If the link does not work, copy it below.<br/>{{.Link}}</p>"
+wspn.ChildInviteQuoted: "<p>{{.Parent}} invites you to register as a secondary distributor ({{.Name}}).</p><p>Your purchase rate is {{.Percent}}% of list price.</p><p><a href=\"{{.Link}}\">View invitation and register</a></p><p>This link is valid for 7 days and can be used once by this email address. If the link does not work, copy it below.<br/>{{.Link}}</p>"
+wspn.OrgBudgetExceeded: "Monthly organization budget exhausted. Contact your organization administrator."
+wspn.WorkspaceBudgetExceeded: "Monthly工作区budget exhausted. Contact your organization administrator."
+wspn.OrgWalletInsufficient: "Insufficient organization wallet balance. Contact your organization administrator."
+wspn.DistributorBalanceInsufficient: "Insufficient upstream distributor balance. Contact your distributor."

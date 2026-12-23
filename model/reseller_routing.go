@@ -206,7 +206,7 @@ func ValidateResellerRouting(r *ResellerRouting) error {
 		seenCh[id] = struct{}{}
 		channels = append(channels, id)
 	}
-	sort.Ints(channels)
+	slices.Sort(channels)
 	r.ChannelIdList = channels
 
 	type ruleKey struct {
@@ -631,7 +631,7 @@ func distributorCatalog(db *gorm.DB, route *ResellerRouting, group string, locke
 		}
 		names = append(names, fallback...)
 	}
-	sort.Strings(names)
+	slices.Sort(names)
 	return slices.Compact(names), nil
 }
 
@@ -680,7 +680,7 @@ func splitCoverage(served []string, allowed map[string]bool) (effective []string
 	uncovered = []string{}
 	if allowed == nil {
 		effective = append(effective, served...)
-		sort.Strings(effective)
+		slices.Sort(effective)
 		return effective, uncovered
 	}
 	for _, m := range served {
@@ -701,8 +701,8 @@ func splitCoverage(served []string, allowed map[string]bool) (effective []string
 			uncovered = append(uncovered, token)
 		}
 	}
-	sort.Strings(effective)
-	sort.Strings(uncovered)
+	slices.Sort(effective)
+	slices.Sort(uncovered)
 	return effective, uncovered
 }
 

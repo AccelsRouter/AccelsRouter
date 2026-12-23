@@ -50,6 +50,7 @@ var (
 
 // OrgWalletFunding charges the managing organization's wallet.
 type OrgWalletFunding struct {
+	budgetPeriod   model.BudgetPeriod
 	sourceRates    *sourceRates
 	legacyRounding bool // Preserve pre-minimum asynchronous reservations.
 	failedOrgID    int
@@ -100,25 +101,32 @@ func (o *OrgWalletFunding) Source() string { return BillingSourceOrgWallet }
 // is gone (async video/image tasks); OrgWalletFundingFromSnapshot restores it.
 func (o *OrgWalletFunding) Snapshot() *model.TaskOrgFunding {
 	return &model.TaskOrgFunding{
+		BudgetPeriod:        o.budgetPeriod,
 		MinimumDebit:        !o.legacyRounding,
-		DirectDistributorId: o.directID, ParentResellerId: o.parentID, ParentRatio: o.parentRatio,
-		OrgId:            o.orgId,
-		UserId:           o.userId,
-		WorkspaceId:      o.workspaceId,
-		DiscountRatio:    o.discountRatio,
-		ResellerOrgId:    o.resellerOrgId,
-		WholesaleRatio:   o.wholesaleRatio,
-		Consumed:         o.consumed,
-		StdConsumed:      o.stdConsumed,
-		MarkupApplied:    o.discountRatio > 1 || o.wholesaleRatio > 1,
-		ResellerConsumed: o.resellerConsumed,
-		DirectPay:        o.directPay,
+		DirectDistributorId: o.directID,
+		ParentResellerId:    o.parentID,
+		ParentRatio:         o.parentRatio,
+		OrgId:               o.orgId,
+		UserId:              o.userId,
+		WorkspaceId:         o.workspaceId,
+		DiscountRatio:       o.discountRatio,
+		ResellerOrgId:       o.resellerOrgId,
+		WholesaleRatio:      o.wholesaleRatio,
+		Consumed:            o.consumed,
+		StdConsumed:         o.stdConsumed,
+		MarkupApplied:       o.discountRatio > 1 || o.wholesaleRatio > 1,
+		ResellerConsumed:    o.resellerConsumed,
+		DirectPay:           o.directPay,
 	}
 }
 
 func OrgWalletFundingFromSnapshot(snapshot *model.TaskOrgFunding) *OrgWalletFunding {
 	funding := &OrgWalletFunding{
-		legacyRounding: !snapshot.MinimumDebit, directID: snapshot.DirectDistributorId, parentID: snapshot.ParentResellerId, parentRatio: snapshot.ParentRatio,
+		budgetPeriod:     snapshot.BudgetPeriod,
+		legacyRounding:   !snapshot.MinimumDebit,
+		directID:         snapshot.DirectDistributorId,
+		parentID:         snapshot.ParentResellerId,
+		parentRatio:      snapshot.ParentRatio,
 		orgId:            snapshot.OrgId,
 		userId:           snapshot.UserId,
 		workspaceId:      snapshot.WorkspaceId,
@@ -254,6 +262,9 @@ func (o *OrgWalletFunding) moveChain(total int, amounts orgAmounts, reserve bool
 }
 
 func (o *OrgWalletFunding) PreConsume(stdAmount int) error {
+	if o.budgetPeriod == "" {
+		o.budgetPeriod = model.CurrentBudgetPeriod()
+	}
 	o.failedOrgID = 0
 	if stdAmount < 0 {
 		return errOrgWalletInsufficient
@@ -297,7 +308,7 @@ func (o *OrgWalletFunding) PreConsume(stdAmount int) error {
 	amount := retail - o.consumed
 	// Rounding may leave the retail amount unchanged while wholesale rises.
 	// 1. Member budget gate.
-	ok, err := model.AddOrgAccountSpend(o.orgId, o.userId, amount, true)
+	ok, err := o.budgetPeriod.AddOrgAccountSpend(o.orgId, o.userId, amount, true)
 	if err != nil {
 		return err
 	}
@@ -305,12 +316,12 @@ func (o *OrgWalletFunding) PreConsume(stdAmount int) error {
 		return errOrgBudgetExceeded
 	}
 	// 2. Workspace budget gate (unwind member counter on failure).
-	ok, err = model.AddWorkspaceSpend(o.workspaceId, amount, true)
+	ok, err = o.budgetPeriod.AddWorkspaceSpend(o.workspaceId, amount, true)
 	if err == nil && !ok {
 		err = errWorkspaceBudgetExceeded
 	}
 	if err != nil {
-		if rErr := model.ReduceOrgAccountSpend(o.orgId, o.userId, amount); rErr != nil {
+		if rErr := o.budgetPeriod.ReduceOrgAccountSpend(o.orgId, o.userId, amount); rErr != nil {
 			common.SysError("org funding: unwind member spend failed: " + rErr.Error())
 		}
 		return err
@@ -327,10 +338,10 @@ func (o *OrgWalletFunding) PreConsume(stdAmount int) error {
 		err = errOrgWalletInsufficient
 	}
 	if err != nil {
-		if rErr := model.ReduceOrgAccountSpend(o.orgId, o.userId, amount); rErr != nil {
+		if rErr := o.budgetPeriod.ReduceOrgAccountSpend(o.orgId, o.userId, amount); rErr != nil {
 			common.SysError("org funding: unwind member spend failed: " + rErr.Error())
 		}
-		if rErr := model.ReduceWorkspaceSpend(o.workspaceId, amount); rErr != nil {
+		if rErr := o.budgetPeriod.ReduceWorkspaceSpend(o.workspaceId, amount); rErr != nil {
 			common.SysError("org funding: unwind workspace spend failed: " + rErr.Error())
 		}
 		return err
@@ -349,10 +360,10 @@ func (o *OrgWalletFunding) PreConsume(stdAmount int) error {
 				if e := model.IncreaseOrgQuota(o.orgId, amount); e != nil {
 					common.SysError("org funding: unwind customer wallet reserve failed: " + e.Error())
 				}
-				if e := model.ReduceOrgAccountSpend(o.orgId, o.userId, amount); e != nil {
+				if e := o.budgetPeriod.ReduceOrgAccountSpend(o.orgId, o.userId, amount); e != nil {
 					common.SysError("org funding: unwind member spend failed: " + e.Error())
 				}
-				if e := model.ReduceWorkspaceSpend(o.workspaceId, amount); e != nil {
+				if e := o.budgetPeriod.ReduceWorkspaceSpend(o.workspaceId, amount); e != nil {
 					common.SysError("org funding: unwind workspace spend failed: " + e.Error())
 				}
 				return rErr
@@ -399,10 +410,10 @@ func (o *OrgWalletFunding) Settle(stdDelta int) error {
 					return err
 				}
 			}
-			if _, err := model.AddOrgAccountSpend(o.orgId, o.userId, delta, false); err != nil {
+			if _, err := o.budgetPeriod.AddOrgAccountSpend(o.orgId, o.userId, delta, false); err != nil {
 				common.SysError("org funding: settle member spend failed: " + err.Error())
 			}
-			if _, err := model.AddWorkspaceSpend(o.workspaceId, delta, false); err != nil {
+			if _, err := o.budgetPeriod.AddWorkspaceSpend(o.workspaceId, delta, false); err != nil {
 				common.SysError("org funding: settle workspace spend failed: " + err.Error())
 			}
 		} else {
@@ -412,10 +423,10 @@ func (o *OrgWalletFunding) Settle(stdDelta int) error {
 					return err
 				}
 			}
-			if err := model.ReduceOrgAccountSpend(o.orgId, o.userId, refund); err != nil {
+			if err := o.budgetPeriod.ReduceOrgAccountSpend(o.orgId, o.userId, refund); err != nil {
 				common.SysError("org funding: settle member spend reduce failed: " + err.Error())
 			}
-			if err := model.ReduceWorkspaceSpend(o.workspaceId, refund); err != nil {
+			if err := o.budgetPeriod.ReduceWorkspaceSpend(o.workspaceId, refund); err != nil {
 				common.SysError("org funding: settle workspace spend reduce failed: " + err.Error())
 			}
 		}
@@ -455,10 +466,10 @@ func (o *OrgWalletFunding) Refund() error {
 		if err := model.IncreaseOrgQuota(o.orgId, o.consumed); err != nil {
 			return err
 		}
-		if err := model.ReduceOrgAccountSpend(o.orgId, o.userId, o.consumed); err != nil {
+		if err := o.budgetPeriod.ReduceOrgAccountSpend(o.orgId, o.userId, o.consumed); err != nil {
 			common.SysError("org funding: refund member spend failed: " + err.Error())
 		}
-		if err := model.ReduceWorkspaceSpend(o.workspaceId, o.consumed); err != nil {
+		if err := o.budgetPeriod.ReduceWorkspaceSpend(o.workspaceId, o.consumed); err != nil {
 			common.SysError("org funding: refund workspace spend failed: " + err.Error())
 		}
 		o.consumed = 0
@@ -472,6 +483,10 @@ func (o *OrgWalletFunding) Refund() error {
 		o.resellerConsumed = 0
 	}
 	return nil
+}
+
+func orgAccessDenied(c *gin.Context, message string) *types.NewAPIError {
+	return types.NewErrorWithStatusCode(errors.New(i18n.T(c, message)), types.ErrorCodeAccessDenied, http.StatusForbidden, types.ErrOptionWithSkipRetry(), types.ErrOptionWithNoRecordErrorLog())
 }
 
 // tryOrgBillingSession implements OpenRouter-style key-level billing: a
@@ -491,17 +506,14 @@ func tryOrgBillingSession(c *gin.Context, relayInfo *relaycommon.RelayInfo, preC
 	if info == nil {
 		return nil, nil // token not bound to a workspace — personal billing
 	}
-	if info.OrgStatus != model.OrgStatusActive || !model.ModelAllowedBy(info.DistributorModels, relayInfo.OriginModelName, "") {
-		return nil, types.NewErrorWithStatusCode(
-			fmt.Errorf("所属组织已被暂停"),
-			types.ErrorCodeInsufficientUserQuota, http.StatusForbidden,
-			types.ErrOptionWithSkipRetry(), types.ErrOptionWithNoRecordErrorLog())
+	if info.OrgStatus != model.OrgStatusActive {
+		return nil, orgAccessDenied(c, i18n.MsgOrgSuspended)
+	}
+	if !model.ModelAllowedBy(info.DistributorModels, relayInfo.OriginModelName, "") {
+		return nil, orgAccessDenied(c, i18n.MsgOrgModelDenied)
 	}
 	if info.WorkspaceStatus == model.OrgStatusSuspended {
-		return nil, types.NewErrorWithStatusCode(
-			fmt.Errorf("该 workspace 已被暂停"),
-			types.ErrorCodeInsufficientUserQuota, http.StatusForbidden,
-			types.ErrOptionWithSkipRetry(), types.ErrOptionWithNoRecordErrorLog())
+		return nil, orgAccessDenied(c, i18n.MsgWorkspaceSuspended)
 	}
 	// A reseller's customers stop with the reseller: while the owning reseller is
 	// suspended, none of its customer orgs may consume, regardless of their own
@@ -509,10 +521,7 @@ func tryOrgBillingSession(c *gin.Context, relayInfo *relaycommon.RelayInfo, preC
 	// A customer that pays the platform itself is spending its own money and
 	// keeps running.
 	if info.ResellerOrgId > 0 && !info.DirectPay && info.ResellerOrgStatus != model.OrgStatusActive {
-		return nil, types.NewErrorWithStatusCode(
-			fmt.Errorf("所属分销商已被暂停"),
-			types.ErrorCodeInsufficientUserQuota, http.StatusForbidden,
-			types.ErrOptionWithSkipRetry(), types.ErrOptionWithNoRecordErrorLog())
+		return nil, orgAccessDenied(c, i18n.MsgDistributorSuspended)
 	}
 
 	// Reseller retail discount: scale THIS customer's org-wallet charge by the
@@ -559,8 +568,11 @@ func tryOrgBillingSession(c *gin.Context, relayInfo *relaycommon.RelayInfo, preC
 		}
 		invalidParent := parent == nil || parent.Type != model.OrgTypeReseller || parent.ParentResellerId != 0 || (!info.DirectPay && !info.DirectWallet && parent.Status != model.OrgStatusActive)
 		childSuspended := !info.DirectPay && info.ResellerOrgId > 0 && info.ResellerOrgStatus != model.OrgStatusActive
-		if invalidParent || childSuspended || !model.ModelAllowedBy(parent.AllowedModelSet(), relayInfo.OriginModelName, ratio_setting.FormatMatchingModelName(relayInfo.OriginModelName)) {
-			return nil, types.NewErrorWithStatusCode(errors.New(i18n.T(c, i18n.MsgDistributorUnavailable)), types.ErrorCodeInsufficientUserQuota, http.StatusForbidden, types.ErrOptionWithSkipRetry())
+		if invalidParent || childSuspended {
+			return nil, orgAccessDenied(c, i18n.MsgDistributorUnavailable)
+		}
+		if !model.ModelAllowedBy(parent.AllowedModelSet(), relayInfo.OriginModelName, ratio_setting.FormatMatchingModelName(relayInfo.OriginModelName)) {
+			return nil, orgAccessDenied(c, i18n.MsgOrgModelDenied)
 		}
 		parentRates = model.ParseWholesaleRatios(parent.WholesaleRatios)
 		parentRatio, parentBySource := model.MinimumSourceRate(relayInfo.OriginModelName, parentRates)
@@ -612,32 +624,32 @@ func tryOrgBillingSession(c *gin.Context, relayInfo *relaycommon.RelayInfo, preC
 	} else {
 		c.Set(sourceFundingKey, (*OrgWalletFunding)(nil))
 	}
-	session := &BillingSession{relayInfo: relayInfo, funding: funding}
+	session := &BillingSession{relayInfo: relayInfo, funding: funding, lang: i18n.StatedLang(c)}
 	if apiErr := session.preConsume(c, preConsumedQuota); apiErr != nil {
 		funding.notifyBlocked(apiErr.Err)
-		return nil, orgFundingError(apiErr)
+		return nil, orgFundingError(session.lang, apiErr)
 	}
 	logger.LogInfo(c.Request.Context(), fmt.Sprintf("org billing: token %d (user %d) charged to org %d workspace %d", relayInfo.TokenId, relayInfo.UserId, info.OrgId, info.WorkspaceId))
 	return session, nil
 }
 
 // orgFundingError maps funding failures to user-readable 403s.
-func orgFundingError(apiErr *types.NewAPIError) *types.NewAPIError {
-	msg := apiErr.Error()
+func orgFundingError(lang string, apiErr *types.NewAPIError) *types.NewAPIError {
+	var msg string
 	switch {
 	case errors.Is(apiErr.Err, errOrgBudgetExceeded):
-		msg = "本月组织预算已用尽，请联系组织管理员调整"
+		msg = i18n.MsgOrgBudgetExceeded
 	case errors.Is(apiErr.Err, errWorkspaceBudgetExceeded):
-		msg = "本月 workspace 预算已用尽，请联系组织管理员调整"
+		msg = i18n.MsgWorkspaceBudgetExceeded
 	case errors.Is(apiErr.Err, errOrgWalletInsufficient):
-		msg = "组织钱包余额不足，请联系组织管理员充值"
+		msg = i18n.MsgOrgWalletInsufficient
 	case errors.Is(apiErr.Err, errResellerBalanceInsufficient):
-		msg = "上游分销商余额不足，请联系分销商充值"
+		msg = i18n.MsgDistributorBalanceInsufficient
 	default:
 		return apiErr
 	}
 	return types.NewErrorWithStatusCode(
-		errors.New(msg),
+		errors.New(i18n.Translate(lang, msg)),
 		types.ErrorCodeInsufficientUserQuota, http.StatusForbidden,
 		types.ErrOptionWithSkipRetry(), types.ErrOptionWithNoRecordErrorLog())
 }
@@ -647,13 +659,13 @@ func orgFundingError(apiErr *types.NewAPIError) *types.NewAPIError {
 // upstream call) to a user-facing 403, mirroring WalletFunding's
 // insufficient-quota path. A non-sentinel error (e.g. a database failure) stays a
 // generic update error.
-func orgReserveError(err error) *types.NewAPIError {
+func orgReserveError(lang string, err error) *types.NewAPIError {
 	switch {
 	case errors.Is(err, errOrgWalletInsufficient),
 		errors.Is(err, errOrgBudgetExceeded),
 		errors.Is(err, errWorkspaceBudgetExceeded),
 		errors.Is(err, errResellerBalanceInsufficient):
-		return orgFundingError(types.NewError(err, types.ErrorCodeInsufficientUserQuota, types.ErrOptionWithSkipRetry()))
+		return orgFundingError(lang, types.NewError(err, types.ErrorCodeInsufficientUserQuota, types.ErrOptionWithSkipRetry()))
 	default:
 		return types.NewError(err, types.ErrorCodeUpdateDataError, types.ErrOptionWithSkipRetry())
 	}
