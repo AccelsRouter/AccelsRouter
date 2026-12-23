@@ -444,7 +444,7 @@ export function EditOrgDialog(props: {
         />
         <span className='text-muted-foreground text-xs'>
           {t(
-            'The reseller pays standard × this ratio per call for matching models. Exact model name beats prefix.'
+            'Enter 85 for 85% of list price. An exact model price overrides a prefix.'
           )}
         </span>
       </Field>

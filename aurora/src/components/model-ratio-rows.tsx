@@ -1,19 +1,20 @@
 /*
 Reusable editor for a {model -> ratio} map, rendered as rows. Used for the
 reseller's per-model wholesale (admin side) and per-model retail discounts
-(reseller side). Ratios must be in (0,1] with at most two decimals; an optional
+(reseller side). Rates are edited as whole percentages; an optional
 per-model floor enforces "must be >= floor" (e.g. retail >= wholesale). The
 parent owns the resulting map and validity via onChange.
 */
 import { useEffect, useRef, useState } from 'react'
 import { Plus, X } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
+import { formatPercent } from '@/lib/format'
+import { parseRatePercent, percentInput } from '@/lib/wholesale-ratio'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import { DistributorRateInput } from '@/components/distributor-rate-input'
 
 type Row = { token: string; ratio: string }
-
-const twoDecimals = (s: string) => /^\d+(\.\d{1,2})?$/.test(s.trim())
 
 export function ModelRatioRows({
   initial,
@@ -38,14 +39,14 @@ export function ModelRatioRows({
   const [rows, setRows] = useState<Row[]>(() => {
     const seeded = Object.entries(initial).map(([token, ratio]) => ({
       token,
-      ratio: String(ratio),
+      ratio: percentInput(ratio),
     }))
     return seeded.length ? seeded : [{ token: '', ratio: '' }]
   })
 
   const rowValid = (r: Row) => {
-    const ratio = Number(r.ratio)
-    if (!twoDecimals(r.ratio) || ratio <= 0 || ratio > maxRatio) return false
+    const ratio = parseRatePercent(r.ratio)
+    if (!Number.isFinite(ratio) || ratio > maxRatio) return false
     const floor = floorFor ? floorFor(r.token.trim().toLowerCase()) : 0
     return ratio >= floor
   }
@@ -60,7 +61,7 @@ export function ModelRatioRows({
         valid = false
         continue
       }
-      map[token] = Number(r.ratio)
+      map[token] = parseRatePercent(r.ratio)
     }
     onChange(map, valid)
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -109,7 +110,7 @@ export function ModelRatioRows({
     <div className='flex flex-col gap-2'>
       <div className='text-muted-foreground flex gap-2 px-1 text-xs'>
         <span className='flex-1'>{t('Model (name or prefix)')}</span>
-        <span className='w-28'>{t('Ratio (0-1)')}</span>
+        <span className='w-28'>{t('Discount (% of list price)')}</span>
         <span className='w-8' />
       </div>
       {rows.map((r, i) => {
@@ -126,13 +127,9 @@ export function ModelRatioRows({
               value={r.token}
               onChange={(e) => update(i, { token: e.target.value })}
             />
-            <Input
+            <DistributorRateInput
               className='w-28'
-              type='number'
-              min={0}
-              max={1}
-              step='0.01'
-              placeholder={t('no discount')}
+              placeholder='100'
               value={r.ratio}
               onChange={(e) => update(i, { ratio: e.target.value })}
               aria-invalid={invalid || undefined}
@@ -149,7 +146,9 @@ export function ModelRatioRows({
             </Button>
             {invalid && floor > 0 && (
               <span className='text-destructive w-full text-xs'>
-                {t('Must be ≥ {{floor}}', { floor: floor.toFixed(2) })}
+                {t('Must be ≥ {{floor}}', {
+                  floor: formatPercent(floor * 100),
+                })}
               </span>
             )}
           </div>

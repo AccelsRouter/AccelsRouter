@@ -11,8 +11,13 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Loader2, Search, Sparkles } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
+import { formatPercent } from '@/lib/format'
 import { modelMatchesToken } from '@/lib/model-match'
-import { ratioForModel } from '@/lib/wholesale-ratio'
+import {
+  parseRatePercent,
+  percentInput,
+  ratioForModel,
+} from '@/lib/wholesale-ratio'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
@@ -35,6 +40,7 @@ import {
   type OrgModelLimit,
   type OrgModelLimitDraft,
 } from '@/components/custom-org-model-limit-fields'
+import { DistributorRateInput } from '@/components/distributor-rate-input'
 import { EmptyState } from '@/components/empty-state'
 import { LoadingState } from '@/components/loading-state'
 import {
@@ -56,26 +62,24 @@ const ANY_VENDOR = '__any__'
 const NO_VENDOR = '__none__'
 type SelectionFilter = 'ALL' | 'SELECTED' | 'UNSELECTED'
 
-const twoDecimals = (s: string) => /^\d+(\.\d{1,2})?$/.test(s.trim())
-
 function seededRatioForModel(
   model: string,
   saved: Record<string, number>
 ): string {
-  if (saved[model] != null) return String(saved[model])
+  if (saved[model] != null) return percentInput(saved[model])
   const lower = model.toLowerCase()
   let best = ''
   let bestVal: number | undefined
   for (const [token, val] of Object.entries(saved)) {
     const t = token.trim().toLowerCase()
     if (!t) continue
-    if (t === lower) return String(val)
+    if (t === lower) return percentInput(val)
     if (modelMatchesToken(t, model) && t.length > best.length) {
       best = t
       bestVal = val
     }
   }
-  return bestVal != null ? String(bestVal) : ''
+  return bestVal != null ? percentInput(bestVal) : ''
 }
 
 export function CustomerOfferDialog(props: {
@@ -198,9 +202,9 @@ export function CustomerOfferDialog(props: {
 
   const ratioValidFor = (m: string, raw: string) => {
     if (!raw.trim()) return ratioForModel(m, wholesale) <= 1
-    const num = Number(raw)
+    const num = parseRatePercent(raw)
     const floor = ratioForModel(m, wholesale)
-    return twoDecimals(raw) && num > 0 && num <= 2 && num >= floor
+    return num >= floor
   }
 
   const limitsInvalid = Object.entries(limitInputs).some(
@@ -235,8 +239,7 @@ export function CustomerOfferDialog(props: {
 
   const applyBulkRatio = () => {
     const v = bulkRatio.trim()
-    const num = Number(v)
-    if (!twoDecimals(v) || num <= 0 || num > 2) return
+    if (!Number.isFinite(parseRatePercent(v))) return
     setRatioInputs((prev) => {
       const next = { ...prev }
       for (const m of filtered) {
@@ -253,7 +256,7 @@ export function CustomerOfferDialog(props: {
         if (!isModelActive(m)) continue
         const raw = (ratioInputs[m] ?? '').trim()
         if (raw && ratioValidFor(m, raw)) {
-          discounts[m.toLowerCase()] = Number(raw)
+          discounts[m.toLowerCase()] = parseRatePercent(raw)
         }
       }
       const modelLimits: Record<string, OrgModelLimit> = {}
@@ -285,8 +288,7 @@ export function CustomerOfferDialog(props: {
 
   const loading = modelsQuery.isLoading || pricingQuery.isLoading
   const bulkRatioInvalid =
-    bulkRatio.trim() !== '' &&
-    (!twoDecimals(bulkRatio) || Number(bulkRatio) <= 0 || Number(bulkRatio) > 2)
+    bulkRatio.trim() !== '' && !Number.isFinite(parseRatePercent(bulkRatio))
 
   return (
     <Dialog
@@ -389,12 +391,12 @@ export function CustomerOfferDialog(props: {
               <div className='flex flex-wrap items-center gap-2 border-t pt-2 text-xs'>
                 <Sparkles className='text-muted-foreground h-3.5 w-3.5' />
                 <span className='text-muted-foreground'>
-                  {t('Bulk retail ratio (0, 2]:')}
+                  {t('Bulk retail rate')}
                 </span>
-                <Input
+                <DistributorRateInput
                   value={bulkRatio}
                   onChange={(e) => setBulkRatio(e.target.value)}
-                  placeholder='0.85'
+                  placeholder='85'
                   className={`h-7 w-20 text-xs tabular-nums ${
                     bulkRatioInvalid ? 'border-destructive' : ''
                   }`}
@@ -418,7 +420,7 @@ export function CustomerOfferDialog(props: {
                       const lim = limitInputs[m]
                       return {
                         model_name: m,
-                        ratio: ratioInputs[m] ?? '',
+                        percent: ratioInputs[m] ?? '',
                         daily_spend_usd: lim?.dailyUsd ?? '',
                         monthly_spend_usd: lim?.monthlyUsd ?? '',
                         max_concurrency: lim?.concurrency ?? '',
@@ -439,7 +441,7 @@ export function CustomerOfferDialog(props: {
                     setRatioInputs((prev) => {
                       const next = mode === 'replace' ? {} : { ...prev }
                       for (const r of rows) {
-                        if (r.ratio) next[r.modelName] = r.ratio
+                        if (r.percent) next[r.modelName] = r.percent
                         else delete next[r.modelName]
                       }
                       return next
@@ -479,15 +481,13 @@ export function CustomerOfferDialog(props: {
                     const isSelected = selected.has(m)
                     const active = isModelActive(m)
                     const rawRatio = ratioInputs[m] ?? ''
-                    const ratioNum = Number(rawRatio)
+                    const ratioNum = rawRatio.trim()
+                      ? parseRatePercent(rawRatio)
+                      : 1
                     const floor = ratioForModel(m, wholesale)
                     const ratioInvalid =
-                      rawRatio.trim() !== '' &&
-                      (!twoDecimals(rawRatio) || ratioNum <= 0 || ratioNum > 2)
-                    const belowFloor =
-                      rawRatio.trim() !== '' &&
-                      !ratioInvalid &&
-                      ratioNum < floor
+                      rawRatio.trim() !== '' && !Number.isFinite(ratioNum)
+                    const belowFloor = !ratioInvalid && ratioNum < floor
                     const isMarkup =
                       rawRatio.trim() !== '' &&
                       !ratioInvalid &&
@@ -522,7 +522,7 @@ export function CustomerOfferDialog(props: {
                             )}
                             <span className='text-muted-foreground shrink-0 text-[11px] whitespace-nowrap tabular-nums'>
                               {t('Wholesale: {{ratio}}', {
-                                ratio: floor.toFixed(2),
+                                ratio: formatPercent(floor * 100),
                               })}
                             </span>
                           </div>
@@ -531,7 +531,7 @@ export function CustomerOfferDialog(props: {
                             <span className='text-muted-foreground text-xs whitespace-nowrap'>
                               {t('Retail')}
                             </span>
-                            <Input
+                            <DistributorRateInput
                               value={rawRatio}
                               onChange={(e) =>
                                 setRatioInputs((prev) => ({
@@ -539,7 +539,7 @@ export function CustomerOfferDialog(props: {
                                   [m]: e.target.value,
                                 }))
                               }
-                              placeholder='1.00'
+                              placeholder='100'
                               disabled={!active}
                               className={`h-7 w-20 text-right text-xs tabular-nums ${
                                 ratioInvalid || belowFloor

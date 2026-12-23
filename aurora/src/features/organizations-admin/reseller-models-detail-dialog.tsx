@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Search } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
+import { formatPercent } from '@/lib/format'
 import { ratioForModel, sourceRateKey } from '@/lib/wholesale-ratio'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -69,10 +70,7 @@ function sourceWholesaleRates(
 
 function WholesaleRatioBadge(props: { ratio: number }) {
   const { t } = useTranslation()
-  const label = new Intl.NumberFormat('en-US', {
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 4,
-  }).format(props.ratio)
+  const label = formatPercent(props.ratio * 100)
   return props.ratio > 1 ? (
     <span className='rounded bg-amber-500 px-2 py-0.5 text-xs font-semibold text-white tabular-nums'>
       {label} (

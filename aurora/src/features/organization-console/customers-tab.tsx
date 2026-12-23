@@ -34,6 +34,7 @@ import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import { formatQuotaWithCurrency, quotaFromUSD } from '@/lib/currency'
 import dayjs from '@/lib/dayjs'
+import { formatPercent } from '@/lib/format'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import {
@@ -890,7 +891,6 @@ function CustomerUsageDialog(props: {
 function CallableModels(props: {
   models: { name: string; discount: number }[]
 }) {
-  const { t } = useTranslation()
   if (props.models.length === 0) return <span>0</span>
   return (
     <HoverCard>
@@ -917,7 +917,7 @@ function CallableModels(props: {
             >
               <span className='min-w-0 break-all'>{m.name}</span>
               <span className='text-muted-foreground shrink-0 tabular-nums'>
-                {m.discount < 1 ? `×${m.discount.toFixed(2)}` : t('List price')}
+                {formatPercent(m.discount * 100)}
               </span>
             </li>
           ))}

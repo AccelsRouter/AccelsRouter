@@ -339,6 +339,7 @@ export async function getCustomerModels(
     allowed: data.allowed ?? [],
     catalog: data.catalog ?? [],
     offerable: data.offerable ?? [],
+    retail_floors: data.retail_floors,
     model_limits: data.model_limits,
     parent_model_limits: data.parent_model_limits,
     reseller_model_limits: data.reseller_model_limits,

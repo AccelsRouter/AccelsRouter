@@ -61,3 +61,17 @@ export function seriesFloor(
       floor = Math.max(floor, ratioForModel(name, rates))
   return floor || ratioForModel(token, rates)
 }
+
+// Form values are whole percentages. API ratios have two decimal places.
+// Preserve historical precision on display, without rounding an edit into a valid rate.
+export function percentInput(ratio: number): string {
+  return String(Number((ratio * 100).toFixed(8)))
+}
+
+export function parseRatePercent(input: string): number {
+  const raw = input.trim()
+  const percent = Number(raw)
+  return /^\d+$/.test(raw) && percent >= 1 && percent <= 200
+    ? percent / 100
+    : Number.NaN
+}

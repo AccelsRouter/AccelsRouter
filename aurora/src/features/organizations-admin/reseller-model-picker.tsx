@@ -5,7 +5,12 @@ import { Search, Sparkles } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { matchesSource } from '@/lib/distributor-sources'
 import { formatNumber } from '@/lib/format'
-import { ratioForModel, sourceRateKey } from '@/lib/wholesale-ratio'
+import {
+  parseRatePercent,
+  percentInput,
+  ratioForModel,
+  sourceRateKey,
+} from '@/lib/wholesale-ratio'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -23,6 +28,7 @@ import {
   type OrgModelLimit,
   type OrgModelLimitDraft,
 } from '@/components/custom-org-model-limit-fields'
+import { DistributorRateInput } from '@/components/distributor-rate-input'
 import { SourceFilter, SourceTags } from '@/components/distributor-sources'
 import { EmptyState } from '@/components/empty-state'
 import { ErrorState } from '@/components/error-state'
@@ -71,10 +77,6 @@ type SelectionFilter = 'ALL' | 'SELECTED' | 'UNSELECTED'
 
 function isUpstreamUsable(u: ResellerUpstreamOffer): boolean {
   return u.channel_status === 1 && !u.model_missing
-}
-
-function formatRatio(n: number): string {
-  return Number(n.toFixed(4)).toString()
 }
 
 function upstreamNatureSummary(o: ResellerUpstreamOffer): string[] {
@@ -128,7 +130,7 @@ export function ResellerModelPicker(props: Props) {
   const [source, setSource] = useState('all')
   const [billingFilter, setBillingFilter] = useState<BillingFilter>('ALL')
   const [selectionFilter, setSelectionFilter] = useState<SelectionFilter>('ALL')
-  const [batchRatio, setBatchRatio] = useState('0.85')
+  const [batchRatio, setBatchRatio] = useState('85')
   const [batchMarkupPct, setBatchMarkupPct] = useState('5')
 
   const data = catalogQuery.isFetchedAfterMount ? catalogQuery.data : undefined
@@ -139,7 +141,7 @@ export function ResellerModelPicker(props: Props) {
     const nextLimits: Record<string, OrgModelLimitDraft> = {}
     for (const [key, value] of Object.entries(org.wholesale_ratios ?? {})) {
       if (key.startsWith('=~source/'))
-        nextRatios[key.slice(1)] = formatRatio(value)
+        nextRatios[key.slice(1)] = percentInput(value)
     }
 
     for (const m of data.models) {
@@ -147,7 +149,7 @@ export function ResellerModelPicker(props: Props) {
         nextSelected[m.model_name] = true
       }
       if (m.wholesale_ratio != null) {
-        nextRatios[m.model_name] = formatRatio(m.wholesale_ratio)
+        nextRatios[m.model_name] = percentInput(m.wholesale_ratio)
       }
       if (m.model_limit) {
         nextLimits[m.model_name] = limitToDraft(m.model_limit)
@@ -230,11 +232,11 @@ export function ResellerModelPicker(props: Props) {
         allowedModels.push(m.model_name)
         const rawRatio = (wholesaleInputs[m.model_name] ?? '').trim()
         if (rawRatio !== '') {
-          const parsed = Number(rawRatio)
-          if (!Number.isFinite(parsed) || parsed <= 0 || parsed > 2) {
+          const parsed = parseRatePercent(rawRatio)
+          if (!Number.isFinite(parsed)) {
             valid = false
           } else {
-            wholesaleRatios[m.model_name] = Math.round(parsed * 100) / 100
+            wholesaleRatios[m.model_name] = parsed
           }
         }
         for (const kind of offerSources(
@@ -249,11 +251,11 @@ export function ResellerModelPicker(props: Props) {
             wholesaleRatios[key] = 0
             continue
           }
-          const parsed = Number(input)
-          if (!Number.isFinite(parsed) || parsed <= 0 || parsed > 2) {
+          const parsed = parseRatePercent(input)
+          if (!Number.isFinite(parsed)) {
             valid = false
           } else {
-            wholesaleRatios[key] = Math.round(parsed * 100) / 100
+            wholesaleRatios[key] = parsed
           }
         }
         const limDraft = limitInputs[m.model_name]
@@ -356,9 +358,8 @@ export function ResellerModelPicker(props: Props) {
   }
 
   const applyBatchFixedRatio = () => {
-    const parsed = Number(batchRatio)
-    if (!Number.isFinite(parsed) || parsed <= 0 || parsed > 2) return
-    const rounded = Math.round(parsed * 100) / 100
+    const parsed = parseRatePercent(batchRatio)
+    if (!Number.isFinite(parsed)) return
     setWholesaleInputs((prev) => {
       const next = { ...prev }
       for (const m of filteredModels) {
@@ -367,7 +368,7 @@ export function ResellerModelPicker(props: Props) {
             source && source !== 'all' && source !== 'mixed'
               ? sourceRateKey(m.model_name, source)
               : m.model_name
-          next[key] = formatRatio(rounded)
+          next[key] = percentInput(parsed)
         }
       }
       return next
@@ -393,7 +394,7 @@ export function ResellerModelPicker(props: Props) {
           source && source !== 'all' && source !== 'mixed'
             ? sourceRateKey(m.model_name, source)
             : m.model_name
-        next[key] = formatRatio(ratio)
+        next[key] = percentInput(ratio)
       }
       return next
     })
@@ -532,7 +533,7 @@ export function ResellerModelPicker(props: Props) {
                   const lim = limitInputs[m.model_name]
                   return {
                     model_name: m.model_name,
-                    ratio: wholesaleInputs[m.model_name] ?? '',
+                    percent: wholesaleInputs[m.model_name] ?? '',
                     daily_spend_usd: lim?.dailyUsd ?? '',
                     monthly_spend_usd: lim?.monthlyUsd ?? '',
                     max_concurrency: lim?.concurrency ?? '',
@@ -563,7 +564,7 @@ export function ResellerModelPicker(props: Props) {
                 setWholesaleInputs((prev) => {
                   const next = mode === 'replace' ? {} : { ...prev }
                   for (const r of rows) {
-                    if (r.ratio) next[r.modelName] = r.ratio
+                    if (r.percent) next[r.modelName] = r.percent
                     else delete next[r.modelName]
                   }
                   return next
@@ -616,18 +617,22 @@ export function ResellerModelPicker(props: Props) {
           </Button>
           <div className='flex items-center gap-1'>
             <span className='text-muted-foreground'>
-              {t('Highest among sources')} · {t('Markup +')}
+              {t('Highest among sources')} · {t('Add percentage points')}
             </span>
             <Input
               value={batchMarkupPct}
               onChange={(e) => setBatchMarkupPct(e.target.value)}
               className='h-7 w-14 text-center text-xs tabular-nums'
             />
-            <span className='text-muted-foreground'>%</span>
+
             <Button
               type='button'
               size='xs'
               variant='outline'
+              disabled={
+                !batchMarkupPct.trim() ||
+                !Number.isFinite(Number(batchMarkupPct))
+              }
               onClick={applyBatchMarkup}
             >
               {t('Apply')}
@@ -635,15 +640,16 @@ export function ResellerModelPicker(props: Props) {
           </div>
           <div className='flex items-center gap-1'>
             <span className='text-muted-foreground'>{t('Set ratio')}</span>
-            <Input
+            <DistributorRateInput
               value={batchRatio}
               onChange={(e) => setBatchRatio(e.target.value)}
-              className='h-7 w-16 text-center text-xs tabular-nums'
+              className='h-7 w-20 text-center text-xs tabular-nums'
             />
             <Button
               type='button'
               size='xs'
               variant='outline'
+              disabled={!Number.isFinite(parseRatePercent(batchRatio))}
               onClick={applyBatchFixedRatio}
             >
               {t('Apply')}
@@ -706,11 +712,11 @@ export function ResellerModelPicker(props: Props) {
               const offers = item.upstreams.filter((u) => !u.model_missing)
               const chosen = modelChannels[item.model_name] ?? []
               const rawRatio = wholesaleInputs[item.model_name] ?? ''
-              const ratioNum = Number(rawRatio)
+              const ratioNum = parseRatePercent(rawRatio)
               const ratioInvalid =
                 isSelected &&
                 rawRatio.trim() !== '' &&
-                (!Number.isFinite(ratioNum) || ratioNum <= 0 || ratioNum > 2)
+                !Number.isFinite(ratioNum)
               const isMarkup =
                 isSelected &&
                 rawRatio.trim() !== '' &&
@@ -729,11 +735,10 @@ export function ResellerModelPicker(props: Props) {
                   ? kinds.some((kind) => {
                       const input =
                         wholesaleInputs[sourceRateKey(item.model_name, kind)]
-                      const configured = Number(input)
-                      const price =
-                        input?.trim() && configured > 0 && configured <= 2
-                          ? configured
-                          : fallbackRate
+                      const configured = parseRatePercent(input ?? '')
+                      const price = Number.isFinite(configured)
+                        ? configured
+                        : fallbackRate
                       return (
                         price * 100 + 1e-8 <
                         supplierCost(item.upstreams, chosen, kind).highest
@@ -788,7 +793,7 @@ export function ResellerModelPicker(props: Props) {
                       <span className='text-muted-foreground text-xs'>
                         {t('Wholesale')}
                       </span>
-                      <Input
+                      <DistributorRateInput
                         value={rawRatio}
                         onChange={(e) =>
                           setWholesaleInputs((prev) => ({
@@ -796,7 +801,7 @@ export function ResellerModelPicker(props: Props) {
                             [item.model_name]: e.target.value,
                           }))
                         }
-                        placeholder='1.00'
+                        placeholder='100'
                         disabled={!isSelected}
                         className={`h-7 w-20 text-right text-xs tabular-nums ${
                           ratioInvalid || belowCost
@@ -847,10 +852,9 @@ export function ResellerModelPicker(props: Props) {
                       {kinds.map((kind) => {
                         const key = sourceRateKey(item.model_name, kind)
                         const raw = wholesaleInputs[key] ?? ''
-                        const ratio = Number(raw)
+                        const ratio = parseRatePercent(raw)
                         const invalid =
-                          raw.trim() !== '' &&
-                          (!Number.isFinite(ratio) || ratio <= 0 || ratio > 2)
+                          raw.trim() !== '' && !Number.isFinite(ratio)
                         const supplier = supplierCost(
                           item.upstreams,
                           chosen,
@@ -862,7 +866,7 @@ export function ResellerModelPicker(props: Props) {
                             className='flex items-center gap-1.5'
                           >
                             <SourceTags sources={[kind]} />
-                            <Input
+                            <DistributorRateInput
                               aria-label={item.model_name + ' · ' + kind + ' %'}
                               aria-invalid={invalid}
                               value={raw}
@@ -872,7 +876,7 @@ export function ResellerModelPicker(props: Props) {
                                   [key]: event.target.value,
                                 }))
                               }
-                              placeholder={formatRatio(fallbackRate)}
+                              placeholder={percentInput(fallbackRate)}
                               className={`h-7 w-20 text-right text-xs tabular-nums ${invalid ? 'border-destructive' : ''}`}
                             />
                             {supplier.highest > 0 && (

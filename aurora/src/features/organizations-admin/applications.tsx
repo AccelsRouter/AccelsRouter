@@ -32,7 +32,6 @@ import {
 import { Inbox, Loader2 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
-
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import {
@@ -44,14 +43,10 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog'
 import { Label } from '@/components/ui/label'
-import { ModelRatioRows } from '@/components/model-ratio-rows'
-import {
-  NativeSelect,
-  NativeSelectOption,
-} from '@/components/ui/native-select'
+import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Textarea } from '@/components/ui/textarea'
-
+import { ModelRatioRows } from '@/components/model-ratio-rows'
 import {
   approveApplication,
   listApplications,
@@ -59,12 +54,13 @@ import {
   rejectApplication,
   reviewDistributorManagement,
 } from './api'
-import type {
-  OrgApplication,
-  OrgApplicationStatus,
-} from './types'
+import type { OrgApplication, OrgApplicationStatus } from './types'
 
-const applicationLabels = { enterprise: 'Enterprise', reseller: 'Reseller', manage_children: 'Secondary distributor management' } as const
+const applicationLabels = {
+  enterprise: 'Enterprise',
+  reseller: 'Reseller',
+  manage_children: 'Secondary distributor management',
+} as const
 const PAGE_SIZE = 20
 type TypeFilter = OrgApplication['type'] | 'all'
 type StatusFilter = OrgApplicationStatus | 'all'
@@ -134,11 +130,16 @@ export function ApplicationsPanel() {
   return (
     <div className='flex flex-col gap-4'>
       <div className='flex flex-wrap items-center justify-between gap-3'>
-        <Tabs value={typeFilter} onValueChange={(v) => setType(v as TypeFilter)}>
+        <Tabs
+          value={typeFilter}
+          onValueChange={(v) => setType(v as TypeFilter)}
+        >
           <TabsList>
             <TabsTrigger value='enterprise'>{t('Enterprise')}</TabsTrigger>
             <TabsTrigger value='reseller'>{t('Reseller')}</TabsTrigger>
-            <TabsTrigger value='manage_children'>{t('Secondary distributor management')}</TabsTrigger>
+            <TabsTrigger value='manage_children'>
+              {t('Secondary distributor management')}
+            </TabsTrigger>
             <TabsTrigger value='all'>{t('All')}</TabsTrigger>
           </TabsList>
         </Tabs>
@@ -205,7 +206,7 @@ export function ApplicationsPanel() {
                   <Td>
                     <StatusBadge status={a.status} />
                   </Td>
-                  <Td className='text-muted-foreground whitespace-nowrap text-xs'>
+                  <Td className='text-muted-foreground text-xs whitespace-nowrap'>
                     {fmtTime(a.created_time)}
                   </Td>
                   <Td className='text-right'>
@@ -267,10 +268,7 @@ export function ApplicationsPanel() {
         </div>
       )}
 
-      <ReviewDialog
-        review={reviewApp}
-        onClose={() => setReviewApp(null)}
-      />
+      <ReviewDialog review={reviewApp} onClose={() => setReviewApp(null)} />
     </div>
   )
 }
@@ -315,7 +313,12 @@ function ReviewDialog(props: {
   const mutation = useMutation({
     mutationFn: () => {
       if (!review) throw new Error('No application selected')
-      if (isManagement) return reviewDistributorManagement(review.app.id, isApprove, note.trim())
+      if (isManagement)
+        return reviewDistributorManagement(
+          review.app.id,
+          isApprove,
+          note.trim()
+        )
       return isApprove
         ? approveApplication(review.app.id, {
             price_group: priceGroup.trim() || undefined,
@@ -328,7 +331,9 @@ function ReviewDialog(props: {
           })
     },
     onSuccess: () => {
-      toast.success(isApprove ? t('Application approved') : t('Application rejected'))
+      toast.success(
+        isApprove ? t('Application approved') : t('Application rejected')
+      )
       queryClient.invalidateQueries({ queryKey: ['admin-org-applications'] })
       queryClient.invalidateQueries({ queryKey: ['admin-organizations'] })
       setConfirmOpen(false)
@@ -343,7 +348,7 @@ function ReviewDialog(props: {
   const handlePrimary = () => {
     if (isApprove && isReseller) {
       if (!wholesaleValid) {
-        toast.error(t('Each ratio must be in (0,1] with at most 2 decimals'))
+        toast.error(t('Enter a whole percentage from 1 to 200'))
         return
       }
       setConfirmOpen(true)
@@ -360,9 +365,16 @@ function ReviewDialog(props: {
             {isApprove ? t('Approve application') : t('Reject application')}
           </DialogTitle>
           <DialogDescription>
-            {isManagement && isApprove && t('Platform approval enables invitations, credit recovery, suspension and purchase price changes for secondary distributors.')}
-            {!isManagement && isApprove && t('Create the organization and grant the applicant access.')}
-            {!isApprove && t('Decline this application. The applicant can re-apply.')}
+            {isManagement &&
+              isApprove &&
+              t(
+                'Platform approval enables invitations, credit recovery, suspension and purchase price changes for secondary distributors.'
+              )}
+            {!isManagement &&
+              isApprove &&
+              t('Create the organization and grant the applicant access.')}
+            {!isApprove &&
+              t('Decline this application. The applicant can re-apply.')}
           </DialogDescription>
         </DialogHeader>
         {review && (
@@ -376,7 +388,11 @@ function ReviewDialog(props: {
           </div>
         )}
         <div className='flex flex-col gap-3'>
-          {isManagement && review?.app.remark && <p className='text-sm break-words'>{t('Application reason')}: {review.app.remark}</p>}
+          {isManagement && review?.app.remark && (
+            <p className='text-sm break-words'>
+              {t('Application reason')}: {review.app.remark}
+            </p>
+          )}
           {isApprove && !isManagement && (
             <div className='flex flex-col gap-1.5'>
               <Label className='text-xs'>{t('Price Group')}</Label>
@@ -385,9 +401,7 @@ function ReviewDialog(props: {
                 value={priceGroup}
                 onChange={(e) => setPriceGroup(e.target.value)}
               >
-                <NativeSelectOption value=''>
-                  {t('Default')}
-                </NativeSelectOption>
+                <NativeSelectOption value=''>{t('Default')}</NativeSelectOption>
                 {(groups ?? []).map((g) => (
                   <NativeSelectOption key={g} value={g}>
                     {g}
@@ -398,7 +412,9 @@ function ReviewDialog(props: {
           )}
           {isApprove && isReseller && (
             <div className='flex flex-col gap-1.5'>
-              <Label className='text-xs'>{t('Per-model wholesale ratios')}</Label>
+              <Label className='text-xs'>
+                {t('Per-model wholesale ratios')}
+              </Label>
               <ModelRatioRows
                 key={key ?? 'none'}
                 initial={{}}
@@ -410,7 +426,7 @@ function ReviewDialog(props: {
               />
               <span className='text-muted-foreground text-xs'>
                 {t(
-                  'Optional: the reseller pays standard × this ratio per call for matching models (e.g. 0.85 = 15% off). Unset = no discount. You can adjust anytime.'
+                  'Enter 85 for 85% of list price. Leave blank for full price.'
                 )}
               </span>
             </div>
@@ -476,7 +492,9 @@ function ReviewDialog(props: {
               disabled={mutation.isPending}
               className='gap-1.5'
             >
-              {mutation.isPending && <Loader2 className='h-4 w-4 animate-spin' />}
+              {mutation.isPending && (
+                <Loader2 className='h-4 w-4 animate-spin' />
+              )}
               {t('Confirm')}
             </Button>
           </DialogFooter>

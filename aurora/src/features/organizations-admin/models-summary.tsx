@@ -23,6 +23,7 @@ with create, edit, invoiced credit (top-up), and a per-org ledger dialog.
 Backend: /api/admin/organizations (see controller/organization_admin.go).
 */
 import { useTranslation } from 'react-i18next'
+import { formatPercent } from '@/lib/format'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { parseModelsField } from './organization-format'
@@ -88,7 +89,9 @@ export function ResellerModelsSummaryCell(props: {
     const min = Math.min(...ratioValues)
     const max = Math.max(...ratioValues)
     rangeText =
-      min === max ? min.toFixed(2) : `${min.toFixed(2)}–${max.toFixed(2)}`
+      min === max
+        ? formatPercent(min * 100)
+        : `${formatPercent(min * 100)}–${formatPercent(max * 100)}`
   }
 
   if (allowed.length === 0 && boundChannels.length > 0) {

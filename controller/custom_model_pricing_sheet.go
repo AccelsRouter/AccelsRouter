@@ -10,10 +10,12 @@ import (
 	"io"
 	"net/http"
 	"path/filepath"
+	"strconv"
 	"strings"
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/gin-gonic/gin"
+	"github.com/shopspring/decimal"
 	"github.com/xuri/excelize/v2"
 )
 
@@ -40,7 +42,7 @@ type modelPricingSheetError struct {
 
 var modelPricingSheetHeaders = []string{
 	"model_name",
-	"ratio",
+	"rate_percent",
 	"daily_spend_usd",
 	"monthly_spend_usd",
 	"max_concurrency",
@@ -89,9 +91,18 @@ func ExportModelPricingSheet(c *gin.Context) {
 
 	for i, r := range rows {
 		rowNum := i + 2
+		percent := ""
+		if raw := strings.TrimSpace(r.Ratio); raw != "" {
+			value, ok := sheetRatePercent(raw, false)
+			if !ok {
+				common.ApiErrorMsg(c, "Enter a whole percentage from 1 to 200")
+				return
+			}
+			percent = strconv.Itoa(value) + "%"
+		}
 		vals := []string{
 			strings.TrimSpace(r.ModelName),
-			strings.TrimSpace(r.Ratio),
+			percent,
 			strings.TrimSpace(r.DailySpendUSD),
 			strings.TrimSpace(r.MonthlySpendUSD),
 			strings.TrimSpace(r.MaxConcurrency),
@@ -219,16 +230,43 @@ func normalizeSheetHeader(s string) string {
 	return s
 }
 
+// The column determines the unit. In particular, legacy ratio=1 is
+// full price while rate_percent=1 means one percent of list price.
+func sheetRatePercent(raw string, percentColumn bool) (int, bool) {
+	value, suffix := strings.CutSuffix(raw, "%")
+	value = strings.TrimSpace(value)
+	if len(value) > 32 || strings.ContainsAny(value, "eE") {
+		return 0, false
+	}
+	n, err := decimal.NewFromString(value)
+	if err != nil {
+		return 0, false
+	}
+	if !percentColumn && !suffix {
+		n = n.Shift(2)
+	}
+	if !n.IsInteger() || n.LessThan(decimal.NewFromInt(1)) || n.GreaterThan(decimal.NewFromInt(200)) {
+		return 0, false
+	}
+	return int(n.IntPart()), true
+}
+
 func parseModelPricingGrid(grid [][]string) ([]modelPricingSheetRow, []modelPricingSheetError, error) {
 	if len(grid) == 0 {
 		return nil, nil, fmt.Errorf("Spreadsheet is empty")
 	}
 	colMap := map[string]int{}
+	percentColumn := false
 	for idx, cell := range grid[0] {
-		switch normalizeSheetHeader(cell) {
+		header := normalizeSheetHeader(cell)
+		switch header {
 		case "model_name", "model", "模型", "模型名称", "模型名稱":
 			colMap["model_name"] = idx
-		case "ratio", "discount", "wholesale_ratio", "retail_discount", "折扣", "批发折", "批發折", "零售折":
+		case "rate_percent", "ratio", "discount", "wholesale_ratio", "retail_discount", "折扣", "批发折", "批發折", "零售折":
+			if _, ok := colMap["ratio"]; ok {
+				return nil, nil, fmt.Errorf("Duplicate rate columns")
+			}
+			percentColumn = header == "rate_percent"
 			colMap["ratio"] = idx
 		case "daily_spend_usd", "daily_spend", "日限额", "日限額", "日限额(usd)", "日限額(usd)":
 			colMap["daily_spend_usd"] = idx
@@ -276,10 +314,19 @@ func parseModelPricingGrid(grid [][]string) ([]modelPricingSheetRow, []modelPric
 			errs = append(errs, modelPricingSheetError{Row: i + 1, Message: "Missing model_name"})
 			continue
 		}
+		ratio := cellAt(line, "ratio")
+		if ratio != "" {
+			pct, valid := sheetRatePercent(ratio, percentColumn)
+			if !valid {
+				errs = append(errs, modelPricingSheetError{Row: i + 1, Message: "Enter a whole percentage from 1 to 200"})
+				continue
+			}
+			ratio = decimal.NewFromInt(int64(pct)).Shift(-2).String()
+		}
 		rows = append(rows, modelPricingSheetRow{
 			Row:             i + 1,
 			ModelName:       modelName,
-			Ratio:           cellAt(line, "ratio"),
+			Ratio:           ratio,
 			DailySpendUSD:   cellAt(line, "daily_spend_usd"),
 			MonthlySpendUSD: cellAt(line, "monthly_spend_usd"),
 			MaxConcurrency:  cellAt(line, "max_concurrency"),

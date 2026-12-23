@@ -4,20 +4,22 @@ import { Download, Loader2, Upload } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import { api } from '@/lib/api'
+import { formatPercent } from '@/lib/format'
 import { getServerMessage } from '@/lib/server-error-message'
+import { parseRatePercent, percentInput } from '@/lib/wholesale-ratio'
+import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
 import {
   isDraftValid,
   type OrgModelLimitDraft,
 } from '@/components/custom-org-model-limit-fields'
 import { Dialog } from '@/components/dialog'
-import { Badge } from '@/components/ui/badge'
-import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
 
 export type ModelPricingSheetRow = {
   row?: number
   model_name: string
-  ratio?: string
+  percent?: string
   daily_spend_usd?: string
   monthly_spend_usd?: string
   max_concurrency?: string
@@ -26,7 +28,7 @@ export type ModelPricingSheetRow = {
 }
 
 type ParseResponse = {
-  rows: ModelPricingSheetRow[]
+  rows: (Omit<ModelPricingSheetRow, 'percent'> & { ratio?: string })[]
   errors: { row: number; message: string }[]
 }
 
@@ -35,15 +37,12 @@ export type SheetImportMode = 'merge' | 'replace'
 export type ValidatedSheetRow = {
   row: number
   modelName: string
-  ratio: string
+  percent: string
   limit: OrgModelLimitDraft
   hasLimit: boolean
   isMarkup: boolean
   error: string
 }
-
-const twoDecimals = (raw: string) =>
-  !raw.trim() || /^\d+(\.\d{1,2})?$/.test(raw.trim())
 
 export function ModelPricingSheetActions(props: {
   scope: 'admin' | 'reseller'
@@ -91,7 +90,7 @@ export function ModelPricingSheetActions(props: {
       setParsed(data)
     },
     onError: (e) => {
-      toast.error(e instanceof Error ? e.message : String(e))
+      toast.error(e instanceof Error ? t(e.message) : String(e))
     },
   })
 
@@ -100,7 +99,12 @@ export function ModelPricingSheetActions(props: {
     try {
       const res = await api.post<Blob>(
         `${basePath}/export`,
-        { rows: props.currentRows },
+        {
+          rows: props.currentRows.map(({ percent, ...row }) => ({
+            ...row,
+            ratio: percent?.trim() ? String(parseRatePercent(percent)) : '',
+          })),
+        },
         { responseType: 'blob' }
       )
       const blob = new Blob([res.data], {
@@ -115,12 +119,13 @@ export function ModelPricingSheetActions(props: {
       a.remove()
       window.URL.revokeObjectURL(url)
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : String(e))
+      toast.error(e instanceof Error ? t(e.message) : String(e))
     } finally {
       setExporting(false)
     }
   }
 
+  const { floorForModel } = props
   const validatedRows = useMemo<ValidatedSheetRow[]>(() => {
     if (!parsed) return []
     const seen = new Set<string>()
@@ -136,20 +141,21 @@ export function ModelPricingSheetActions(props: {
       }
       const hasLimit = Object.values(limit).some((v) => v !== '')
       const ratioNum = ratioRaw ? Number(ratioRaw) : 1
+      const percent = ratioRaw ? percentInput(ratioNum) : ''
       let error = ''
       if (!canonical) {
         error = t('Model not in available catalog')
       } else if (seen.has(canonical)) {
         error = t('Duplicate model in sheet')
       } else if (ratioRaw) {
-        if (!Number.isFinite(ratioNum) || ratioNum <= 0 || ratioNum > 2) {
-          error = t('Ratio must be within (0, 2]')
-        } else if (props.scope === 'reseller' && !twoDecimals(ratioRaw)) {
-          error = t('At most 2 decimal places')
-        } else if (props.floorForModel) {
-          const floor = props.floorForModel(canonical)
+        if (!Number.isFinite(parseRatePercent(percent))) {
+          error = t('Enter a whole percentage from 1 to 200')
+        } else if (floorForModel) {
+          const floor = floorForModel(canonical)
           if (ratioNum < floor) {
-            error = t('Below wholesale floor ({{floor}})', { floor })
+            error = t('Below wholesale floor ({{floor}})', {
+              floor: formatPercent(floor * 100),
+            })
           }
         }
       }
@@ -160,14 +166,14 @@ export function ModelPricingSheetActions(props: {
       return {
         row: r.row ?? 0,
         modelName: canonical ?? r.model_name,
-        ratio: ratioRaw,
+        percent,
         limit,
         hasLimit,
         isMarkup: ratioRaw !== '' && Number.isFinite(ratioNum) && ratioNum > 1,
         error,
       }
     })
-  }, [parsed, catalogByLower, props.floorForModel, props.scope, t])
+  }, [parsed, catalogByLower, floorForModel, t])
 
   const validRows = useMemo(
     () => validatedRows.filter((r) => !r.error),
@@ -196,7 +202,14 @@ export function ModelPricingSheetActions(props: {
         size='xs'
         variant='outline'
         className='gap-1'
-        disabled={exporting}
+        disabled={
+          exporting ||
+          props.currentRows.some(
+            (r) =>
+              !!r.percent?.trim() &&
+              !Number.isFinite(parseRatePercent(r.percent))
+          )
+        }
         onClick={handleExport}
       >
         {exporting ? (
@@ -228,7 +241,7 @@ export function ModelPricingSheetActions(props: {
         }}
         title={t('Import models & discounts from spreadsheet')}
         description={t(
-          'Upload an .xlsx or .csv file with columns: model_name, ratio (optional, (0, 2]), and optional limit columns (daily_spend_usd, monthly_spend_usd, max_concurrency, rpm, tpm).'
+          'Use model_name and optional rate_percent (85 or 85%) in XLSX or CSV. Older ratio columns still use multipliers.'
         )}
         contentClassName='sm:max-w-3xl'
         bodyClassName='space-y-3'
@@ -297,7 +310,7 @@ export function ModelPricingSheetActions(props: {
               <div className='bg-destructive/10 text-destructive rounded-md p-2 text-xs'>
                 {parsed.errors.map((err, idx) => (
                   <div key={idx}>
-                    Row {err.row}: {err.message}
+                    Row {err.row}: {t(err.message)}
                   </div>
                 ))}
               </div>
@@ -308,7 +321,9 @@ export function ModelPricingSheetActions(props: {
                   <tr>
                     <th className='px-2 py-1.5 font-medium'>#</th>
                     <th className='px-2 py-1.5 font-medium'>{t('Model')}</th>
-                    <th className='px-2 py-1.5 font-medium'>{t('Ratio')}</th>
+                    <th className='px-2 py-1.5 font-medium'>
+                      {t('Discount (% of list price)')}
+                    </th>
                     <th className='px-2 py-1.5 font-medium'>{t('Status')}</th>
                   </tr>
                 </thead>
@@ -323,7 +338,7 @@ export function ModelPricingSheetActions(props: {
                       </td>
                       <td className='px-2 py-1 font-mono'>{r.modelName}</td>
                       <td className='px-2 py-1 tabular-nums'>
-                        {r.ratio ? (
+                        {r.percent ? (
                           <span
                             className={
                               r.isMarkup
@@ -331,10 +346,12 @@ export function ModelPricingSheetActions(props: {
                                 : ''
                             }
                           >
-                            {r.ratio}
+                            {r.percent}%
                           </span>
                         ) : (
-                          <span className='text-muted-foreground'>1.00</span>
+                          <span className='text-muted-foreground'>
+                            {t('Default')}
+                          </span>
                         )}
                       </td>
                       <td className='px-2 py-1'>

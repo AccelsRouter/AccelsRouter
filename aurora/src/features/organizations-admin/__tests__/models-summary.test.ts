@@ -63,7 +63,7 @@ test('a model with base and source-specific prices appears as one model in the l
 
   assert.match(markup, />1 models</)
   assert.doesNotMatch(markup, />2 models</)
-  assert.match(markup, /0\.80–0\.90/)
+  assert.match(markup, /80%–90%/)
 })
 
 test('source-only discounts in the list are visible by nature in model details', async () => {
@@ -73,7 +73,7 @@ test('source-only discounts in the list are visible by nature in model details',
   })
   const summary = await summaryMarkup(org)
   assert.match(summary, />1 models</)
-  assert.match(summary, /0\.80–0\.90/)
+  assert.match(summary, /80%–90%/)
 
   const i18n = createInstance()
   await i18n.init({ lng: 'en', resources: { en: { translation: {} } } })
@@ -88,9 +88,9 @@ test('source-only discounts in the list are visible by nature in model details',
     )
   )
   assert.match(detail, /Official direct/)
-  assert.match(detail, /0\.80/)
+  assert.match(detail, /80%/)
   assert.match(detail, /Third-party relay/)
-  assert.match(detail, /0\.90/)
+  assert.match(detail, /90%/)
   assert.match(detail, /Default/)
 
   const item: ResellerModelCatalogItem = {
@@ -128,8 +128,8 @@ test('model detail preserves four-decimal discounts for default and nature-speci
       })
     )
   )
-  assert.match(detail, /0\.8125/)
-  assert.match(detail, /0\.9875/)
+  assert.match(detail, /81\.25%/)
+  assert.match(detail, /98\.75%/)
 })
 
 test('a quoted child with no prices is not described as inherited and unrestricted', async () => {

@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import {
+  parseRatePercent,
+  percentInput,
   applyWholesalePatch,
   ratioForModel,
   ratioForSource,
@@ -59,4 +61,15 @@ test('individual quotes do not change related models or series pricing', () => {
   assert.equal(ratioForModel('CHAT', rates), 0.65)
   assert.equal(ratioForModel('chat-v2', rates), 0.8)
   assert.equal(seriesFloor('chat', ['chat', 'chat-plus'], rates), 0.9)
+})
+
+test('rate forms accept whole percentages and round trip API ratios', () => {
+  for (const pct of [1, 29, 85, 100, 120, 200]) {
+    assert.equal(percentInput(pct / 100), String(pct))
+    assert.equal(parseRatePercent(String(pct)), pct / 100)
+  }
+  assert.equal(percentInput(0.8125), '81.25')
+  for (const value of ['', '0', '0.85', '85.5', '1e2', '-1', '201']) {
+    assert.ok(Number.isNaN(parseRatePercent(value)))
+  }
 })

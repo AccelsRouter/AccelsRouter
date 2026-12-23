@@ -3,6 +3,7 @@ How a binding request's status reads, shared by the distributor's list, the
 platform's review list and the customer's own view.
 */
 import { useTranslation } from 'react-i18next'
+import { formatPercent } from '@/lib/format'
 import { Badge } from '@/components/ui/badge'
 import type { BindStatus } from './api'
 
@@ -32,7 +33,7 @@ export function OfferLine(props: { discounts: Record<string, number> }) {
   return (
     <span>
       {entries
-        .map(([series, ratio]) => `${series} ×${ratio.toFixed(2)}`)
+        .map(([series, ratio]) => `${series} ${formatPercent(ratio * 100)}`)
         .join(', ')}
     </span>
   )

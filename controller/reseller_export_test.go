@@ -36,15 +36,15 @@ func TestCustomersWorkbookHasOneRowPerModel(t *testing.T) {
 	require.Len(t, rows, 5)
 	assert.Equal(t, []string{
 		"Customer", "ID", "Funding", "Status", "Owner email", "Members", "Wallet balance (USD)",
-		"Net allocated (USD)", "Paid for calls (USD)", "Created", "Model", "Discount (1 = list price)",
+		"Net allocated (USD)", "Paid for calls (USD)", "Created", "Model", "Rate (% of list price)",
 	}, rows[0])
 	// A name that looks like a formula is kept as text.
-	assert.Equal(t, []string{"=Acme", "7", "allowance from you", "active", "owner@acme.test", "2", "3", "5", "0.5", "2026-11-18", "gpt-4o", "0.85"}, rows[1])
-	assert.Equal(t, []string{"claude-sonnet-5", "1"}, rows[2][10:])
+	assert.Equal(t, []string{"=Acme", "7", "allowance from you", "active", "owner@acme.test", "2", "3", "5", "0.5", "2026-11-18", "gpt-4o", "85%"}, rows[1])
+	assert.Equal(t, []string{"claude-sonnet-5", "100%"}, rows[2][10:])
 	// A customer that tops up directly has nothing allocated, and one that can
 	// call nothing still has its row.
 	assert.Equal(t, []string{"Direct Co", "8", "tops up directly", "active", "", "0", "0", "", "0", "2026-11-18"}, rows[3])
-	assert.Equal(t, []string{"deepseek-chat", "0.4"}, rows[4][10:])
+	assert.Equal(t, []string{"deepseek-chat", "40%"}, rows[4][10:])
 	formula, err := book.GetCellFormula("Customers", "A2")
 	require.NoError(t, err)
 	assert.Empty(t, formula)

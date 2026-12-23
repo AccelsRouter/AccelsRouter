@@ -12,6 +12,7 @@ import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Input } from '@/components/ui/input'
 import { ConfirmDialog } from '@/components/confirm-dialog'
+import { DistributorRateInput } from '@/components/distributor-rate-input'
 import { SourceFilter, SourceTags } from '@/components/distributor-sources'
 import type {
   SubReseller,
@@ -225,10 +226,10 @@ export function ModelRates(props: {
             >
               {t('Clear selection')}
             </Button>
-            <Input
+            <DistributorRateInput
               className='w-24'
               aria-label={t('Purchase rate (%)')}
-              placeholder='1–200%'
+              placeholder='85'
               inputMode='numeric'
               value={bulk}
               onChange={(e) => setBulk(e.target.value)}
@@ -301,14 +302,14 @@ export function ModelRates(props: {
                 <span>
                   {row.unpriced ? t('Not priced') : formatPercent(row.current)}
                 </span>
-                <Input
+                <DistributorRateInput
                   aria-label={
                     row.name + (row.source ? ' · ' + row.source : '') + ' %'
                   }
                   aria-invalid={row.invalid}
                   inputMode='numeric'
                   value={row.value}
-                  placeholder={formatPercent(row.fallback)}
+                  placeholder={String(row.fallback)}
                   onChange={(e) =>
                     setDraft({ ...draft, [row.key]: e.target.value })
                   }

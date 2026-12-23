@@ -8,6 +8,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { ConfirmDialog } from '@/components/confirm-dialog'
+import { DistributorRateInput } from '@/components/distributor-rate-input'
 import {
   changeDistributor,
   type DistributorNetworkData,
@@ -160,13 +161,21 @@ export function DistributorActions(props: {
         <Label htmlFor={id}>
           {pricing ? t('Purchase rate (%)') : t('Reason')}
         </Label>
-        <Input
-          id={id}
-          maxLength={200}
-          type={pricing ? 'number' : 'text'}
-          value={value}
-          onChange={(e) => setValue(e.target.value)}
-        />
+        {pricing ? (
+          <DistributorRateInput
+            id={id}
+            value={value}
+            onChange={(e) => setValue(e.target.value)}
+          />
+        ) : (
+          <Input
+            id={id}
+            maxLength={200}
+            type='text'
+            value={value}
+            onChange={(e) => setValue(e.target.value)}
+          />
+        )}
         {pricing && (
           <p>
             {current}% → {value}%

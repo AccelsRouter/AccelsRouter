@@ -394,6 +394,7 @@ function OfferDialog(props: {
               <ModelRatioRows
                 key={seededFor ?? 'closed'}
                 initial={{}}
+                maxRatio={2}
                 floorFor={(token) =>
                   seriesFloor(token, self?.catalog ?? [], wholesale)
                 }
@@ -405,7 +406,7 @@ function OfferDialog(props: {
             </Field>
             <span className='text-muted-foreground text-xs'>
               {t(
-                'The customer pays list price × this ratio; unlisted models are at list price. A ratio cannot be below your wholesale ratio for the models it covers. Every model you may offer is available to the customer; narrow it down after they join.'
+                'Enter a percentage of list price at or above your cost. Unlisted models use full price. All available models are included until you restrict them.'
               )}
             </span>
           </div>

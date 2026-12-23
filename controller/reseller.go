@@ -138,7 +138,7 @@ func customersWorkbook(customers []*model.ResellerCustomer, paid map[int]int64) 
 	}
 	header := []any{
 		"Customer", "ID", "Funding", "Status", "Owner email", "Members", "Wallet balance (USD)",
-		"Net allocated (USD)", "Paid for calls (USD)", "Created", "Model", "Discount (1 = list price)",
+		"Net allocated (USD)", "Paid for calls (USD)", "Created", "Model", "Rate (% of list price)",
 	}
 	if err := f.SetSheetRow(sheet, "A1", &header); err != nil {
 		return nil, err
@@ -185,6 +185,15 @@ func customersWorkbook(customers []*model.ResellerCustomer, paid map[int]int64) 
 			}
 		}
 		if err := f.SetCellStyle(sheet, fmt.Sprintf("A%d", first), fmt.Sprintf("%c%d", lastOwnColumn, last), top); err != nil {
+			return nil, err
+		}
+	}
+	if row > 2 {
+		percent, err := f.NewStyle(&excelize.Style{NumFmt: 9})
+		if err != nil {
+			return nil, err
+		}
+		if err := f.SetCellStyle(sheet, "L2", fmt.Sprintf("L%d", row-1), percent); err != nil {
 			return nil, err
 		}
 	}
@@ -804,18 +813,15 @@ func validateCustomerOffer(reseller *model.Organization, group string, assigned 
 		}
 	}
 	for token, ratio := range discounts {
-		if ratio <= 0 || ratio > 2 {
-			return nil, "折扣比例必须在 (0,2] 之间: " + token
-		}
-		if !ratioAtMost2Decimals(ratio) {
-			return nil, "折扣最多保留两位小数: " + token
+		if ratio <= 0 || ratio > 2 || !ratioAtMost2Decimals(ratio) {
+			return nil, "客户折扣须为 1% 至 200% 的整数百分比：" + token
 		}
 		floor, drivenBy, matched := model.RetailFloorFor(token, callable, wholesale)
 		if ratio < floor {
 			if matched == 0 {
-				return nil, fmt.Sprintf("客户折扣 %s=%.2f 不能低于 %.2f：该系列未匹配任何该客户可调用的模型，按条目本身的批发折校验", token, ratio, floor)
+				return nil, fmt.Sprintf("客户折扣 %s=%.0f%% 不能低于 %.0f%%：该系列未匹配任何该客户可调用的模型，按条目本身的批发折校验", token, ratio*100, floor*100)
 			}
-			return nil, fmt.Sprintf("客户折扣 %s=%.2f 不能低于 %s 的批发折 %.2f（该系列命中 %d 个该客户可调用的模型）", token, ratio, drivenBy, floor, matched)
+			return nil, fmt.Sprintf("客户折扣 %s=%.0f%% 不能低于 %s 的批发折 %.0f%%（该系列命中 %d 个该客户可调用的模型）", token, ratio*100, drivenBy, floor*100, matched)
 		}
 	}
 	return callable, ""
