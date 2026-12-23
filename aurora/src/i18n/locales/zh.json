@@ -7307,6 +7307,7 @@
     "Edit model {{name}}": "编辑模型 {{name}}",
     "Model saved": "模型已保存",
     "Saves this row only. The supplier record, the channel binding and the other rows stay as they are.": "仅保存本行；供应商信息、渠道绑定和其他行保持不变。",
+    "Stored nature: {{value}}. Pick another one to replace it.": "当前存值：{{value}}。选择其他性质即可替换。",
     "Model Name": "模型名称",
     "Model Name *": "模型名称 *",
     "Model name is required": "模型名称为必填项",

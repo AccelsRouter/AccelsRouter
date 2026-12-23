@@ -7300,6 +7300,7 @@
     "Edit model {{name}}": "Edit model {{name}}",
     "Model saved": "Model saved",
     "Saves this row only. The supplier record, the channel binding and the other rows stay as they are.": "Saves this row only. The supplier record, the channel binding and the other rows stay as they are.",
+    "Stored nature: {{value}}. Pick another one to replace it.": "Stored nature: {{value}}. Pick another one to replace it.",
     "Model Name": "Model Name",
     "Model Name *": "Model Name *",
     "Model name is required": "Model name is required",

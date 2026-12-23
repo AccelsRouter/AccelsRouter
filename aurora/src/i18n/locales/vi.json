@@ -4708,6 +4708,7 @@
     "Edit model {{name}}": "Sửa model {{name}}",
     "Model saved": "Đã lưu model",
     "Saves this row only. The supplier record, the channel binding and the other rows stay as they are.": "Chỉ lưu dòng này. Hồ sơ nhà cung cấp, liên kết kênh và các dòng khác giữ nguyên.",
+    "Stored nature: {{value}}. Pick another one to replace it.": "Tính chất đã lưu: {{value}}. Chọn tính chất khác để thay thế.",
     "Cloud self-hosted": "Tự triển khai trên cloud",
     "Official direct": "Chính thức trực tiếp",
     "Cloud resale": "Bán lại cloud",

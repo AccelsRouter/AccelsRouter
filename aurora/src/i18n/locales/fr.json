@@ -4708,6 +4708,7 @@
     "Edit model {{name}}": "Modifier le modèle {{name}}",
     "Model saved": "Modèle enregistré",
     "Saves this row only. The supplier record, the channel binding and the other rows stay as they are.": "Seule cette ligne est enregistrée. La fiche fournisseur, le rattachement au canal et les autres lignes restent inchangés.",
+    "Stored nature: {{value}}. Pick another one to replace it.": "Nature enregistrée : {{value}}. Choisissez-en une autre pour la remplacer.",
     "Cloud self-hosted": "Cloud auto-hébergé",
     "Official direct": "Officiel direct",
     "Cloud resale": "Revente cloud",

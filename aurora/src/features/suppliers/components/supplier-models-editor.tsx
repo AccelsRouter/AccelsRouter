@@ -41,6 +41,7 @@ import { fuzzyModels, MODEL_CLASS_KEYS } from '@/features/bd/lib'
 import {
   SUPPLIER_MODEL_SOURCE_ALL_OPTIONS,
   SUPPLIER_MODEL_SOURCE_OPTIONS,
+  optionLabel,
 } from '../constants'
 import { useSupplierMeta } from '../hooks/use-supplier-meta'
 import { BLANK_MODEL_ROW, type SupplierFormValues } from '../lib/supplier-form'
@@ -53,6 +54,18 @@ type ModelTextField =
   | 'concurrency'
   | 'remark'
   | 'available_quantity'
+
+/** The label of a nature that rows saved earlier still carry and the list no
+ * longer offers; undefined for a value the list offers. */
+function legacyNatureLabel(source?: string): string | undefined {
+  if (!source) return undefined
+  if (
+    SUPPLIER_MODEL_SOURCE_OPTIONS.some((option) => option.value === source)
+  ) {
+    return undefined
+  }
+  return optionLabel(SUPPLIER_MODEL_SOURCE_ALL_OPTIONS, source)
+}
 
 export function SupplierModelsEditor(props: {
   control: Control<SupplierFormValues>
@@ -77,14 +90,6 @@ export function SupplierModelsEditor(props: {
   const channelNames = new Map(
     meta.channels.map((channel) => [channel.channel_id, channel.name])
   )
-  // Rows saved before the nature list changed keep their value selectable.
-  const sourceOptions = fields.some(
-    (row) =>
-      row.source &&
-      !SUPPLIER_MODEL_SOURCE_OPTIONS.some((option) => option.value === row.source)
-  )
-    ? SUPPLIER_MODEL_SOURCE_ALL_OPTIONS
-    : SUPPLIER_MODEL_SOURCE_OPTIONS
 
   const textColumns: {
     key: ModelTextField
@@ -194,10 +199,18 @@ export function SupplierModelsEditor(props: {
                     inFormField
                     value={field.value}
                     onValueChange={field.onChange}
-                    options={sourceOptions}
+                    options={SUPPLIER_MODEL_SOURCE_OPTIONS}
                     clearable
                     clearLabel='Unset'
                   />
+                  {legacyNatureLabel(row.source) && (
+                    <p className='text-muted-foreground text-xs'>
+                      {t(
+                        'Stored nature: {{value}}. Pick another one to replace it.',
+                        { value: t(legacyNatureLabel(row.source) ?? '') }
+                      )}
+                    </p>
+                  )}
                 </FormItem>
               )}
             />

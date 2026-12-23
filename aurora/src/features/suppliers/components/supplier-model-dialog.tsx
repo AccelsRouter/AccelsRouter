@@ -38,6 +38,7 @@ import { updateSupplierModel } from '../api'
 import {
   SUPPLIER_MODEL_SOURCE_ALL_OPTIONS,
   SUPPLIER_MODEL_SOURCE_OPTIONS,
+  optionLabel,
 } from '../constants'
 import {
   SUPPLIER_MODEL_FORM_DEFAULTS,
@@ -77,18 +78,19 @@ export function SupplierModelDialog(props: SupplierModelDialogProps) {
     )
   }, [props.open, props.model, form])
 
-  // A row saved before the nature list changed keeps its value selectable, so
-  // opening and saving it again does not silently drop the nature.
-  const natureOptions = useMemo(() => {
-    const current = props.model?.source
-    if (
-      current &&
-      !SUPPLIER_MODEL_SOURCE_OPTIONS.some((option) => option.value === current)
-    ) {
-      return SUPPLIER_MODEL_SOURCE_ALL_OPTIONS
-    }
-    return SUPPLIER_MODEL_SOURCE_OPTIONS
-  }, [props.model?.source])
+  // A row saved before the nature list changed keeps its value until someone
+  // picks another one; the note says what is stored without offering it again.
+  const storedNature = props.model?.source ?? ''
+  const storedNatureLabel = storedNature
+    ? optionLabel(SUPPLIER_MODEL_SOURCE_ALL_OPTIONS, storedNature)
+    : undefined
+  const legacyNature =
+    storedNature !== '' &&
+    !SUPPLIER_MODEL_SOURCE_OPTIONS.some(
+      (option) => option.value === storedNature
+    )
+      ? storedNatureLabel
+      : undefined
 
   const save = useMutation({
     mutationFn: async (values: SupplierModelFormValues) => {
@@ -156,9 +158,16 @@ export function SupplierModelDialog(props: SupplierModelDialogProps) {
             control={form.control}
             name='source'
             label={t('Nature')}
-            options={natureOptions}
+            options={SUPPLIER_MODEL_SOURCE_OPTIONS}
             clearable
             clearLabel='Unset'
+            description={
+              legacyNature
+                ? t('Stored nature: {{value}}. Pick another one to replace it.', {
+                    value: t(legacyNature),
+                  })
+                : undefined
+            }
           />
           <TextFormField
             control={form.control}

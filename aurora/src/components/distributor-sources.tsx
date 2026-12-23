@@ -1,6 +1,9 @@
 import { useTranslation } from 'react-i18next'
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
-import { SUPPLIER_MODEL_SOURCE_ALL_OPTIONS as options } from '@/features/suppliers/constants'
+import {
+  SUPPLIER_MODEL_SOURCE_ALL_OPTIONS as allOptions,
+  SUPPLIER_MODEL_SOURCE_OPTIONS as options,
+} from '@/features/suppliers/constants'
 
 export function SourceFilter(props: {
   value: string
@@ -33,7 +36,7 @@ export function SourceTags(props: { sources?: string[] }) {
   return (
     <span className='text-muted-foreground text-xs'>
       {(props.sources?.length ? props.sources : [''])
-        .map((s) => t(options.find((o) => o.value === s)?.label ?? 'Not set'))
+        .map((s) => t(allOptions.find((o) => o.value === s)?.label ?? 'Not set'))
         .join(' / ')}
     </span>
   )

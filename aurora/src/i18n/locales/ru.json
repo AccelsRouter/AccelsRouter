@@ -4708,6 +4708,7 @@
     "Edit model {{name}}": "Изменить модель {{name}}",
     "Model saved": "Модель сохранена",
     "Saves this row only. The supplier record, the channel binding and the other rows stay as they are.": "Сохраняется только эта строка. Карточка поставщика, привязка к каналу и остальные строки не меняются.",
+    "Stored nature: {{value}}. Pick another one to replace it.": "Сохранённая природа: {{value}}. Выберите другую, чтобы заменить её.",
     "Cloud self-hosted": "Самостоятельное развёртывание в облаке",
     "Official direct": "Официальный прямой доступ",
     "Cloud resale": "Перепродажа облака",

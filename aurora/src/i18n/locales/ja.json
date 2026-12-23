@@ -4708,6 +4708,7 @@
     "Edit model {{name}}": "モデル {{name}} を編集",
     "Model saved": "モデルを保存しました",
     "Saves this row only. The supplier record, the channel binding and the other rows stay as they are.": "この行だけを保存します。サプライヤー情報、チャネルの紐付け、他の行は変わりません。",
+    "Stored nature: {{value}}. Pick another one to replace it.": "保存中の性質: {{value}}。別の性質を選ぶと置き換わります。",
     "Cloud self-hosted": "クラウド自社ホスティング",
     "Official direct": "公式直結",
     "Cloud resale": "クラウド再販",
