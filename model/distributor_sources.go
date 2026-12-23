@@ -4,6 +4,8 @@ import (
 	"maps"
 	"slices"
 	"strings"
+
+	"github.com/QuantumNous/new-api/setting/ratio_setting"
 )
 
 func (idx *channelSupplierTermsIndex) modelSources(channel int, name string) []string {
@@ -140,7 +142,7 @@ type DistributorAuditCatalog struct {
 	terms    *channelSupplierTermsIndex
 }
 
-func LoadDistributorAuditCatalog(groups []string, routing bool) (*DistributorAuditCatalog, error) {
+func LoadDistributorAuditCatalog(groups []string, routing bool, routeIDs ...int) (*DistributorAuditCatalog, error) {
 	a := &DistributorAuditCatalog{
 		routes:   map[int]*ResellerRouting{},
 		private:  map[int]map[string][]int{},
@@ -149,7 +151,11 @@ func LoadDistributorAuditCatalog(groups []string, routing bool) (*DistributorAud
 	ids := map[int]bool{}
 	if routing {
 		var configs []ResellerRouting
-		if err := DB.Find(&configs).Error; err != nil {
+		query := DB.Model(&ResellerRouting{})
+		if len(routeIDs) > 0 {
+			query = query.Where("reseller_org_id IN ?", routeIDs)
+		}
+		if err := query.Find(&configs).Error; err != nil {
 			return nil, err
 		}
 		for i := range configs {
@@ -313,4 +319,66 @@ func ChannelModelSources(channel int, name string) ([]string, error) {
 		return nil, err
 	}
 	return idx.modelSources(channel, name), nil
+}
+
+// PopulateChildCatalogs shares route and supplier reads across siblings.
+// Customer price groups remain private to the child that serves them.
+func PopulateChildCatalogs(parent *Organization, rows []SubReseller, routing bool) error {
+	if len(rows) == 0 {
+		return nil
+	}
+	ids := make([]int, 0, len(rows)+1)
+	for _, row := range rows {
+		ids = append(ids, row.Id)
+	}
+	var customers []struct {
+		ResellerOrgId int
+		PriceGroup    string
+	}
+	if err := DB.Model(&ResellerCustomerLink{}).Distinct("reseller_customer_links.reseller_org_id, organizations.price_group").
+		Joins("JOIN organizations ON organizations.id = reseller_customer_links.customer_org_id").
+		Where("reseller_customer_links.reseller_org_id IN ? AND organizations.price_group <> ?", ids, "").Scan(&customers).Error; err != nil {
+		return err
+	}
+	groups := map[int][]string{}
+	all := map[string]bool{"default": true}
+	for _, c := range customers {
+		if c.PriceGroup != "default" {
+			groups[c.ResellerOrgId] = append(groups[c.ResellerOrgId], c.PriceGroup)
+		}
+		all[c.PriceGroup] = true
+	}
+	index, err := LoadDistributorAuditCatalog(slices.Collect(maps.Keys(all)), routing, append(ids, parent.Id)...)
+	if err != nil {
+		return err
+	}
+	allowed := parent.AllowedModelSet()
+	for i := range rows {
+		row := &rows[i]
+		channels := map[string][]int{}
+		for _, group := range append(groups[row.Id], "default") {
+			for name, ids := range index.Channels(&row.Organization, group) {
+				channels[name] = append(channels[name], ids...)
+			}
+		}
+		scope := row.Organization.AllowedModelSet()
+		if row.Organization.ModelScope == OrgModelScopeQuoted {
+			scope = nil
+		}
+		row.Catalog = []string{}
+		row.Sources = map[string][]string{}
+		for _, name := range OfferableCatalog(slices.Sorted(maps.Keys(channels)), scope) {
+			if !ModelAllowedBy(allowed, name, ratio_setting.FormatMatchingModelName(name)) {
+				continue
+			}
+			row.Catalog = append(row.Catalog, name)
+			key := strings.ToLower(name)
+			for _, id := range channels[name] {
+				row.Sources[key] = append(row.Sources[key], index.terms.modelSources(id, name)...)
+			}
+			slices.Sort(row.Sources[key])
+			row.Sources[key] = slices.Compact(row.Sources[key])
+		}
+	}
+	return nil
 }

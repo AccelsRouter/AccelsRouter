@@ -814,6 +814,21 @@ func TestResellerHierarchy(t *testing.T) {
 			assert.Empty(t, unpricedOrg.AllowedModelSet())
 			parentOrg, err := GetOrganizationById(1)
 			require.NoError(t, err)
+			t.Run("child catalogs isolate customer groups", func(t *testing.T) {
+				tx := db.Begin()
+				require.NoError(t, tx.Error)
+				old := DB
+				DB = tx
+				defer func() { DB = old; tx.Rollback() }()
+				customer := Organization{Name: "private-customer", PriceGroup: "only-one-child"}
+				require.NoError(t, tx.Create(&customer).Error)
+				require.NoError(t, tx.Create(&ResellerCustomerLink{ResellerOrgId: unpricedOrg.Id, CustomerOrgId: customer.Id}).Error)
+				require.NoError(t, tx.Create(&Ability{Group: customer.PriceGroup, Model: "chat", ChannelId: 9991, Enabled: true}).Error)
+				rows := []SubReseller{{Id: unpricedOrg.Id, Organization: *unpricedOrg}, {Id: 9999, Organization: Organization{Id: 9999, ParentResellerId: 1}}}
+				require.NoError(t, PopulateChildCatalogs(&Organization{Id: 1}, rows, false))
+				assert.Contains(t, rows[0].Catalog, "chat")
+				assert.NotContains(t, rows[1].Catalog, "chat")
+			})
 			defaultRoutes := DistributorChannelSources{"chat": {{""}}, "hidden": {{""}}, "chat-pro": {{""}}}
 			assert.Empty(t, OfferableCatalog(AffordableDistributorModels(parentOrg, unpricedOrg, []string{"chat", "hidden"}, defaultRoutes), unpricedOrg.AllowedModelSet()))
 			assert.Equal(t, 1.0, WholesaleRatioFor("chat", ParseWholesaleRatios(unpricedOrg.WholesaleRatios)))

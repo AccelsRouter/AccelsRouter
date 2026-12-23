@@ -1,12 +1,14 @@
+import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { toIntlLocale } from '@/i18n/languages'
 import { Network } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { formatQuotaWithCurrency } from '@/lib/currency'
-import { formatNumber, formatTimestamp } from '@/lib/format'
+import { formatNumber, formatPercent, formatTimestamp } from '@/lib/format'
 import { handleServerError } from '@/lib/handle-server-error'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
 import { EmptyState } from '@/components/empty-state'
 import { ErrorState } from '@/components/error-state'
 import { LoadingState } from '@/components/loading-state'
@@ -26,7 +28,10 @@ export function DistributorNetwork(props: { id: number }) {
   const list = useQuery({
     queryKey: ['sub-resellers', props.id],
     queryFn: listSubResellers,
-    refetchInterval: (query) => query.state.data?.management_request?.status === 'pending' ? 30_000 : false,
+    refetchInterval: (query) =>
+      query.state.data?.management_request?.status === 'pending'
+        ? 30_000
+        : false,
   })
   const cancel = useMutation({
     mutationFn: cancelDistributorOffer,
@@ -36,6 +41,39 @@ export function DistributorNetwork(props: { id: number }) {
     onError: (e) => handleServerError(e),
   })
   const rows = list.data?.children ?? []
+  const [search, setSearch] = useState('')
+  const [status, setStatus] = useState('all')
+  const [page, setPage] = useState(1)
+  const statuses = {
+    paused: t('Suspended'),
+    pending: t('Awaiting acceptance'),
+    setup: t('Set model prices'),
+    credit: t('No credit allocated'),
+    active: t('Operating'),
+  }
+  const distributors = rows.map((r) => {
+    const state: keyof typeof statuses =
+      r.status !== 'active' || r.parent_paused
+        ? 'paused'
+        : r.pending_models || r.pending_percent
+          ? 'pending'
+          : r.awaiting_prices
+            ? 'setup'
+            : r.wallet_quota <= 0
+              ? 'credit'
+              : 'active'
+    return { r, state }
+  })
+  const matches = distributors.filter(
+    ({ r, state }) =>
+      (status === 'all' || state === status) &&
+      (r.name + ' #' + r.id).toLowerCase().includes(search.trim().toLowerCase())
+  )
+  const pages = Math.max(1, Math.ceil(matches.length / 10))
+  const current = Math.min(page, pages)
+  const visible = new Set(
+    matches.slice((current - 1) * 10, current * 10).map(({ r }) => r.id)
+  )
   const sales = rows.reduce((n, row) => n + row.sales, 0)
   const unused = rows.reduce((s, row) => s + Math.max(0, row.wallet_quota), 0)
   const cost = rows.reduce((n, row) => n + row.cost, 0)
@@ -50,12 +88,15 @@ export function DistributorNetwork(props: { id: number }) {
           <h2 className='font-semibold'>{t('Distributor management')}</h2>
           <p className='text-muted-foreground text-sm'>
             {t(
-              'Credit limits are consumed per request. Your wallet pays at your cost price.'
+              'Invite a distributor → After acceptance, enable and price models → Grant credit if needed.'
             )}
           </p>
         </div>
         {list.data && !list.data.manage_children ? (
-          <ManagementRequest orgId={props.id} request={list.data.management_request} />
+          <ManagementRequest
+            orgId={props.id}
+            request={list.data.management_request}
+          />
         ) : (
           <InviteDistributorDialog id={props.id} data={list.data} />
         )}
@@ -69,6 +110,11 @@ export function DistributorNetwork(props: { id: number }) {
           <span>
             {t('Unused credit')} <strong>{money(unused)}</strong>
           </span>
+          <span className='text-muted-foreground'>
+            {t(
+              'Credit limits are consumed per request. Your wallet pays at your cost price.'
+            )}
+          </span>
           {unused > list.data.wallet_quota && (
             <span className='text-destructive'>
               {t('Unused credit exceeds your wallet balance.')}
@@ -76,12 +122,36 @@ export function DistributorNetwork(props: { id: number }) {
           )}
         </div>
       )}
+      <div className='flex flex-wrap items-center gap-2 text-sm'>
+        <strong>
+          {t('Distributors')} {formatNumber(rows.length)}
+        </strong>
+        {Object.entries(statuses).map(([key, label]) => (
+          <Button
+            size='sm'
+            variant={status === key ? 'secondary' : 'ghost'}
+            key={key}
+            aria-pressed={status === key}
+            onClick={() => {
+              setPage(1)
+              setStatus(status === key ? 'all' : key)
+            }}
+          >
+            {label}{' '}
+            {formatNumber(distributors.filter((d) => d.state === key).length)}
+          </Button>
+        ))}
+        <span>
+          {t('Pending invitations')}{' '}
+          {formatNumber(list.data?.pending.length ?? 0)}
+        </span>
+      </div>
       {list.data?.pending.map((offer) => (
         <div
           key={offer.id}
           className='flex flex-wrap items-center gap-3 rounded-xl border border-dashed p-4'
         >
-          <Badge variant='secondary'>{t('Pending')}</Badge>
+          <Badge variant='secondary'>{t('Invitation sent')}</Badge>
           <div className='flex-1'>
             <p className='font-medium'>
               {offer.name}
@@ -111,24 +181,26 @@ export function DistributorNetwork(props: { id: number }) {
         </div>
       ))}
       {rows.length === 0 ? (
-        <EmptyState
-          icon={Network}
-          bordered
-          title={t('No distributors yet')}
-          description={t(
-            'Eligible users can accept in Organization within 7 days.'
-          )}
-        />
+        list.data?.pending.length ? null : (
+          <EmptyState
+            icon={Network}
+            bordered
+            title={t('No distributors yet')}
+            description={t(
+              'Eligible users can accept in Organization within 7 days.'
+            )}
+          />
+        )
       ) : (
         <>
           <p className='text-muted-foreground text-xs'>
-            {t('This month')} · UTC+8
+            {t('Current month')} · UTC+8
           </p>
           <dl className='grid gap-3 sm:grid-cols-3'>
             {[
-              [t('Wholesale sales'), money(sales)],
-              [t('Cost'), money(cost)],
-              [t('Gross margin'), money(sales - cost)],
+              [t('Monthly wholesale sales'), money(sales)],
+              [t('My cost'), money(cost)],
+              [t('Monthly gross profit'), money(sales - cost)],
             ].map(([label, value]) => (
               <div key={label} className='bg-muted/40 rounded-xl border p-4'>
                 <dt className='text-muted-foreground text-sm'>{label}</dt>
@@ -138,20 +210,56 @@ export function DistributorNetwork(props: { id: number }) {
               </div>
             ))}
           </dl>
+          <div className='flex flex-wrap gap-2'>
+            <Input
+              className='min-w-36 flex-1'
+              aria-label={t('Search by name or ID')}
+              placeholder={t('Search by name or ID')}
+              value={search}
+              onChange={(e) => {
+                setSearch(e.target.value)
+                setPage(1)
+              }}
+            />
+            {(status !== 'all' || search) && (
+              <Button
+                variant='outline'
+                onClick={() => {
+                  setPage(1)
+                  setStatus('all')
+                  setSearch('')
+                }}
+              >
+                {t('Clear filters')}
+              </Button>
+            )}
+          </div>
+          {!matches.length && (
+            <p className='text-muted-foreground text-sm'>
+              {t('No results found')}
+            </p>
+          )}
           <div className='divide-y rounded-xl border'>
-            {rows.map((r) => (
-              <div className='flex flex-wrap items-center gap-4 p-4' key={r.id}>
+            {distributors.map(({ r, state }) => (
+              <div
+                className={
+                  visible.has(r.id)
+                    ? 'flex flex-wrap items-center gap-4 p-4'
+                    : 'hidden'
+                }
+                key={r.id}
+              >
                 <div className='min-w-44 flex-1'>
                   <span className='font-semibold'>{r.name}</span>{' '}
-                  <Badge variant='outline'>
-                    {r.status === 'active' && !r.parent_paused
-                      ? t('Active')
-                      : t('Suspended')}
+                  <Badge variant={state === 'active' ? 'secondary' : 'outline'}>
+                    {statuses[state]}
+                    {r.pending_percent > 0 &&
+                      ' · ' + formatPercent(r.pending_percent)}
                   </Badge>
                   <div className='text-muted-foreground mt-1 text-xs'>
                     #{r.id} ·{' '}
                     {r.pricing_by_model
-                      ? `${t('Per-model wholesale')} · ${formatNumber(r.quoted_models?.length ?? 0, locale)} ${t('Available models')}`
+                      ? `${t('Enabled models')} · ${formatNumber(r.quoted_models?.length ?? 0, locale)}`
                       : `${t('Default purchase rate')} ${formatNumber((r.rates['*'] ?? 1) * 100, locale)}%`}
                   </div>
                 </div>
@@ -164,28 +272,54 @@ export function DistributorNetwork(props: { id: number }) {
                   </div>
                   <div>
                     <dt className='text-muted-foreground'>
-                      {t('Gross margin')}
+                      {t('Monthly gross profit')}
                     </dt>
                     <dd>{money(r.sales - r.cost)}</dd>
                   </div>
                 </dl>
+                <details className='text-muted-foreground order-last basis-full text-xs'>
+                  <summary className='cursor-pointer'>
+                    {t('Current month')} · {t('Monthly wholesale sales')} /{' '}
+                    {t('My cost')}
+                  </summary>
+                  <p className='mt-2'>
+                    {t('Monthly wholesale sales')} {money(r.sales)} ·{' '}
+                    {t('My cost')} {money(r.cost)} · {t('Monthly gross profit')}{' '}
+                    {money(r.sales - r.cost)}
+                  </p>
+                </details>
                 <div className='flex flex-wrap gap-2'>
                   <GrantCreditDialog
-                    id={props.id}
+                    canReclaim={!!list.data?.manage_children}
                     child={r}
                     wallet={list.data?.wallet_quota}
                   />
                   {list.data?.manage_children && (
-                    <DistributorActions
-                      id={props.id}
-                      child={r}
-                      data={list.data}
-                    />
+                    <DistributorActions child={r} data={list.data} />
                   )}
                 </div>
               </div>
             ))}
           </div>
+          {pages > 1 && (
+            <div className='flex items-center justify-end gap-2'>
+              <Button
+                variant='outline'
+                disabled={current === 1}
+                onClick={() => setPage(current - 1)}
+              >
+                {t('Previous')}
+              </Button>
+              {formatNumber(current)} / {formatNumber(pages)}
+              <Button
+                variant='outline'
+                disabled={current === pages}
+                onClick={() => setPage(current + 1)}
+              >
+                {t('Next')}
+              </Button>
+            </div>
+          )}
         </>
       )}
     </div>

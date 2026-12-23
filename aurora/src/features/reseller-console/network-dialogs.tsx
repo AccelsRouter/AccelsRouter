@@ -175,10 +175,9 @@ export function InviteDistributorDialog(props: {
 }
 
 export function GrantCreditDialog(props: {
-  id: number
   child: SubReseller
   wallet?: number
-  reclaim?: boolean
+  canReclaim: boolean
 }) {
   const { t } = useTranslation()
   const client = useQueryClient()
@@ -195,7 +194,9 @@ export function GrantCreditDialog(props: {
   const { errors, isValid } = form.formState
   const quota = quotaFromUSD(Number(form.watch('usd')) || 0)
   const child = props.child
-  const reclaim = props.reclaim
+  const [reclaim, setReclaim] = useState(false)
+  const canGrant = child.status === 'active' && !child.parent_paused
+  const canReclaim = props.canReclaim && child.wallet_quota > 0
   const max = reclaim ? child.wallet_quota : props.wallet
   const invalid =
     !isValid ||
@@ -233,15 +234,15 @@ export function GrantCreditDialog(props: {
   return (
     <>
       <Button
-        variant='outline'
-        disabled={
-          !uncertain &&
-          (reclaim
-            ? child.wallet_quota <= 0
-            : child.status !== 'active' || child.parent_paused)
+        variant={
+          canGrant && !child.awaiting_prices && child.wallet_quota <= 0
+            ? 'default'
+            : 'outline'
         }
+        disabled={!uncertain && !canGrant && !canReclaim}
         onClick={() => {
           if (!uncertain) {
+            setReclaim(!canGrant)
             form.reset()
             setRequest(uuid())
             setReason('')
@@ -249,7 +250,7 @@ export function GrantCreditDialog(props: {
           setOpen(true)
         }}
       >
-        {label}
+        {t('Manage credit')}
       </Button>
       <ConfirmDialog
         open={open}
@@ -260,10 +261,41 @@ export function GrantCreditDialog(props: {
         )}
         confirmText={uncertain ? t('Retry') : label}
         isLoading={submit.isPending}
-        disabled={!uncertain && invalid}
+        disabled={
+          !uncertain && (invalid || (reclaim ? !canReclaim : !canGrant))
+        }
         handleConfirm={form.handleSubmit(() => submit.mutate())}
       >
         <div className='grid gap-2'>
+          <p>
+            {t('Available credit')} · {money(child.wallet_quota)}
+          </p>
+          {props.canReclaim && (
+            <Tabs
+              value={reclaim ? 'reclaim' : 'grant'}
+              onValueChange={(v) => {
+                setReclaim(v === 'reclaim')
+                form.reset()
+                setReason('')
+                setRequest(uuid())
+              }}
+            >
+              <TabsList className='w-full'>
+                <TabsTrigger
+                  value='grant'
+                  disabled={!canGrant || uncertain || submit.isPending}
+                >
+                  {t('Grant credit')}
+                </TabsTrigger>
+                <TabsTrigger
+                  value='reclaim'
+                  disabled={!canReclaim || uncertain || submit.isPending}
+                >
+                  {t('Reclaim credit')}
+                </TabsTrigger>
+              </TabsList>
+            </Tabs>
+          )}
           <Label htmlFor={id}>{t('Amount (USD)')}</Label>
           <Input
             id={id}

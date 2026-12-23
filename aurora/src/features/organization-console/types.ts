@@ -36,6 +36,7 @@ export type OrgSelf = {
   catalog?: string[]
   parent_paused?: boolean
   pending_percent?: number
+  model_scope?: string
   pending_models?: Record<string, number>
   paid_credit?: number
   direct_wallet?: boolean

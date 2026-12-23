@@ -5,7 +5,8 @@ import { SourceTags } from '@/components/distributor-sources'
 
 export function useSourceReview(
   sources: Record<string, string[]> | undefined,
-  changes: Record<string, unknown>
+  changes: Record<string, unknown>,
+  confirmation?: string
 ) {
   const { t } = useTranslation()
   const [confirmed, setConfirmed] = useState('')
@@ -33,7 +34,8 @@ export function useSourceReview(
             checked={checked}
             onCheckedChange={(value) => setConfirmed(value ? signature : '')}
           />
-          {t('Apply the shared rate where no nature-specific rate is set')}
+          {confirmation ??
+            t('Apply the shared rate where no nature-specific rate is set')}
         </label>
       </div>
     ),

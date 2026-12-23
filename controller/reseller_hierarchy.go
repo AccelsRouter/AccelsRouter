@@ -14,7 +14,6 @@ import (
 	"github.com/QuantumNous/new-api/middleware"
 	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/setting"
-	"github.com/QuantumNous/new-api/setting/ratio_setting"
 	"github.com/QuantumNous/new-api/setting/system_setting"
 	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
@@ -80,12 +79,9 @@ func MySubResellers(c *gin.Context) {
 		distributorFailure(c, err)
 		return
 	}
-	for i := range rows {
-		rows[i].Catalog, rows[i].Sources, err = childQuoteCatalog(p, &rows[i].Organization)
-		if err != nil {
-			distributorFailure(c, err)
-			return
-		}
+	if err := model.PopulateChildCatalogs(p, rows, setting.ResellerRoutingEnabled); err != nil {
+		distributorFailure(c, err)
+		return
 	}
 	var application *model.OrgApplication
 	if !p.ManageChildren {
@@ -270,29 +266,9 @@ func distributorRouting(org *model.Organization) *model.ResellerRouting {
 }
 
 func childQuoteCatalog(parent, child *model.Organization) ([]string, map[string][]string, error) {
-	groups, err := model.DistributorGroups(child.Id)
-	if err != nil {
-		return nil, nil, err
-	}
-	channels, err := model.DistributorChannels(distributorRouting(child), groups)
-	if err != nil {
-		return nil, nil, err
-	}
-	allowed := parent.AllowedModelSet()
-	result := []string{}
-	childScope := child.AllowedModelSet()
-	if child.ModelScope == model.OrgModelScopeQuoted {
-		// The edit catalog includes not-yet-priced models while runtime routing
-		// still uses the child's closed allow-list.
-		childScope = nil
-	}
-	for _, name := range model.OfferableCatalog(slices.Sorted(maps.Keys(channels)), childScope) {
-		if model.ModelAllowedBy(allowed, name, ratio_setting.FormatMatchingModelName(name)) {
-			result = append(result, name)
-		}
-	}
-	sources, err := model.DistributorModelSources(channels, result)
-	return result, sources, err
+	rows := []model.SubReseller{{Id: child.Id, Organization: *child}}
+	err := model.PopulateChildCatalogs(parent, rows, setting.ResellerRoutingEnabled)
+	return rows[0].Catalog, rows[0].Sources, err
 }
 
 func ManageDistributor(c *gin.Context) {

@@ -5,6 +5,12 @@ import { formatQuotaWithCurrency } from '@/lib/currency'
 import { handleServerError } from '@/lib/handle-server-error'
 import { ratioForModel } from '@/lib/wholesale-ratio'
 import { Button } from '@/components/ui/button'
+import {
+  DropdownMenu,
+  DropdownMenuTrigger,
+  DropdownMenuContent,
+  DropdownMenuItem,
+} from '@/components/ui/dropdown-menu'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { ConfirmDialog } from '@/components/confirm-dialog'
@@ -17,7 +23,6 @@ import {
 import type { OrgSelf } from '@/features/organization-console/types'
 import { rate } from './lib/distributor-forms'
 import { ModelRates, PendingModels } from './model-rates'
-import { GrantCreditDialog } from './network-dialogs'
 
 function useTerms() {
   const client = useQueryClient()
@@ -37,7 +42,6 @@ function useTerms() {
   })
 }
 export function DistributorActions(props: {
-  id: number
   child: SubReseller
   data: DistributorNetworkData
 }) {
@@ -71,29 +75,8 @@ export function DistributorActions(props: {
   }
   return (
     <>
-      <GrantCreditDialog id={props.id} child={child} reclaim />
       <Button
-        variant='outline'
-        onClick={() => start(child.parent_paused ? 'resume' : 'pause')}
-      >
-        {toggle}
-      </Button>
-      <Button
-        variant='outline'
-        disabled={
-          child.pricing_by_model ||
-          !!child.pending_models ||
-          child.parent_paused ||
-          child.status !== 'active'
-        }
-        onClick={() => start('price')}
-      >
-        {t('Purchase rate')}{' '}
-        {child.pending_percent > 0 &&
-          ' · ' + t('Pending') + ' ' + child.pending_percent + '%'}
-      </Button>
-      <Button
-        variant='outline'
+        variant={child.awaiting_prices ? 'default' : 'outline'}
         disabled={
           !!child.pending_percent ||
           child.parent_paused ||
@@ -101,9 +84,35 @@ export function DistributorActions(props: {
         }
         onClick={() => setEditing(true)}
       >
-        {t('Per-model wholesale')}
-        {child.pending_models && ' · ' + t('Pending')}
+        {t('Model access and pricing')}
+        {child.pending_models && ' · ' + t('Awaiting acceptance')}
       </Button>
+      <DropdownMenu>
+        <DropdownMenuTrigger render={<Button variant='outline' />}>
+          {t('More')}
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align='end'>
+          {!child.pricing_by_model && (
+            <DropdownMenuItem
+              disabled={
+                !!child.pending_models ||
+                !!child.pending_percent ||
+                child.parent_paused ||
+                child.status !== 'active'
+              }
+              onClick={() => start('price')}
+            >
+              {t('Default purchase rate')}
+            </DropdownMenuItem>
+          )}
+          <DropdownMenuItem
+            disabled={child.status !== 'active'}
+            onClick={() => start(child.parent_paused ? 'resume' : 'pause')}
+          >
+            {toggle}
+          </DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
       {editing && (
         <ModelRates
           key={child.config_version}
@@ -244,6 +253,7 @@ export function PendingRate(props: { org: OrgSelf }) {
     return (
       <PendingModels
         key={org.config_version}
+        byModel={org.model_scope === 'quoted'}
         pending={org.pending_models}
         rates={org.wholesale_ratios ?? {}}
         saving={mutation.isPending}
