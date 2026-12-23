@@ -210,28 +210,30 @@ export function SupplierDetailPage() {
               </div>
             </TabsContent>
           </Tabs>
+          {/* Dialogs live inside the content slot: the layout renders its named
+              slots only, so a dialog placed beside them would never mount. */}
+          <SupplierModelDialog
+            supplierId={supplierId}
+            model={editedModel}
+            open={editedModel !== null}
+            onOpenChange={(open) => {
+              if (!open) setEditedModel(null)
+            }}
+          />
+          <ConfirmDialog
+            open={confirmDelete}
+            onOpenChange={setConfirmDelete}
+            title={t('Delete supplier')}
+            desc={t(
+              'The supplier is hidden from all lists. Its contract numbers stay taken and are never reused.'
+            )}
+            destructive
+            confirmText={t('Delete')}
+            isLoading={deleteMutation.isPending}
+            handleConfirm={() => deleteMutation.mutate()}
+          />
         </div>
       </SectionPageLayout.Content>
-      <SupplierModelDialog
-        supplierId={supplierId}
-        model={editedModel}
-        open={editedModel !== null}
-        onOpenChange={(open) => {
-          if (!open) setEditedModel(null)
-        }}
-      />
-      <ConfirmDialog
-        open={confirmDelete}
-        onOpenChange={setConfirmDelete}
-        title={t('Delete supplier')}
-        desc={t(
-          'The supplier is hidden from all lists. Its contract numbers stay taken and are never reused.'
-        )}
-        destructive
-        confirmText={t('Delete')}
-        isLoading={deleteMutation.isPending}
-        handleConfirm={() => deleteMutation.mutate()}
-      />
     </SectionPageLayout>
   )
 }
