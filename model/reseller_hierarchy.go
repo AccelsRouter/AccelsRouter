@@ -25,7 +25,7 @@ func migrateDistributorFlags(db *gorm.DB) error {
 	if !db.Migrator().HasTable(&Organization{}) {
 		return nil
 	}
-	for _, name := range []string{"parent_paused", "manage_children", "direct_wallet"} {
+	for _, name := range []string{"parent_paused", "manage_children", "direct_wallet", "platform_wallet"} {
 		if db.Migrator().HasColumn(&Organization{}, name) {
 			continue
 		}
@@ -395,10 +395,14 @@ func (o *Organization) SpendingBalance() int {
 	if o.DirectWallet {
 		return o.DirectQuota
 	}
+	if o.PlatformWallet {
+		return o.PlatformQuota
+	}
 	return o.WalletQuota
 }
 
 type SubReseller struct {
+	DirectWallet   bool                `json:"direct_wallet"`
 	Organization   Organization        `json:"-" gorm:"-"`
 	Sources        map[string][]string `json:"sources"`
 	Catalog        []string            `json:"catalog"`
@@ -440,7 +444,7 @@ func SubResellersSince(parent int, since int64) ([]SubReseller, error) {
 	}
 	rows := make([]SubReseller, 0, len(orgs))
 	for _, o := range orgs {
-		r := SubReseller{Organization: o, PendingModels: o.PendingModelRates(), ParentPaused: o.ParentPaused, PendingPercent: o.PendingPercent, ConfigVersion: o.ConfigVersion, Id: o.Id, Name: o.Name, Status: o.Status, WalletQuota: o.WalletQuota, Rates: ParseWholesaleRatios(o.WholesaleRatios), PricingByModel: o.ModelScope == OrgModelScopeQuoted}
+		r := SubReseller{DirectWallet: o.DirectWallet, Organization: o, PendingModels: o.PendingModelRates(), ParentPaused: o.ParentPaused, PendingPercent: o.PendingPercent, ConfigVersion: o.ConfigVersion, Id: o.Id, Name: o.Name, Status: o.Status, WalletQuota: o.WalletQuota, Rates: ParseWholesaleRatios(o.WholesaleRatios), PricingByModel: o.ModelScope == OrgModelScopeQuoted}
 		if r.PricingByModel {
 			r.QuotedModels = o.AllowedModelList()
 			r.AwaitingPrices = len(r.QuotedModels) == 0
@@ -465,16 +469,28 @@ func ApplyChainQuota(reserve bool, deltas ...WalletDelta) (int, error) {
 	return ApplyDistributorQuota(reserve, 0, deltas...)
 }
 
-// directID is the secondary paying from platform credit. All other rows
-// use their original wallets, including legacy asynchronous reservations.
+// DistributorAccounts identifies the non-default wallet in a chain.
+// The zero value preserves legacy holds and secondary allowances.
+type DistributorAccounts struct{ DirectID, PlatformID int }
+
+func (a DistributorAccounts) Apply(reserve bool, deltas ...WalletDelta) (int, error) {
+	return a.applyDistributorQuota(reserve, false, nil, deltas)
+}
+func (a DistributorAccounts) Check(deltas ...WalletDelta) (int, error) {
+	return a.applyDistributorQuota(true, true, nil, deltas)
+}
+func (a DistributorAccounts) Reprice(budget RepriceBudget, deltas ...WalletDelta) (int, error) {
+	return a.applyDistributorQuota(true, false, &budget, deltas)
+}
+
 func ApplyDistributorQuota(reserve bool, directID int, deltas ...WalletDelta) (failedOrgID int, err error) {
-	return applyDistributorQuota(reserve, directID, false, nil, deltas)
+	return DistributorAccounts{DirectID: directID}.Apply(reserve, deltas...)
 }
 
 // CheckDistributorBalances checks a positive spendable balance without
 // writing a debit. A rounded zero delta on an existing hold is not a new call.
 func CheckDistributorBalances(directID int, deltas ...WalletDelta) (int, error) {
-	return applyDistributorQuota(true, directID, true, nil, deltas)
+	return DistributorAccounts{DirectID: directID}.Check(deltas...)
 }
 
 // A route change replaces an existing reservation. Wallet refunds, extra
@@ -546,9 +562,9 @@ func (b RepriceBudget) adjustCounter(q *gorm.DB, period BudgetPeriod, workspace 
 }
 
 func RepriceDistributorQuota(directID int, budget RepriceBudget, deltas ...WalletDelta) (int, error) {
-	return applyDistributorQuota(true, directID, false, &budget, deltas)
+	return DistributorAccounts{DirectID: directID}.Reprice(budget, deltas...)
 }
-func applyDistributorQuota(reserve bool, directID int, checkOnly bool, budget *RepriceBudget, deltas []WalletDelta) (failedOrgID int, err error) {
+func (a DistributorAccounts) applyDistributorQuota(reserve bool, checkOnly bool, budget *RepriceBudget, deltas []WalletDelta) (failedOrgID int, err error) {
 	slices.SortFunc(deltas, func(a, b WalletDelta) int { return cmp.Compare(a.OrgID, b.OrgID) })
 	err = DB.Transaction(func(tx *gorm.DB) error {
 		for i, d := range deltas {
@@ -564,14 +580,20 @@ func applyDistributorQuota(reserve bool, directID int, checkOnly bool, budget *R
 				required = 1
 			}
 			column := "wallet_quota"
-			if d.OrgID == directID {
+			if d.OrgID == a.PlatformID {
+				column = "platform_quota"
+				q = q.Where("type = ? AND parent_reseller_id = 0", OrgTypeReseller)
+				if reserve {
+					q = q.Where("status = ? AND platform_wallet = ? AND direct_wallet = ? AND platform_quota >= ?", OrgStatusActive, true, false, required)
+				}
+			} else if d.OrgID == a.DirectID {
 				column = "direct_quota"
-				q = q.Where("parent_reseller_id > 0 AND type = ?", OrgTypeReseller)
+				q = q.Where("type = ?", OrgTypeReseller)
 				if reserve {
 					q = q.Where("status = ? AND direct_wallet = ? AND direct_quota >= ?", OrgStatusActive, true, required)
 				}
 			} else if reserve {
-				q = q.Where("status = ? AND parent_paused = ? AND direct_wallet = ? AND wallet_quota >= ?", OrgStatusActive, false, false, required)
+				q = q.Where("status = ? AND parent_paused = ? AND direct_wallet = ? AND platform_wallet = ? AND wallet_quota >= ?", OrgStatusActive, false, false, false, required)
 			}
 			var result *gorm.DB
 			if d.Amount == 0 {
@@ -613,7 +635,7 @@ func ChangeChildCredit(parent, child, actor, quota int, request string, reclaim 
 	if err != nil || key == uuid.Nil || quota <= 0 || common.ValidateWalletQuota(quota) != nil {
 		return ErrDistributor
 	}
-	return DB.Transaction(func(tx *gorm.DB) error {
+	err = DB.Transaction(func(tx *gorm.DB) error {
 		primary, err := lockPrimaryDistributor(tx, parent, actor)
 		if err != nil {
 			return err
@@ -642,7 +664,7 @@ func ChangeChildCredit(parent, child, actor, quota int, request string, reclaim 
 			if !primary.ManageChildren || quota > org.WalletQuota {
 				return ErrDistributor
 			}
-		} else if org.Status != OrgStatusActive || org.ParentPaused || quota > primary.WalletQuota {
+		} else if org.Status != OrgStatusActive || org.ParentPaused || org.DirectWallet || org.DirectQuota != 0 || quota > primary.SpendingBalance() {
 			return ErrDistributor
 		}
 		q := tx.Model(&Organization{}).Where("id = ?", child)
@@ -651,7 +673,8 @@ func ChangeChildCredit(parent, child, actor, quota int, request string, reclaim 
 		} else {
 			q = q.Where("wallet_quota <= ?", common.MaxWalletQuota-quota)
 		}
-		res = q.Updates(map[string]any{"wallet_quota": gorm.Expr("wallet_quota + ?", delta), "updated_time": common.GetTimestamp()})
+		updates := map[string]any{"wallet_quota": gorm.Expr("wallet_quota + ?", delta), "updated_time": common.GetTimestamp()}
+		res = q.Updates(updates)
 		if res.Error != nil {
 			return res.Error
 		}
@@ -663,6 +686,10 @@ func ChangeChildCredit(parent, child, actor, quota int, request string, reclaim 
 		}
 		return tx.Create(&OrgAuditLog{OrgId: parent, ActorUserId: actor, Action: "credit." + kind, Target: fmt.Sprintf("org:%d", child), Detail: fmt.Sprintf("quota=%d request=%s %s", quota, trade, reason), CreatedTime: common.GetTimestamp()}).Error
 	})
+	if err == nil {
+		InvalidateOrgPayerCacheForOrg(child)
+	}
+	return err
 }
 
 // PurchaseChildCredit credits only the secondary. The primary has no
@@ -697,6 +724,9 @@ func PurchaseChildCredit(parent, child, actor, quota int, request string) (bool,
 			}
 			return ErrDistributor
 		}
+		if o.WalletQuota != 0 || (!o.DirectWallet && o.DirectQuota != 0) {
+			return ErrDistributor
+		}
 		if o.DirectQuota > common.MaxWalletQuota-quota {
 			return ErrTopUpQuotaLimitExceeded
 		}
@@ -726,4 +756,53 @@ func PurchaseChildCredit(parent, child, actor, quota int, request string) (bool,
 		}
 	}
 	return applied, nil
+}
+
+// ClassifyLegacyWallet transfers the exact reviewed balance without booking
+// another payment. A concurrent debit invalidates the administrator's review.
+func ClassifyLegacyWallet(id, actor, expected int, source, reason string) error {
+	reason = strings.TrimSpace(reason)
+	if actor <= 0 || expected == 0 || reason == "" || len([]rune(reason)) > 200 || (source != DistributorDirect && source != DistributorGrant) {
+		return ErrDistributor
+	}
+	err := DB.Transaction(func(tx *gorm.DB) error {
+		var org Organization
+		if err := lockForUpdate(tx).Where("id = ? AND type = ? AND parent_reseller_id = 0", id, OrgTypeReseller).First(&org).Error; err != nil {
+			return err
+		}
+		if org.WalletQuota != expected || org.DirectQuota != 0 || org.PlatformQuota != 0 {
+			return ErrDistributor
+		}
+		column := "direct_quota"
+		if source == DistributorGrant {
+			column = "platform_quota"
+		}
+		if err := tx.Model(&org).Updates(map[string]any{"wallet_quota": 0, column: expected, "direct_wallet": source == DistributorDirect, "platform_wallet": source == DistributorGrant, "config_version": gorm.Expr("config_version + 1"), "updated_time": common.GetTimestamp()}).Error; err != nil {
+			return err
+		}
+		return tx.Create(&OrgAuditLog{OrgId: id, ActorUserId: actor, Action: "wallet.classify", Target: source, Detail: fmt.Sprintf("quota=%d %s", expected, reason), CreatedTime: common.GetTimestamp()}).Error
+	})
+	if err == nil {
+		InvalidateOrgPayerCacheForOrg(id)
+	}
+	return err
+}
+
+func (o *Organization) DistributorFundingSource() string {
+	if o.DirectWallet {
+		return DistributorDirect
+	}
+	if o.ParentResellerId > 0 || o.PlatformWallet {
+		return DistributorGrant
+	}
+	if o.WalletQuota != 0 {
+		return DistributorLegacy
+	}
+	return ""
+}
+func (o *Organization) GrantBalance() int {
+	if o.ParentResellerId > 0 {
+		return o.WalletQuota
+	}
+	return o.PlatformQuota
 }

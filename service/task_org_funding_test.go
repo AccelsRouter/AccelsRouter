@@ -673,6 +673,34 @@ func TestTwoTierWorkspacePricing(t *testing.T) {
 	require.NoError(t, OrgWalletFundingFromSnapshot(own.Snapshot()).Refund())
 	require.NoError(t, db.First(&child, 2).Error)
 	assert.Equal(t, 100, child.DirectQuota)
+	// The parent pays only from its selected account, including when the
+	// secondary spends an allowance. An old task must refund the original hold.
+	require.NoError(t, db.Model(&model.Organization{}).Where("id = ?", 2).Updates(map[string]any{"direct_wallet": false, "direct_quota": 0}).Error)
+	for _, direct := range []bool{true, false} {
+		primary := model.Organization{Id: 1}
+		balances := map[string]any{"status": model.OrgStatusActive, "direct_wallet": direct, "platform_wallet": !direct, "wallet_quota": 0, "direct_quota": 0, "platform_quota": 0}
+		column := "platform_quota"
+		if direct {
+			column = "direct_quota"
+		}
+		balances[column] = 60
+		require.NoError(t, db.Model(&primary).Updates(balances).Error)
+		session, apiErr = tryOrgBillingSession(c, info, 100)
+		require.Nil(t, apiErr)
+		snapshot = session.OrgFunding()
+		require.NotNil(t, snapshot)
+		require.NoError(t, db.First(&primary, 1).Error)
+		assert.Zero(t, primary.SpendingBalance())
+		_, apiErr = tryOrgBillingSession(c, info, 1)
+		require.NotNil(t, apiErr)
+		require.NoError(t, db.Model(&primary).Updates(map[string]any{"direct_wallet": !direct, "platform_wallet": direct}).Error)
+		require.NoError(t, OrgWalletFundingFromSnapshot(snapshot).Refund())
+		require.NoError(t, db.First(&primary, 1).Error)
+		assert.Zero(t, primary.SpendingBalance())
+		assert.Equal(t, 60, primary.DirectQuota+primary.PlatformQuota)
+		assert.Zero(t, primary.WalletQuota)
+	}
+
 }
 
 func TestTaskBudgetMonth(t *testing.T) {

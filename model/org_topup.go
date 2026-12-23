@@ -37,14 +37,14 @@ func directFundedOrgOfUser(tx *gorm.DB, userId int) (orgId int, role string, err
 		return 0, "", err
 	}
 	var org Organization
-	err = tx.Select("id", "funding_mode").Where("id = ?", acc.OrgId).First(&org).Error
+	err = tx.Select("id", "funding_mode", "type").Where("id = ?", acc.OrgId).First(&org).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return 0, "", nil
 	}
 	if err != nil {
 		return 0, "", err
 	}
-	if org.FundingMode != OrgFundingDirect {
+	if org.Type == OrgTypeReseller || org.FundingMode != OrgFundingDirect {
 		return 0, "", nil
 	}
 	return org.Id, acc.Role, nil
@@ -65,7 +65,7 @@ func creditOrgTopUp(tx *gorm.DB, orgId, userId, quota int, userUpdates map[strin
 		return err
 	}
 	credited := tx.Model(&Organization{}).
-		Where("id = ? AND wallet_quota <= ?", orgId, maxCurrentQuota).
+		Where("id = ? AND type <> ? AND wallet_quota <= ?", orgId, OrgTypeReseller, maxCurrentQuota).
 		Updates(map[string]any{
 			"wallet_quota": gorm.Expr("wallet_quota + ?", quota),
 			"updated_time": common.GetTimestamp(),

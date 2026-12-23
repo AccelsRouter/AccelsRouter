@@ -37,8 +37,12 @@ func TestPurchaseResellerCredit(t *testing.T) {
 	assert.Equal(t, 50, freshUser.Quota, "personal quota debited by cost")
 	fresh, err := GetOrganizationById(reseller.Id)
 	require.NoError(t, err)
-	assert.Equal(t, 1000, fresh.WalletQuota, "wallet credited by full credit amount (the wholesale margin)")
+	assert.Equal(t, 1000, fresh.DirectQuota, "wallet credited by full credit amount (the wholesale margin)")
 
+	assert.Zero(t, fresh.WalletQuota)
+	assert.True(t, fresh.DirectWallet)
+	_, err = AdjustOrganizationAccount(reseller.Id, "add", 1, 1, "test", "", DistributorGrant, nil)
+	require.ErrorIs(t, err, ErrDistributor)
 	var ledgerCount int64
 	require.NoError(t, DB.Model(&CreditLedger{}).Where("to_org_id = ? AND type = ?", reseller.Id, LedgerTypePurchase).Count(&ledgerCount).Error)
 	assert.Equal(t, int64(1), ledgerCount)
@@ -49,7 +53,7 @@ func TestPurchaseResellerCredit(t *testing.T) {
 	require.NoError(t, DB.Where("id = ?", buyer.Id).First(&freshUser).Error)
 	assert.Equal(t, 50, freshUser.Quota, "failed purchase must not debit")
 	fresh, _ = GetOrganizationById(reseller.Id)
-	assert.Equal(t, 1000, fresh.WalletQuota, "failed purchase must not credit the wallet")
+	assert.Equal(t, 1000, fresh.DirectQuota, "failed purchase must not credit the wallet")
 
 	// Non-positive amounts are rejected.
 	require.Error(t, PurchaseResellerCredit(reseller.Id, buyer.Id, 0, 0, "t", "x"))

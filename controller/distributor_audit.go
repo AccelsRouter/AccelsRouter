@@ -364,7 +364,7 @@ func distributorAlerts() (map[string][]int, error) {
 		if o.SpendingBalance() <= 0 {
 			groups["empty"] = append(groups["empty"], o.Id)
 		}
-		if o.DirectQuota < 0 || o.ParentResellerId == 0 && o.WalletQuota < 0 {
+		if o.DirectQuota < 0 || o.PlatformQuota < 0 || o.WalletQuota < 0 {
 			groups["debt"] = append(groups["debt"], o.Id)
 		}
 

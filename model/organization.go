@@ -69,7 +69,11 @@ type Organization struct {
 	ModelScope     string `json:"model_scope" gorm:"type:varchar(12);not null;default:''"`
 	ParentPaused   bool   `json:"parent_paused" gorm:"not null"`
 	ManageChildren bool   `json:"manage_children" gorm:"not null"`
-	// A secondary's own money is separate from its parent's revocable cap.
+	// DirectQuota holds only self-funded money. A primary's old WalletQuota
+	// remains unclassified until platform review. A secondary uses WalletQuota
+	// only for its parent's revocable allowance.
+	PlatformQuota    int    `json:"platform_quota" gorm:"not null;default:0"`
+	PlatformWallet   bool   `json:"platform_wallet" gorm:"not null"`
 	DirectQuota      int    `json:"direct_quota" gorm:"not null;default:0"`
 	DirectWallet     bool   `json:"direct_wallet" gorm:"not null"`
 	PendingModels    string `json:"-" gorm:"type:text"`
@@ -594,7 +598,7 @@ func TryReserveOrgQuota(orgId int, quota int) (bool, error) {
 		return true, nil
 	}
 	result := DB.Model(&Organization{}).
-		Where("id = ? AND status = ? AND wallet_quota >= ?", orgId, OrgStatusActive, quota).
+		Where("id = ? AND status = ? AND direct_wallet = ? AND platform_wallet = ? AND wallet_quota >= ?", orgId, OrgStatusActive, false, false, quota).
 		Updates(map[string]interface{}{
 			"wallet_quota": gorm.Expr("wallet_quota - ?", quota),
 			"updated_time": common.GetTimestamp(),
@@ -784,6 +788,7 @@ func InvalidateTokenWorkspaceCache(tokenId int) {
 // a request bills the org only when its key lives in an org workspace; a
 // personal/unbound key bills the user personally).
 type WorkspaceBillingInfo struct {
+	PlatformWallet    bool
 	DirectWallet      bool
 	DistributorModels map[string]bool
 	ParentResellerId  int
@@ -860,6 +865,7 @@ func GetWorkspaceBillingInfo(tokenId int) (*WorkspaceBillingInfo, error) {
 	// price a customer call would have cost it. Nothing to debit twice.
 	if org.Type == OrgTypeReseller {
 		info.DistributorModels = org.AllowedModelSet()
+		info.PlatformWallet = org.PlatformWallet
 		info.DirectWallet = org.DirectWallet
 		if org.ParentPaused && !info.DirectWallet {
 			info.OrgStatus = OrgStatusSuspended
@@ -884,6 +890,7 @@ func GetWorkspaceBillingInfo(tokenId int) (*WorkspaceBillingInfo, error) {
 			info.ParentResellerId = reseller.ParentResellerId
 			info.DistributorModels = reseller.AllowedModelSet()
 			info.ResellerOrgStatus = reseller.Status
+			info.PlatformWallet = reseller.PlatformWallet
 			info.DirectWallet = reseller.DirectWallet
 			if reseller.ParentPaused && !info.DirectWallet {
 				info.ResellerOrgStatus = OrgStatusSuspended
@@ -961,7 +968,17 @@ const (
 // consumed quota cannot be taken back. Returns the signed change applied
 // (0 when "set" matched the current balance; no ledger row is written then).
 func PlatformAdjustOrg(orgId int, op string, amount, operatorId int, tradeNo, remark string) (int, error) {
-	if amount < 0 || (op != PlatformAdjustSet && amount == 0) {
+	return AdjustOrganizationAccount(orgId, op, amount, operatorId, tradeNo, remark, "", nil)
+}
+
+const (
+	DistributorDirect = "direct"
+	DistributorGrant  = "grant"
+	DistributorLegacy = "legacy"
+)
+
+func AdjustOrganizationAccount(orgId int, op string, amount, operatorId int, tradeNo, remark, source string, expected *int) (int, error) {
+	if amount < 0 || amount > common.MaxWalletQuota || (op != PlatformAdjustSet && amount == 0) {
 		return 0, errors.New("amount must be positive")
 	}
 	delta := 0
@@ -970,34 +987,80 @@ func PlatformAdjustOrg(orgId int, op string, amount, operatorId int, tradeNo, re
 		if err := lockForUpdate(tx).Where("id = ?", orgId).First(&org).Error; err != nil {
 			return errors.New("organization not found")
 		}
+		balance := org.WalletQuota
+		column := "wallet_quota"
+		updates := map[string]any{"updated_time": common.GetTimestamp()}
+		if org.Type == OrgTypeReseller {
+			// A late refund can leave an inactive account with a balance. Only
+			// a documented zeroing adjustment is allowed until it is cleared.
+			clearing := op == PlatformAdjustSet && amount == 0 && strings.TrimSpace(remark) != ""
+			if org.WalletQuota != 0 && !clearing {
+				return ErrDistributor
+			}
+			switch source {
+			case DistributorGrant:
+				if org.ParentResellerId != 0 || org.DirectQuota != 0 && !clearing {
+					return ErrDistributor
+				}
+				column = "platform_quota"
+				balance = org.PlatformQuota
+			case DistributorDirect:
+				if org.PlatformQuota != 0 && !clearing {
+					return ErrDistributor
+				}
+				column = "direct_quota"
+				balance = org.DirectQuota
+			default:
+				return ErrDistributor
+			}
+			if op == PlatformAdjustSet && (expected == nil || *expected != balance) {
+				return ErrDistributor
+			}
+			if !clearing {
+				updates["direct_wallet"] = source == DistributorDirect
+				updates["platform_wallet"] = source == DistributorGrant
+			}
+			updates["config_version"] = gorm.Expr("config_version + 1")
+		} else if source != "" {
+			return ErrDistributor
+		}
 		switch op {
 		case PlatformAdjustAdd:
 			delta = amount
 		case PlatformAdjustReduce:
 			delta = -amount
 		case PlatformAdjustSet:
-			delta = amount - org.WalletQuota
+			delta = amount - balance
 		default:
 			return errors.New("invalid adjustment")
 		}
 		if delta == 0 {
 			return nil
 		}
-		if delta < 0 && org.WalletQuota < -delta {
-			return fmt.Errorf("balance is only %d; cannot reduce by %d", org.WalletQuota, -delta)
+		if delta > 0 && balance > common.MaxWalletQuota-delta {
+			return ErrTopUpQuotaLimitExceeded
 		}
-		if err := tx.Model(&Organization{}).Where("id = ?", orgId).
-			Updates(map[string]interface{}{
-				"wallet_quota": gorm.Expr("wallet_quota + ?", delta),
-				"updated_time": common.GetTimestamp(),
-			}).Error; err != nil {
+		if delta < 0 && balance < -delta {
+			return fmt.Errorf("balance is only %d; cannot reduce by %d", balance, -delta)
+		}
+		updates[column] = gorm.Expr(column+" + ?", delta)
+		if err := tx.Model(&Organization{}).Where("id = ?", orgId).Updates(updates).Error; err != nil {
 			return err
+		}
+		if source == DistributorGrant {
+			if delta > 0 {
+				return insertLedger(tx, 0, orgId, delta, operatorId, LedgerTypeAllocate, tradeNo, remark)
+			}
+			return insertLedger(tx, orgId, 0, -delta, operatorId, LedgerTypeRevoke, tradeNo, remark)
 		}
 		if delta > 0 {
 			return insertLedger(tx, 0, orgId, delta, operatorId, LedgerTypePurchase, tradeNo, remark)
 		}
 		return insertLedger(tx, orgId, 0, -delta, operatorId, LedgerTypeDebit, tradeNo, remark)
 	})
+	if err == nil && delta != 0 {
+		InvalidateOrgPayerCacheForOrg(orgId)
+	}
 	return delta, err
 }
 
@@ -1027,6 +1090,9 @@ func TransferOrgCredit(fromOrgId, toOrgId, quota, operatorId int, ledgerType, re
 		}
 		if err := lockForUpdate(tx).Where("id = ?", secondId).First(&b).Error; err != nil {
 			return errors.New("organization not found")
+		}
+		if a.DirectWallet || a.PlatformWallet || b.DirectWallet || b.PlatformWallet || a.ParentResellerId > 0 || b.ParentResellerId > 0 {
+			return ErrDistributor
 		}
 		deduct := tx.Model(&Organization{}).
 			Where("id = ? AND wallet_quota >= ?", fromOrgId, quota).
@@ -1095,11 +1161,11 @@ func GrantCustomerQuota(resellerOrgId, customerOrgId, quota, operatorId int, rem
 // cap the reseller granted.
 func refuseCustomerFundingItself(tx *gorm.DB, customerOrgId int) error {
 	var customer Organization
-	err := tx.Select("funding_mode").Where("id = ?", customerOrgId).First(&customer).Error
+	err := tx.Select("funding_mode", "type").Where("id = ?", customerOrgId).First(&customer).Error
 	if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
 		return err
 	}
-	if customer.FundingMode == OrgFundingDirect {
+	if customer.Type == OrgTypeReseller || customer.FundingMode == OrgFundingDirect {
 		return ErrCustomerFundsItself
 	}
 	return nil

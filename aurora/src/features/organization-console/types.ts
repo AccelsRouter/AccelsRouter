@@ -39,6 +39,7 @@ export type OrgSelf = {
   model_scope?: string
   pending_models?: Record<string, number>
   paid_credit?: number
+  wallet_source?: 'grant' | 'direct' | 'legacy' | ''
   direct_wallet?: boolean
   grant_quota?: number
   config_version?: number

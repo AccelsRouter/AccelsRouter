@@ -462,6 +462,8 @@ func orgUpdateAuditDetail(before *model.Organization, fields map[string]any) str
 }
 
 type adminCreditOrgRequest struct {
+	Expected *int   `json:"expected"`
+	Source   string `json:"source"`
 	// add (default) | reduce | set — see model.PlatformAdjustOrg.
 	Op      string `json:"op"`
 	Quota   int    `json:"quota"`
@@ -480,6 +482,14 @@ func AdminCreditOrganization(c *gin.Context) {
 		return
 	}
 	op := req.Op
+	if op == "classify" {
+		if err := model.ClassifyLegacyWallet(id, c.GetInt("id"), req.Quota, req.Source, req.Remark); err != nil {
+			distributorFailure(c, err)
+			return
+		}
+		common.ApiSuccess(c, gin.H{"delta": 0})
+		return
+	}
 	if op == "" {
 		op = model.PlatformAdjustAdd
 	}
@@ -491,12 +501,12 @@ func AdminCreditOrganization(c *gin.Context) {
 		common.ApiErrorMsg(c, "quota must be positive")
 		return
 	}
-	delta, err := model.PlatformAdjustOrg(id, op, req.Quota, c.GetInt("id"), req.TradeNo, req.Remark)
+	delta, err := model.AdjustOrganizationAccount(id, op, req.Quota, c.GetInt("id"), req.TradeNo, req.Remark, req.Source, req.Expected)
 	if err != nil {
 		common.ApiErrorMsg(c, err.Error())
 		return
 	}
-	model.RecordOrgAudit(id, c.GetInt("id"), "org."+op, fmt.Sprintf("org:%d", id), fmt.Sprintf("quota=%d delta=%d trade=%s", req.Quota, delta, req.TradeNo))
+	model.RecordOrgAudit(id, c.GetInt("id"), "org."+op, fmt.Sprintf("org:%d", id), fmt.Sprintf("quota=%d delta=%d trade=%s source=%s", req.Quota, delta, req.TradeNo, req.Source))
 	if org, err := model.GetOrganizationById(id); err == nil && org != nil && delta != 0 {
 		change := "The platform added {{quota}} to the wallet of organization {{org}}"
 		if delta < 0 {

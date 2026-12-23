@@ -195,7 +195,8 @@ export function GrantCreditDialog(props: {
   const quota = quotaFromUSD(Number(form.watch('usd')) || 0)
   const child = props.child
   const [reclaim, setReclaim] = useState(false)
-  const canGrant = child.status === 'active' && !child.parent_paused
+  const canGrant =
+    !child.direct_wallet && child.status === 'active' && !child.parent_paused
   const canReclaim = props.canReclaim && child.wallet_quota > 0
   const max = reclaim ? child.wallet_quota : props.wallet
   const invalid =
@@ -250,7 +251,7 @@ export function GrantCreditDialog(props: {
           setOpen(true)
         }}
       >
-        {t('Manage credit')}
+        {child.direct_wallet ? t('Reclaim credit') : t('Manage credit')}
       </Button>
       <ConfirmDialog
         open={open}
@@ -268,7 +269,7 @@ export function GrantCreditDialog(props: {
       >
         <div className='grid gap-2'>
           <p>
-            {t('Available credit')} · {money(child.wallet_quota)}
+            {t('Credit from primary distributor')} · {money(child.wallet_quota)}
           </p>
           {props.canReclaim && (
             <Tabs

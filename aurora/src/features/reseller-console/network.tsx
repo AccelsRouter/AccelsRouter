@@ -48,6 +48,7 @@ export function DistributorNetwork(props: { id: number }) {
     paused: t('Suspended'),
     pending: t('Awaiting acceptance'),
     setup: t('Set model prices'),
+    direct: t('Direct top-up'),
     credit: t('No credit allocated'),
     active: t('Operating'),
   }
@@ -59,9 +60,11 @@ export function DistributorNetwork(props: { id: number }) {
           ? 'pending'
           : r.awaiting_prices
             ? 'setup'
-            : r.wallet_quota <= 0
-              ? 'credit'
-              : 'active'
+            : r.direct_wallet
+              ? 'direct'
+              : r.wallet_quota <= 0
+                ? 'credit'
+                : 'active'
     return { r, state }
   })
   const matches = distributors.filter(
@@ -104,7 +107,13 @@ export function DistributorNetwork(props: { id: number }) {
       {list.data && (
         <div className='bg-muted/40 flex flex-wrap gap-4 rounded-xl border p-4 text-sm'>
           <span>
-            {t('Wallet Balance')}{' '}
+            {list.data.wallet_source === 'direct'
+              ? t('Direct top-up balance')
+              : list.data.wallet_source === 'grant'
+                ? t('Platform credit allowance')
+                : list.data.wallet_source === 'legacy'
+                  ? t('Original balance pending review')
+                  : t('No funding mode selected')}{' '}
             <strong>{money(list.data.wallet_quota)}</strong>
           </span>
           <span>
@@ -112,7 +121,7 @@ export function DistributorNetwork(props: { id: number }) {
           </span>
           <span className='text-muted-foreground'>
             {t(
-              'Credit limits are consumed per request. Your wallet pays at your cost price.'
+              'Only credit-funded requests debit your account. Direct top-ups are private to the distributor.'
             )}
           </span>
           {unused > list.data.wallet_quota && (
@@ -266,9 +275,15 @@ export function DistributorNetwork(props: { id: number }) {
                 <dl className='grid grow grid-cols-2 gap-3 text-sm tabular-nums'>
                   <div>
                     <dt className='text-muted-foreground'>
-                      {t('Available credit')}
+                      {r.direct_wallet && !r.wallet_quota
+                        ? t('Funding mode')
+                        : t('Credit from primary distributor')}
                     </dt>
-                    <dd>{money(r.wallet_quota)}</dd>
+                    <dd>
+                      {r.direct_wallet && !r.wallet_quota
+                        ? t('Direct top-up')
+                        : money(r.wallet_quota)}
+                    </dd>
                   </div>
                   <div>
                     <dt className='text-muted-foreground'>
@@ -289,11 +304,13 @@ export function DistributorNetwork(props: { id: number }) {
                   </p>
                 </details>
                 <div className='flex flex-wrap gap-2'>
-                  <GrantCreditDialog
-                    canReclaim={!!list.data?.manage_children}
-                    child={r}
-                    wallet={list.data?.wallet_quota}
-                  />
+                  {(!r.direct_wallet || r.wallet_quota > 0) && (
+                    <GrantCreditDialog
+                      canReclaim={!!list.data?.manage_children}
+                      child={r}
+                      wallet={list.data?.wallet_quota}
+                    />
+                  )}
                   {list.data?.manage_children && (
                     <DistributorActions child={r} data={list.data} />
                   )}

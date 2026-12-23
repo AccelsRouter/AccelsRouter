@@ -78,7 +78,11 @@ func mustCreateOrg(t *testing.T, name, typ string, wallet int) *Organization {
 	t.Helper()
 	org := &Organization{Name: name, Type: typ, OwnerUserId: 1}
 	require.NoError(t, CreateOrganization(org))
-	if wallet > 0 {
+	if wallet > 0 && typ == OrgTypeReseller {
+		// Existing organization tests exercise the original wallet.
+		require.NoError(t, DB.Model(org).Update("wallet_quota", wallet).Error)
+		require.NoError(t, insertLedger(DB, 0, org.Id, wallet, 1, LedgerTypePurchase, "test-credit", "seed"))
+	} else if wallet > 0 {
 		require.NoError(t, PlatformCreditOrg(org.Id, wallet, 1, "test-credit", "seed"))
 	}
 	fresh, err := GetOrganizationById(org.Id)

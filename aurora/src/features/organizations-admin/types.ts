@@ -44,6 +44,9 @@ export type Organization = {
     customers: number
     children: number
   }
+  platform_quota?: number
+  direct_wallet?: boolean
+  platform_wallet?: boolean
   direct_quota?: number
   model_scope?: string
   config_version?: number
@@ -209,9 +212,11 @@ export type UpdateOrgPayload = {
 }
 
 export type CreditOrgPayload = {
+  expected?: number
+  source?: 'grant' | 'direct'
   // add: wallet += quota; reduce: wallet -= quota (never below zero);
   // set: wallet = quota. The backend writes a purchase or debit ledger row.
-  op: 'add' | 'reduce' | 'set'
+  op: 'add' | 'reduce' | 'set' | 'classify'
   quota: number
   trade_no: string
   remark: string

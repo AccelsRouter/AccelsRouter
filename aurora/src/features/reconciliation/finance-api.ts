@@ -76,6 +76,8 @@ export type FinanceBalanceRow = {
     | 'personal'
     | 'enterprise'
     | 'reseller'
+    | 'reseller_direct'
+    | 'reseller_grant'
     | 'prepaid_customer'
     | 'direct_customer'
   // null where no daily snapshot is that old.

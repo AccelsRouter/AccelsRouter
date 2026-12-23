@@ -23,12 +23,14 @@ const (
 	FinanceBalancePersonal        = "personal"
 	FinanceBalanceEnterprise      = "enterprise"
 	FinanceBalanceReseller        = "reseller"
+	FinanceBalanceDirectReseller  = "reseller_direct"
+	FinanceBalanceGrantedReseller = "reseller_grant"
 	FinanceBalancePrepaidCustomer = "prepaid_customer"
 	FinanceBalanceDirectCustomer  = "direct_customer"
 )
 
 var financeBalanceCategories = []string{
-	FinanceBalancePersonal, FinanceBalanceEnterprise, FinanceBalanceReseller,
+	FinanceBalancePersonal, FinanceBalanceEnterprise, FinanceBalanceReseller, FinanceBalanceDirectReseller, FinanceBalanceGrantedReseller,
 	FinanceBalancePrepaidCustomer, FinanceBalanceDirectCustomer,
 }
 
@@ -56,20 +58,25 @@ func currentFinanceBalances() (map[string]int64, error) {
 		return nil, err
 	}
 	var orgs []Organization
-	if err := DB.Select("id", "type", "wallet_quota", "direct_quota", "funding_mode").Find(&orgs).Error; err != nil {
+	if err := DB.Select("id", "type", "wallet_quota", "direct_quota", "platform_quota", "parent_reseller_id", "funding_mode").Find(&orgs).Error; err != nil {
 		return nil, err
 	}
 	for _, org := range orgs {
 		category := FinanceBalanceEnterprise
 		switch {
 		case org.Type == OrgTypeReseller:
-			category = FinanceBalanceReseller
+			balances[FinanceBalanceDirectReseller] += int64(org.DirectQuota)
+			balances[FinanceBalanceGrantedReseller] += int64(org.GrantBalance())
+			if org.ParentResellerId == 0 {
+				balances[FinanceBalanceReseller] += int64(org.WalletQuota)
+			}
+			continue
 		case org.FundingMode == OrgFundingDirect:
 			category = FinanceBalanceDirectCustomer
 		case customers[org.Id]:
 			category = FinanceBalancePrepaidCustomer
 		}
-		balances[category] += int64(org.WalletQuota) + int64(org.DirectQuota)
+		balances[category] += int64(org.WalletQuota)
 	}
 	return balances, nil
 }
@@ -438,12 +445,10 @@ func financeBalances(from, to int64) ([]FinanceBalanceRow, error) {
 	rows := make([]FinanceBalanceRow, 0, len(financeBalanceCategories))
 	for _, category := range financeBalanceCategories {
 		r := FinanceBalanceRow{Category: category, Current: current[category]}
-		if opening != nil {
-			value := opening[category]
+		if value, ok := opening[category]; ok {
 			r.Opening = &value
 		}
-		if closing != nil {
-			value := closing[category]
+		if value, ok := closing[category]; ok {
 			r.Closing = &value
 		}
 		rows = append(rows, r)
@@ -491,7 +496,7 @@ func GetFinanceReport(from, to, now int64) (*FinanceReport, error) {
 	}
 	// Exclude the child's credit limit and funded customers. Their parent's
 	// actual debit already carries the platform exposure.
-	if err = DB.Model(&Organization{}).Select("COALESCE(SUM(CASE WHEN parent_reseller_id>0 AND direct_quota<0 THEN -direct_quota WHEN parent_reseller_id=0 AND wallet_quota<0 THEN -wallet_quota ELSE 0 END),0)").Where("type = ? OR funding_mode = ? OR id NOT IN (?)", OrgTypeReseller, OrgFundingDirect, DB.Model(&ResellerCustomerLink{}).Select("customer_org_id")).Scan(&report.OrgDebt).Error; err != nil {
+	if err = DB.Model(&Organization{}).Select("COALESCE(SUM((CASE WHEN direct_quota<0 THEN -direct_quota ELSE 0 END) + (CASE WHEN platform_quota<0 THEN -platform_quota ELSE 0 END) + (CASE WHEN parent_reseller_id=0 AND wallet_quota<0 THEN -wallet_quota ELSE 0 END)),0)").Where("type = ? OR funding_mode = ? OR id NOT IN (?)", OrgTypeReseller, OrgFundingDirect, DB.Model(&ResellerCustomerLink{}).Select("customer_org_id")).Scan(&report.OrgDebt).Error; err != nil {
 		return nil, err
 	}
 	return report, nil

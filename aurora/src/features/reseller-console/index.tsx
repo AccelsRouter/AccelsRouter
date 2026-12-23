@@ -104,9 +104,17 @@ export function ResellerConsole(props: { initialTab?: string }) {
   const current = pages.find((item) => item.key === requested) ?? pages[0]
   const tab = current?.key
   const wallet = tab === 'wallet'
-  const childWallet = self?.direct_wallet
-    ? t('Platform balance')
-    : t('Credit allowance')
+  const walletLabel =
+    self?.wallet_source === 'legacy'
+      ? t('Original balance pending review')
+      : self?.direct_wallet
+        ? t('Direct top-up balance')
+        : self?.parent_reseller_id
+          ? t('Credit from primary distributor')
+          : self?.wallet_source === 'grant'
+            ? t('Platform credit allowance')
+            : t('No funding mode selected')
+  const canTopUp = self?.wallet_source !== 'legacy' && !self?.grant_quota
   const customers = tab === 'customers'
   const context = useQuery({
     queryKey: ['org-context', user?.id],
@@ -157,9 +165,9 @@ export function ResellerConsole(props: { initialTab?: string }) {
               {t('Adjust customer balance')}
             </Button>
           )}
-          {wallet && self.status === 'active' && (
+          {wallet && canTopUp && self.status === 'active' && (
             <Button size='sm' onClick={() => setTopUpOpen(true)}>
-              {t('Transfer to business wallet')}
+              {t('Transfer to direct balance')}
             </Button>
           )}
         </SectionPageLayout.Actions>
@@ -198,8 +206,7 @@ export function ResellerConsole(props: { initialTab?: string }) {
                     />
                   }
                 >
-                  {t('Business wallet')} ·{' '}
-                  {formatQuotaWithCurrency(self.wallet_quota)}
+                  {walletLabel} · {formatQuotaWithCurrency(self.wallet_quota)}
                 </Button>
               )}
             </div>
@@ -207,17 +214,19 @@ export function ResellerConsole(props: { initialTab?: string }) {
               <section className='from-primary/5 to-card flex flex-wrap items-center justify-between gap-4 rounded-xl border bg-gradient-to-br p-5'>
                 <div className='space-y-2'>
                   <h2 className='text-muted-foreground text-sm'>
-                    {self.parent_reseller_id
-                      ? childWallet
-                      : t('Business wallet')}
+                    {walletLabel}
                   </h2>
                   <div className='text-3xl font-semibold tabular-nums'>
                     {formatQuotaWithCurrency(self.wallet_quota)}
                   </div>
                   <p className='text-muted-foreground max-w-lg text-sm'>
-                    {t(
-                      'Shared by this distributor. Transfers use your personal balance at 1:1. Model discounts apply when you make calls.'
-                    )}
+                    {self.wallet_source === 'legacy'
+                      ? t(
+                          'Ask the platform to classify this original balance before adding funds.'
+                        )
+                      : t(
+                          'Use one funding mode at a time. Clear the current balance and any debt before switching.'
+                        )}
                   </p>
                   <div className='flex flex-wrap items-center gap-3 border-t pt-3'>
                     <span className='text-sm'>
@@ -343,7 +352,7 @@ export function ResellerConsole(props: { initialTab?: string }) {
         />
         <ResellerTopUpDialog
           userId={user?.id}
-          open={topUpOpen}
+          open={topUpOpen && canTopUp}
           onClose={() => setTopUpOpen(false)}
         />
       </SectionPageLayout.Content>

@@ -20,7 +20,9 @@ func TestResellerCommissionSettlement(t *testing.T) {
 		require.NoError(t, DB.Exec("DELETE FROM "+table).Error)
 	}
 
-	reseller := mustCreateOrg(t, "acme-reseller", OrgTypeReseller, 1000)
+	reseller := mustCreateOrg(t, "acme-reseller", OrgTypeReseller, 0)
+	_, creditErr := AdjustOrganizationAccount(reseller.Id, PlatformAdjustAdd, 1000, 1, "test-credit", "seed", DistributorDirect, nil)
+	require.NoError(t, creditErr)
 	require.NoError(t, UpdateOrganizationFields(reseller.Id, map[string]any{"direct_pay_enabled": true}))
 	steady, err := CreateResellerCustomer(reseller.Id, "steady-co", "default", OrgFundingDirect, 0, 1)
 	require.NoError(t, err)
@@ -125,17 +127,17 @@ func TestResellerCommissionSettlement(t *testing.T) {
 	require.NoError(t, DB.Where("model_name = ?", "large-model").Delete(&OrgUsageDaily{}).Error)
 
 	// What the reseller owes comes out of its wallet, in full or not at all.
-	require.NoError(t, UpdateOrganizationFields(reseller.Id, map[string]any{"wallet_quota": 100}))
+	require.NoError(t, UpdateOrganizationFields(reseller.Id, map[string]any{"direct_quota": 100}))
 	_, err = ClawbackResellerDebt(reseller.Id, 1, now)
 	require.ErrorIs(t, err, ErrWalletCannotCoverDebt)
-	require.NoError(t, UpdateOrganizationFields(reseller.Id, map[string]any{"wallet_quota": 1000}))
+	require.NoError(t, UpdateOrganizationFields(reseller.Id, map[string]any{"direct_quota": 1000}))
 	debit, err := ClawbackResellerDebt(reseller.Id, 1, now)
 	require.NoError(t, err)
 	assert.Equal(t, int64(-150), debit.Quota)
 	assert.Equal(t, PayoutMethodWalletDebit, debit.Method)
 	fresh, err := GetOrganizationById(reseller.Id)
 	require.NoError(t, err)
-	assert.Equal(t, 850, fresh.WalletQuota)
+	assert.Equal(t, 850, fresh.DirectQuota)
 	_, err = ClawbackResellerDebt(reseller.Id, 1, now)
 	require.ErrorIs(t, err, ErrNoDebtToClawBack)
 
@@ -244,15 +246,15 @@ func TestResellerCommissionSettlement(t *testing.T) {
 	require.NoError(t, RecordFinanceBalanceSnapshot(now+60))
 	var snapshots int64
 	require.NoError(t, DB.Model(&FinanceBalanceSnapshot{}).Count(&snapshots).Error)
-	assert.Equal(t, int64(5), snapshots)
+	assert.Equal(t, int64(7), snapshots)
 	withBalances, err := GetFinanceReport(start, now+86400, now+86400)
 	require.NoError(t, err)
 	balances := map[string]FinanceBalanceRow{}
 	for _, row := range withBalances.Balances {
 		balances[row.Category] = row
 	}
-	require.NotNil(t, balances[FinanceBalanceReseller].Closing)
-	assert.Equal(t, int64(850), *balances[FinanceBalanceReseller].Closing)
-	assert.Nil(t, balances[FinanceBalanceReseller].Opening)
+	require.NotNil(t, balances[FinanceBalanceDirectReseller].Closing)
+	assert.Equal(t, int64(850), *balances[FinanceBalanceDirectReseller].Closing)
+	assert.Nil(t, balances[FinanceBalanceDirectReseller].Opening)
 	assert.Equal(t, int64(100), balances[FinanceBalancePrepaidCustomer].Current)
 }

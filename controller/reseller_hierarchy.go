@@ -91,7 +91,7 @@ func MySubResellers(c *gin.Context) {
 			return
 		}
 	}
-	common.ApiSuccess(c, gin.H{"management_request": application, "children": rows, "pending": pending, "manage_children": p.ManageChildren, "wallet_quota": p.WalletQuota, "catalog": resellerOfferableModels(p, "default"), "rates": model.ParseWholesaleRatios(p.WholesaleRatios)})
+	common.ApiSuccess(c, gin.H{"management_request": application, "children": rows, "pending": pending, "manage_children": p.ManageChildren, "wallet_source": p.DistributorFundingSource(), "wallet_quota": p.SpendingBalance(), "catalog": resellerOfferableModels(p, "default"), "rates": model.ParseWholesaleRatios(p.WholesaleRatios)})
 }
 
 func CancelDistributorOffer(c *gin.Context) {

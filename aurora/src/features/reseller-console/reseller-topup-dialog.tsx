@@ -67,6 +67,7 @@ export function ResellerTopUpDialog({
       queryClient.invalidateQueries({ queryKey: ['reseller-self'] })
       queryClient.invalidateQueries({ queryKey: ['reseller-wallet'] })
       queryClient.invalidateQueries({ queryKey: ['reseller-ledger'] })
+      queryClient.invalidateQueries({ queryKey: ['sub-resellers'] })
       setRequest(uuid())
       setDollars('')
       onClose()
@@ -82,7 +83,7 @@ export function ResellerTopUpDialog({
     >
       <DialogContent className='sm:max-w-md'>
         <DialogHeader>
-          <DialogTitle>{t('Transfer to business wallet')}</DialogTitle>
+          <DialogTitle>{t('Transfer to direct balance')}</DialogTitle>
           <DialogDescription>
             {t(
               'Move personal funds 1:1 to your business wallet. New requests will use only this balance.'
@@ -102,6 +103,7 @@ export function ResellerTopUpDialog({
                 value={dollars}
                 disabled={mutation.isPending}
                 onChange={(e) => {
+                  queryClient.invalidateQueries({ queryKey: ['sub-resellers'] })
                   setRequest(uuid())
                   setDollars(e.target.value)
                 }}
@@ -152,7 +154,7 @@ export function ResellerTopUpDialog({
             className='gap-1.5'
           >
             {mutation.isPending && <Loader2 className='h-4 w-4 animate-spin' />}
-            {t('Transfer to business wallet')}
+            {t('Transfer to direct balance')}
           </Button>
         </DialogFooter>
       </DialogContent>

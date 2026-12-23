@@ -59,7 +59,7 @@ func UserOrgRelations(userIds []int) (map[int][]UserOrgRelation, error) {
 			ids = append(ids, id)
 		}
 		var orgs []Organization
-		if err := DB.Select("id", "name", "type", "wallet_quota").Where("id IN ?", ids).Find(&orgs).Error; err != nil {
+		if err := DB.Select("id", "name", "type", "wallet_quota", "direct_wallet", "direct_quota", "platform_wallet", "platform_quota").Where("id IN ?", ids).Find(&orgs).Error; err != nil {
 			return nil, err
 		}
 		for _, o := range orgs {
@@ -78,7 +78,8 @@ func UserOrgRelations(userIds []int) (map[int][]UserOrgRelation, error) {
 	}
 	for _, a := range accounts {
 		org := orgById[a.OrgId]
-		rel := UserOrgRelation{Kind: "member", OrgId: a.OrgId, OrgName: org.Name, OrgType: org.Type, Role: a.Role, WalletQuota: &org.WalletQuota}
+		available := org.SpendingBalance()
+		rel := UserOrgRelation{Kind: "member", OrgId: a.OrgId, OrgName: org.Name, OrgType: org.Type, Role: a.Role, WalletQuota: &available}
 		if rid, ok := resellerOf[a.OrgId]; ok && rid > 0 {
 			rel.Kind = "customer"
 			rel.ResellerOrgId = rid

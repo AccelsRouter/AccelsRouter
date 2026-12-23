@@ -134,7 +134,9 @@ export function FinanceTab(props: {
   const balanceLabel: Record<FinanceBalanceRow['category'], string> = {
     personal: t('Personal balances'),
     enterprise: t('Organization wallets'),
-    reseller: t('Distributor wallets'),
+    reseller: t('Original distributor balances'),
+    reseller_direct: t('Distributor direct top-ups'),
+    reseller_grant: t('Distributor credit allowances'),
     prepaid_customer: t('Allocated to distributor customers'),
     direct_customer: t('Self-funded organization wallets'),
   }

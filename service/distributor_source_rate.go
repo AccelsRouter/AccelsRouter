@@ -87,7 +87,7 @@ func (o *OrgWalletFunding) reprice(buy, parent float64) error {
 		deltas = append(deltas, model.WalletDelta{OrgID: o.parentID, Amount: after - before})
 	}
 	if o.stdConsumed > 0 {
-		failed, err := model.RepriceDistributorQuota(o.directID, model.RepriceBudget{Period: o.budgetPeriod, OrgID: o.orgId, UserID: o.userId, WorkspaceID: o.workspaceId, Delta: delta}, deltas...)
+		failed, err := o.accounts().Reprice(model.RepriceBudget{Period: o.budgetPeriod, OrgID: o.orgId, UserID: o.userId, WorkspaceID: o.workspaceId, Delta: delta}, deltas...)
 		o.failedOrgID = failed
 		switch {
 		case errors.Is(err, model.ErrRepriceMember):

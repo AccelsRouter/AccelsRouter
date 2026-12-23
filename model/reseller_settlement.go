@@ -540,11 +540,8 @@ func ClawbackResellerDebt(resellerOrgId, operatorId int, now int64) (*ResellerPa
 		if debt > int64(common.MaxWalletQuota) {
 			return ErrWalletCannotCoverDebt
 		}
-		column := "wallet_quota"
-		// A child's allowance belongs to its parent, even in credit mode.
-		if reseller.ParentResellerId > 0 {
-			column = "direct_quota"
-		}
+		// Never collect settlement debt from an allowance or unclassified funds.
+		column := "direct_quota"
 		taken := tx.Model(&Organization{}).
 			Where("id = ? AND "+column+" >= ?", resellerOrgId, debt).
 			Updates(map[string]any{

@@ -53,7 +53,8 @@ export function CreditOrgDialog(props: {
 }) {
   const { t } = useTranslation()
   const org = props.org
-  const [op, setOp] = useState<CreditOrgPayload['op']>('add')
+  const [op, setOp] =
+    useState<Exclude<CreditOrgPayload['op'], 'classify'>>('add')
   const [dollars, setDollars] = useState('')
   const [tradeNo, setTradeNo] = useState('')
   const [remark, setRemark] = useState('')
@@ -62,7 +63,27 @@ export function CreditOrgDialog(props: {
   // submitting. "set" takes the target balance, the others an amount.
   const usd = Number(dollars) || 0
   const amount = quotaFromUSD(usd)
-  const current = org?.wallet_quota ?? 0
+  const reseller = org?.type === 'reseller'
+  const original = reseller && !org.parent_reseller_id && !!org.wallet_quota
+  const classify = original && !org.direct_quota && !org.platform_quota
+  const clearing =
+    reseller &&
+    !classify &&
+    ((!!org.wallet_quota && (!!org.direct_quota || !!org.platform_quota)) ||
+      (!!org.direct_quota && !!org.platform_quota))
+  const [source, setSource] = useState<CreditOrgPayload['source']>(
+    !reseller || classify || (org.direct_quota && org.platform_quota)
+      ? undefined
+      : org.parent_reseller_id || org.direct_quota
+        ? 'direct'
+        : org.platform_quota
+          ? 'grant'
+          : undefined
+  )
+  const current =
+    reseller && !classify
+      ? ((source === 'direct' ? org.direct_quota : org.platform_quota) ?? 0)
+      : (org?.wallet_quota ?? 0)
   const resulting = {
     add: current + amount,
     reduce: current - amount,
@@ -71,8 +92,10 @@ export function CreditOrgDialog(props: {
   const mutation = useMutation({
     mutationFn: () =>
       creditOrganization(org!.id, {
-        op,
-        quota: amount,
+        source,
+        expected: reseller && !classify ? current : undefined,
+        op: classify ? 'classify' : clearing ? 'set' : op,
+        quota: classify ? current : clearing ? 0 : amount,
         trade_no: tradeNo.trim(),
         remark: remark.trim(),
       }),
@@ -88,19 +111,36 @@ export function CreditOrgDialog(props: {
   // quota away needs a written reason instead.
   const hasAmount = op === 'set' ? dollars.trim() !== '' : amount > 0
   const canSubmit =
-    hasAmount &&
-    resulting >= 0 &&
-    (op === 'add' ? tradeNo.trim().length > 0 : remark.trim().length > 0)
+    classify || clearing
+      ? !!source && !!remark.trim()
+      : (!reseller || !!source) &&
+        hasAmount &&
+        resulting >= 0 &&
+        (op === 'add' ? tradeNo.trim().length > 0 : remark.trim().length > 0)
 
   return (
     <Dialog open={!!org} onOpenChange={(o) => !o && props.onClose()}>
       <DialogContent className='sm:max-w-md'>
         <DialogHeader>
-          <DialogTitle>{t('Adjust organization balance')}</DialogTitle>
+          <DialogTitle>
+            {clearing
+              ? t('Clear selected account')
+              : classify
+                ? t('Classify balance')
+                : t('Adjust organization balance')}
+          </DialogTitle>
           <DialogDescription>
-            {t(
-              'Add, reduce or set this organization wallet balance in USD. Additions are recorded as invoiced top-ups; reductions as platform debits.'
-            )}
+            {classify
+              ? t(
+                  'Verify the original balance and choose one account. This moves the full balance without recording another payment.'
+                )
+              : reseller
+                ? t(
+                    'Use one funding mode at a time. Clear the current balance and any debt before switching.'
+                  )
+                : t(
+                    'Add, reduce or set this organization wallet balance in USD. Additions are recorded as invoiced top-ups; reductions as platform debits.'
+                  )}
           </DialogDescription>
         </DialogHeader>
         {org && (
@@ -109,61 +149,95 @@ export function CreditOrgDialog(props: {
               {t('Current balance')}
             </span>
             <span className='font-semibold tabular-nums'>
-              {formatQuotaWithCurrency(org.wallet_quota)}
+              {formatQuotaWithCurrency(current)}
             </span>
           </div>
         )}
         <div className='flex flex-col gap-3'>
-          <Tabs
-            value={op}
-            onValueChange={(v) => setOp(v as CreditOrgPayload['op'])}
-          >
-            <TabsList className='w-full'>
-              <TabsTrigger value='add' className='flex-1'>
-                {t('Add')}
-              </TabsTrigger>
-              <TabsTrigger value='reduce' className='flex-1'>
-                {t('Reduce')}
-              </TabsTrigger>
-              <TabsTrigger value='set' className='flex-1'>
-                {t('Set to')}
-              </TabsTrigger>
-            </TabsList>
-          </Tabs>
-          <Field
-            label={op === 'set' ? t('New balance (USD)') : t('Amount (USD)')}
-          >
-            <div className='relative'>
-              <span className='text-muted-foreground pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-sm'>
-                $
-              </span>
-              <Input
-                type='number'
-                min={0}
-                step='0.01'
-                value={dollars}
-                onChange={(e) => setDollars(e.target.value)}
-                className='pl-6'
-              />
-            </div>
-            {hasAmount && (
-              <span
-                className={`text-xs ${resulting < 0 ? 'text-destructive' : 'text-muted-foreground'}`}
+          {reseller && (
+            <Tabs
+              value={source ?? 'none'}
+              onValueChange={(v) => setSource(v as CreditOrgPayload['source'])}
+            >
+              <TabsList className='w-full'>
+                <TabsTrigger
+                  value='direct'
+                  disabled={!!org.platform_quota && !clearing}
+                >
+                  {t('Direct top-up')}
+                </TabsTrigger>
+                {!org.parent_reseller_id && (
+                  <TabsTrigger
+                    value='grant'
+                    disabled={!!org.direct_quota && !clearing}
+                  >
+                    {t('Platform credit allowance')}
+                  </TabsTrigger>
+                )}
+              </TabsList>
+            </Tabs>
+          )}
+          {clearing && (
+            <p className='text-destructive text-sm'>
+              {t(
+                'A prior transaction left a separate balance. Reconcile it first. This clears only the selected account to zero.'
+              )}
+            </p>
+          )}
+          {!classify && !clearing && (
+            <>
+              <Tabs value={op} onValueChange={(v) => setOp(v as typeof op)}>
+                <TabsList className='w-full'>
+                  <TabsTrigger value='add' className='flex-1'>
+                    {t('Add')}
+                  </TabsTrigger>
+                  <TabsTrigger value='reduce' className='flex-1'>
+                    {t('Reduce')}
+                  </TabsTrigger>
+                  <TabsTrigger value='set' className='flex-1'>
+                    {t('Set to')}
+                  </TabsTrigger>
+                </TabsList>
+              </Tabs>
+              <Field
+                label={
+                  op === 'set' ? t('New balance (USD)') : t('Amount (USD)')
+                }
               >
-                {resulting < 0
-                  ? t('Balance cannot go below zero')
-                  : `${t('Resulting balance')}: ${formatQuotaWithCurrency(resulting)}`}
-              </span>
-            )}
-          </Field>
-          <Field label={t('Trade No.')}>
-            <Input
-              value={tradeNo}
-              onChange={(e) => setTradeNo(e.target.value)}
-            />
-          </Field>
+                <div className='relative'>
+                  <span className='text-muted-foreground pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-sm'>
+                    $
+                  </span>
+                  <Input
+                    type='number'
+                    min={0}
+                    step='0.01'
+                    value={dollars}
+                    onChange={(e) => setDollars(e.target.value)}
+                    className='pl-6'
+                  />
+                </div>
+                {hasAmount && (
+                  <span
+                    className={`text-xs ${resulting < 0 ? 'text-destructive' : 'text-muted-foreground'}`}
+                  >
+                    {resulting < 0
+                      ? t('Balance cannot go below zero')
+                      : `${t('Resulting balance')}: ${formatQuotaWithCurrency(resulting)}`}
+                  </span>
+                )}
+              </Field>
+              <Field label={t('Trade No.')}>
+                <Input
+                  value={tradeNo}
+                  onChange={(e) => setTradeNo(e.target.value)}
+                />
+              </Field>
+            </>
+          )}
           <Field label={t('Remark')}>
             <Textarea
+              maxLength={200}
               value={remark}
               onChange={(e) => setRemark(e.target.value)}
               rows={2}
@@ -184,11 +258,15 @@ export function CreditOrgDialog(props: {
             className='gap-1.5'
           >
             {mutation.isPending && <Loader2 className='h-4 w-4 animate-spin' />}
-            {op === 'add'
-              ? t('Add')
-              : op === 'reduce'
-                ? t('Reduce')
-                : t('Set to')}
+            {clearing
+              ? t('Clear selected account')
+              : classify
+                ? t('Classify balance')
+                : op === 'add'
+                  ? t('Add')
+                  : op === 'reduce'
+                    ? t('Reduce')
+                    : t('Set to')}
           </Button>
         </DialogFooter>
       </DialogContent>

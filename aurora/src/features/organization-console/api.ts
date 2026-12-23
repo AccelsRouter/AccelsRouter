@@ -1183,6 +1183,7 @@ export type DistributorOffer = {
   expires_at: number
 }
 export type SubReseller = {
+  direct_wallet?: boolean
   sources?: Record<string, string[]>
   catalog?: string[]
   pending_models?: Record<string, number>
@@ -1214,6 +1215,7 @@ export async function requestDistributorManagement(
 }
 
 export type DistributorNetworkData = {
+  wallet_source?: 'grant' | 'direct' | 'legacy' | ''
   management_request?: {
     status: 'pending' | 'rejected' | 'approved'
     review_note: string

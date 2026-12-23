@@ -80,7 +80,7 @@ func ChangeDistributorTerms(parent, child, actor int, action DistributorAction, 
 		switch action {
 		case DistributorActionWalletDirect, DistributorActionWalletGrant:
 			direct := action == DistributorActionWalletDirect
-			if org.Status != OrgStatusActive || org.DirectWallet == direct || org.SpendingBalance() < 0 || (direct && org.DirectQuota <= 0) || (!direct && (org.WalletQuota <= 0 || org.ParentPaused)) {
+			if org.Status != OrgStatusActive || org.DirectWallet == direct || org.SpendingBalance() != 0 || (!direct && org.ParentPaused) {
 				return ErrDistributor
 			}
 			updates["direct_wallet"] = direct

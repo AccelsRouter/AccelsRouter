@@ -162,7 +162,7 @@ func (org *Organization) EffectiveWholesaleRatio() float64 {
 // Both movements commit together; the user debit is conditional on sufficient
 // balance so it can never drive the balance negative under concurrency.
 func PurchaseResellerCredit(resellerOrgId, userId, quota, cost int, tradeNo, remark string) error {
-	if quota <= 0 || cost <= 0 {
+	if quota <= 0 || cost <= 0 || quota > common.MaxWalletQuota {
 		return errors.New("购买额度必须为正")
 	}
 	err := DB.Transaction(func(tx *gorm.DB) error {
@@ -174,21 +174,22 @@ func PurchaseResellerCredit(resellerOrgId, userId, quota, cost int, tradeNo, rem
 		if res.RowsAffected == 0 {
 			return errors.New("个人余额不足")
 		}
-		cred := tx.Model(&Organization{}).Where("id = ? AND parent_reseller_id = 0", resellerOrgId).
-			Update("wallet_quota", gorm.Expr("wallet_quota + ?", quota))
+		cred := tx.Model(&Organization{}).Where("id = ? AND type = ? AND status = ? AND parent_reseller_id = 0 AND wallet_quota = 0 AND platform_quota = 0 AND direct_quota <= ?", resellerOrgId, OrgTypeReseller, OrgStatusActive, common.MaxWalletQuota-quota).
+			Updates(map[string]any{"direct_wallet": true, "platform_wallet": false, "direct_quota": gorm.Expr("direct_quota + ?", quota), "config_version": gorm.Expr("config_version + 1")})
 		if cred.Error != nil {
 			return cred.Error
 		}
 		// Verify the credit landed (parity with PlatformCreditOrg/TransferOrgCredit):
 		// if the org row is gone, roll back rather than silently debiting the buyer.
 		if cred.RowsAffected != 1 {
-			return errors.New("分销商组织不存在")
+			return ErrDistributor
 		}
 		return insertLedger(tx, 0, resellerOrgId, quota, userId, LedgerTypePurchase, tradeNo, remark)
 	})
 	if err != nil {
 		return err
 	}
+	InvalidateOrgPayerCacheForOrg(resellerOrgId)
 	// Keep the user-quota cache consistent with the committed DB debit.
 	if cerr := cacheDecrUserQuota(userId, int64(cost)); cerr != nil {
 		common.SysLog("reseller purchase: cache decr failed: " + cerr.Error())

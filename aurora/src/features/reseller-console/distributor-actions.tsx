@@ -207,18 +207,21 @@ export function WalletSource(props: { org: OrgSelf }) {
   const org = props.org
   const other = org.direct_wallet ? org.grant_quota : org.paid_credit
   const target = org.direct_wallet
-    ? t('Credit allowance')
-    : t('Platform balance')
+    ? t('Credit from primary distributor')
+    : t('Direct top-up balance')
   const title = target + ' · ' + formatQuotaWithCurrency(other ?? 0)
   return (
     <>
-      <span className='text-muted-foreground text-xs'>{title}</span>
-      {!!other &&
-        other > 0 &&
+      {!!other && (
+        <span className='text-muted-foreground text-xs'>
+          {t('Inactive account')} · {title}
+        </span>
+      )}
+      {org.wallet_quota === 0 &&
         org.status === 'active' &&
         !(org.direct_wallet && org.parent_paused) && (
           <Button size='sm' variant='outline' onClick={() => setOpen(true)}>
-            {t('Switch balance')}
+            {t('Switch balance')} · {target}
           </Button>
         )}
       <ConfirmDialog

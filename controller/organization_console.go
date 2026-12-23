@@ -59,7 +59,7 @@ func GetMyOrganization(c *gin.Context) {
 		"name":                            org.Name,
 		"type":                            org.Type,
 		"status":                          org.Status,
-		"wallet_quota":                    org.WalletQuota,
+		"wallet_quota":                    org.SpendingBalance(),
 		"price_group":                     org.PriceGroup,
 		"funding_mode":                    org.FundingMode,
 		"is_owner":                        acc.Role == model.OrgRoleOwner,

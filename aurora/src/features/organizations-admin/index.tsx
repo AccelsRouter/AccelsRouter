@@ -363,16 +363,40 @@ export function OrganizationsAdmin(props: {
                           <OrgStatusBadge status={o.status} />
                         </Td>
                         <Td className='text-right font-semibold tabular-nums'>
-                          {o.parent_reseller_id ? (
+                          {o.type === 'reseller' ? (
                             <div className='space-y-1 text-xs'>
-                              <div>
-                                {t('Platform balance')} ·{' '}
-                                {formatQuotaWithCurrency(o.direct_quota ?? 0)}
-                              </div>
-                              <div>
-                                {t('Credit from primary distributor')} ·{' '}
-                                {formatQuotaWithCurrency(o.wallet_quota)}
-                              </div>
+                              {!o.parent_reseller_id && !!o.wallet_quota && (
+                                <div className='text-amber-700 dark:text-amber-400'>
+                                  {t('Original balance pending review')} ·{' '}
+                                  {formatQuotaWithCurrency(o.wallet_quota)}
+                                </div>
+                              )}
+                              {(o.direct_wallet || !!o.direct_quota) && (
+                                <div>
+                                  {t('Direct top-up balance')} ·{' '}
+                                  {formatQuotaWithCurrency(o.direct_quota ?? 0)}
+                                </div>
+                              )}
+                              {(o.parent_reseller_id
+                                ? !o.direct_wallet || !!o.wallet_quota
+                                : o.platform_wallet || !!o.platform_quota) && (
+                                <div>
+                                  {o.parent_reseller_id
+                                    ? t('Credit from primary distributor')
+                                    : t('Platform credit allowance')}{' '}
+                                  ·{' '}
+                                  {formatQuotaWithCurrency(
+                                    o.parent_reseller_id
+                                      ? o.wallet_quota
+                                      : (o.platform_quota ?? 0)
+                                  )}
+                                </div>
+                              )}
+                              {!o.parent_reseller_id &&
+                                !o.wallet_quota &&
+                                !o.direct_wallet &&
+                                !o.platform_wallet &&
+                                t('No funding mode selected')}
                             </div>
                           ) : (
                             formatQuotaWithCurrency(o.wallet_quota)
@@ -406,9 +430,20 @@ export function OrganizationsAdmin(props: {
                             <Button
                               size='sm'
                               variant='outline'
+                              disabled={
+                                !!o.parent_reseller_id &&
+                                !!o.wallet_quota &&
+                                !o.direct_quota
+                              }
                               onClick={() => setCreditOrg(o)}
                             >
-                              {t('Adjust balance')}
+                              {o.type === 'reseller' &&
+                              !o.platform_quota &&
+                              !o.direct_quota &&
+                              !o.parent_reseller_id &&
+                              o.wallet_quota !== 0
+                                ? t('Classify balance')
+                                : t('Adjust balance')}
                             </Button>
                             <Button
                               size='sm'
