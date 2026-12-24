@@ -29,6 +29,7 @@ const (
 	customMioRouterAccountAPIBase      = "https://miorouter.com/xt-console/openapi/v1/account"
 	customMioRouterGlobalAccountKeyOpt = "MioRouterAccountAPIKeySecret"
 	customMioRouterChannelKeyMapOpt    = "MioRouterAccountAPIKeyChannelSecretMap"
+	customMioRouterChannelKeyNameOpt   = "MioRouterAPIKeyNameChannelMap"
 	customMioRouterPageSize            = 100
 	customMioRouterMaxPages            = 1000
 	customMioRouterMaxRetries          = 3
@@ -79,6 +80,85 @@ func saveMioRouterChannelAccountKey(channelID int, apiKey string) error {
 	return model.UpdateOption(customMioRouterChannelKeyMapOpt, string(encoded))
 }
 
+func loadMioRouterChannelAPIKeyNames() map[string]string {
+	common.OptionMapRWMutex.RLock()
+	raw := strings.TrimSpace(common.OptionMap[customMioRouterChannelKeyNameOpt])
+	common.OptionMapRWMutex.RUnlock()
+	out := map[string]string{}
+	if raw == "" {
+		return out
+	}
+	_ = common.UnmarshalJsonStr(raw, &out)
+	return out
+}
+
+func getMioRouterChannelAPIKeyName(channelID int) string {
+	if channelID <= 0 {
+		return ""
+	}
+	return strings.TrimSpace(loadMioRouterChannelAPIKeyNames()[strconv.Itoa(channelID)])
+}
+
+func saveMioRouterChannelAPIKeyName(channelID int, apiKeyName string) error {
+	mioRouterChannelKeyMu.Lock()
+	defer mioRouterChannelKeyMu.Unlock()
+	names := loadMioRouterChannelAPIKeyNames()
+	idStr := strconv.Itoa(channelID)
+	trimmed := strings.TrimSpace(apiKeyName)
+	if trimmed == "" {
+		delete(names, idStr)
+	} else {
+		names[idStr] = trimmed
+	}
+	encoded, err := common.Marshal(names)
+	if err != nil {
+		return err
+	}
+	return model.UpdateOption(customMioRouterChannelKeyNameOpt, string(encoded))
+}
+
+func parseMioRouterAPIKeyNames(raw string) []string {
+	if strings.TrimSpace(raw) == "" {
+		return nil
+	}
+	seen := map[string]struct{}{}
+	var out []string
+	for part := range strings.SplitSeq(raw, ",") {
+		name := strings.TrimSpace(part)
+		if name == "" {
+			continue
+		}
+		lower := strings.ToLower(name)
+		if _, exists := seen[lower]; exists {
+			continue
+		}
+		seen[lower] = struct{}{}
+		out = append(out, name)
+	}
+	return out
+}
+
+func filterMioRouterHistoryByKeyName(rows []mioRouterHistoryRow, filterNames []string) (filtered []mioRouterHistoryRow, available []string) {
+	wanted := make(map[string]struct{}, len(filterNames))
+	for _, n := range filterNames {
+		wanted[strings.ToLower(n)] = struct{}{}
+	}
+	seenAvail := map[string]struct{}{}
+	for _, row := range rows {
+		name := strings.TrimSpace(row.APIKeyName)
+		if name != "" {
+			if _, exists := seenAvail[name]; !exists {
+				seenAvail[name] = struct{}{}
+				available = append(available, name)
+			}
+		}
+		if _, ok := wanted[strings.ToLower(name)]; ok {
+			filtered = append(filtered, row)
+		}
+	}
+	return filtered, available
+}
+
 func maskMioRouterKeyHint(key string) string {
 	key = strings.TrimSpace(key)
 	if len(key) <= 8 {
@@ -102,8 +182,9 @@ func AdminGetMioRouterBillCredentials(c *gin.Context) {
 		hint = maskMioRouterKeyHint(key)
 	}
 	common.ApiSuccess(c, gin.H{
-		"configured": ok,
-		"key_hint":   hint,
+		"configured":   ok,
+		"key_hint":     hint,
+		"api_key_name": getMioRouterChannelAPIKeyName(channelID),
 	})
 }
 
@@ -115,6 +196,10 @@ func AdminDeleteMioRouterBillCredentials(c *gin.Context) {
 		return
 	}
 	if err := saveMioRouterChannelAccountKey(channelID, ""); err != nil {
+		common.ApiError(c, err)
+		return
+	}
+	if err := saveMioRouterChannelAPIKeyName(channelID, ""); err != nil {
 		common.ApiError(c, err)
 		return
 	}
@@ -387,9 +472,11 @@ func mioRouterHistoryToBillEntries(rows []mioRouterHistoryRow) []model.UpstreamB
 }
 
 // AdminCompareMioRouterBill — POST /api/admin/reconciliation/miorouter-bill
-// {channel_id, period "YYYY-MM", bill_tz_offset?, account_api_key?, save_credentials?}.
+// {channel_id, period "YYYY-MM", bill_tz_offset?, account_api_key?, api_key_name?, save_credentials?}.
 // Pulls per-request history from MioRouter Account API and compares against
-// all platform channels sharing that MioRouter account. Model names on both
+// all platform channels sharing that MioRouter account. When api_key_name is
+// set (single name or comma-separated list), rows are filtered to matching
+// MioRouter model API key names (case-insensitive). Model names on both
 // sides are normalized through each channel's model_mapping plus MioRouter's
 // mtree/ and Flashvsr canonicalization.
 func AdminCompareMioRouterBill(c *gin.Context) {
@@ -398,6 +485,7 @@ func AdminCompareMioRouterBill(c *gin.Context) {
 		Period          string `json:"period"`
 		BillTzOffset    *int   `json:"bill_tz_offset"`
 		AccountAPIKey   string `json:"account_api_key"`
+		APIKeyName      string `json:"api_key_name"`
 		SaveCredentials bool   `json:"save_credentials"`
 	}
 	if err := c.ShouldBindJSON(&req); err != nil {
@@ -460,6 +548,31 @@ func AdminCompareMioRouterBill(c *gin.Context) {
 			return
 		}
 	}
+	rawKeyName := strings.TrimSpace(req.APIKeyName)
+	if rawKeyName == "" {
+		rawKeyName = getMioRouterChannelAPIKeyName(req.ChannelId)
+	}
+	if req.SaveCredentials && strings.TrimSpace(req.APIKeyName) != "" {
+		if err := saveMioRouterChannelAPIKeyName(req.ChannelId, rawKeyName); err != nil {
+			common.ApiError(c, err)
+			return
+		}
+	}
+	filterNames := parseMioRouterAPIKeyNames(rawKeyName)
+	billScope := "account"
+	if len(filterNames) > 0 {
+		var available []string
+		rows, available = filterMioRouterHistoryByKeyName(rows, filterNames)
+		billScope = "channel_key"
+		if len(rows) == 0 {
+			if len(available) > 0 {
+				common.ApiErrorMsg(c, fmt.Sprintf("No MioRouter records matched api_key_name %q (available in this period: %s)", rawKeyName, strings.Join(available, ", ")))
+			} else {
+				common.ApiErrorMsg(c, fmt.Sprintf("No MioRouter records matched api_key_name %q for this period", rawKeyName))
+			}
+			return
+		}
+	}
 	entries := mioRouterHistoryToBillEntries(rows)
 	if len(entries) == 0 {
 		common.ApiErrorMsg(c, "The MioRouter Account API returned no billable records for this period")
@@ -489,6 +602,9 @@ func AdminCompareMioRouterBill(c *gin.Context) {
 		return
 	}
 	report.BillSource = "miorouter"
-	report.BillScope = "account"
+	report.BillScope = billScope
+	if len(filterNames) > 0 {
+		report.BillSplitItems = filterNames
+	}
 	common.ApiSuccess(c, report)
 }

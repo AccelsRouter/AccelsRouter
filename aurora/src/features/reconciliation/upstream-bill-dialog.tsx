@@ -532,6 +532,7 @@ export function UpstreamBillDialog(props: {
   const [bpSecretKey, setBpSecretKey] = useState('')
   const [bpSaveCreds, setBpSaveCreds] = useState(true)
   const [mioAccountKey, setMioAccountKey] = useState('')
+  const [mioApiKeyName, setMioApiKeyName] = useState('')
   const [mioSaveCreds, setMioSaveCreds] = useState(true)
   const [report, setReport] = useState<UpstreamBillReport | null>(null)
   // What each bill source compares, as the dialog's description.
@@ -605,6 +606,7 @@ export function UpstreamBillDialog(props: {
       if (source === 'miorouter')
         return compareMioRouterBill(Number(channelId), period, billZone, {
           accountApiKey: mioAccountKey,
+          apiKeyName: mioApiKeyName,
           saveCredentials: mioSaveCreds,
         })
       return compareUpstreamBill(Number(channelId), file as File, billZone)
@@ -623,7 +625,11 @@ export function UpstreamBillDialog(props: {
           queryKey: ['byteplus-bill-creds', Number(channelId)],
         })
       }
-      if (source === 'miorouter' && mioSaveCreds && mioAccountKey.trim()) {
+      if (
+        source === 'miorouter' &&
+        mioSaveCreds &&
+        (mioAccountKey.trim() || mioApiKeyName.trim())
+      ) {
         setMioAccountKey('')
         queryClient.invalidateQueries({
           queryKey: ['miorouter-bill-creds', Number(channelId)],
@@ -776,13 +782,30 @@ export function UpstreamBillDialog(props: {
                     </span>
                   )}
                 </div>
-                <Input
-                  type='password'
-                  value={mioAccountKey}
-                  onChange={(e) => setMioAccountKey(e.target.value)}
-                  placeholder={t('Account API Key')}
-                  className='h-8 font-mono text-xs'
-                />
+                <div className='grid gap-2 sm:grid-cols-2'>
+                  <Input
+                    type='password'
+                    value={mioAccountKey}
+                    onChange={(e) => setMioAccountKey(e.target.value)}
+                    placeholder={t('Account API Key')}
+                    className='h-8 font-mono text-xs'
+                  />
+                  <Input
+                    value={mioApiKeyName}
+                    onChange={(e) => setMioApiKeyName(e.target.value)}
+                    placeholder={
+                      savedMioCreds.data?.api_key_name
+                        ? `${t('Saved')}: ${savedMioCreds.data.api_key_name}`
+                        : t('Model API key name (optional, e.g. Dev)')
+                    }
+                    className='h-8 text-xs'
+                  />
+                </div>
+                <p className='text-muted-foreground text-[11px]'>
+                  {t(
+                    'Optional: filter by MioRouter api_key_name (comma-separated for multiple) to match this environment only.'
+                  )}
+                </p>
                 <label className='text-muted-foreground flex items-center gap-2 text-xs'>
                   <Checkbox
                     checked={mioSaveCreds}

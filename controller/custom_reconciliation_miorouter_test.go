@@ -62,7 +62,19 @@ func TestMioRouterAccountAPIReconciliationAndModelMapping(t *testing.T) {
 						"created_at": "2026-11-10T02:05:00Z",
 						"amount": "0.50",
 						"currency": "USD",
+						"api_key_name": "Dev",
 						"usage": {"input_video_duration": 2, "output_video_duration": 3, "total_duration": 5}
+					},
+					{
+						"request_id": "req_vid_other_env",
+						"model": "mtree/Berry1.0",
+						"status": "SUCCEEDED",
+						"status_code": 200,
+						"created_at": "2026-11-10T02:07:00Z",
+						"amount": "9.99",
+						"currency": "USD",
+						"api_key_name": "Production",
+						"usage": {"total_duration": 99}
 					},
 					{
 						"request_id": "req_vid_1",
@@ -72,6 +84,7 @@ func TestMioRouterAccountAPIReconciliationAndModelMapping(t *testing.T) {
 						"created_at": "2026-11-10T02:05:00Z",
 						"amount": "0.50",
 						"currency": "USD",
+						"api_key_name": "Dev",
 						"usage": {"total_duration": 5}
 					},
 					{
@@ -82,6 +95,7 @@ func TestMioRouterAccountAPIReconciliationAndModelMapping(t *testing.T) {
 						"created_at": "2026-11-10T02:06:00Z",
 						"amount": "0",
 						"currency": "USD",
+						"api_key_name": "Dev",
 						"usage": {}
 					},
 					{
@@ -92,6 +106,7 @@ func TestMioRouterAccountAPIReconciliationAndModelMapping(t *testing.T) {
 						"created_at": "2026-11-10T02:10:00Z",
 						"amount": "0.24",
 						"currency": "USD",
+						"api_key_name": "Dev",
 						"usage": {"output_video_duration": 10}
 					}
 				],
@@ -112,6 +127,7 @@ func TestMioRouterAccountAPIReconciliationAndModelMapping(t *testing.T) {
 					"created_at": "2026-11-10T02:20:00Z",
 					"amount": "1.50",
 					"currency": "USD",
+					"api_key_name": "Dev",
 					"usage": {"input_tokens": 1000000, "output_tokens": 1000000}
 				},
 				{
@@ -122,6 +138,7 @@ func TestMioRouterAccountAPIReconciliationAndModelMapping(t *testing.T) {
 					"created_at": "2026-11-10T15:20:00Z",
 					"amount": "0.75",
 					"currency": "USD",
+					"api_key_name": "Dev",
 					"usage": {"input_tokens": 1000000, "output_tokens": 1000000}
 				}
 			],
@@ -252,6 +269,7 @@ func TestMioRouterAccountAPIReconciliationAndModelMapping(t *testing.T) {
 		"channel_id":       channel.Id,
 		"period":           "2026-11",
 		"account_api_key":  accountKey,
+		"api_key_name":     "dev",
 		"save_credentials": true,
 	})
 	require.NoError(t, err)
@@ -268,8 +286,9 @@ func TestMioRouterAccountAPIReconciliationAndModelMapping(t *testing.T) {
 	require.NoError(t, common.Unmarshal(respBytes, &resp))
 	require.True(t, resp.Success, resp.Message)
 	assert.Equal(t, "miorouter", resp.Data.BillSource)
-	assert.Equal(t, "account", resp.Data.BillScope)
-	assert.Equal(t, int64(4), resp.Data.Bill.Requests, "deduplicates req_vid_1 and skips zero-cost REJECTED")
+	assert.Equal(t, "channel_key", resp.Data.BillScope)
+	assert.Equal(t, []string{"dev"}, resp.Data.BillSplitItems)
+	assert.Equal(t, int64(4), resp.Data.Bill.Requests, "deduplicates req_vid_1, filters out Production key, and skips zero-cost REJECTED")
 	assert.Equal(t, int64(4), resp.Data.Ours.Requests)
 	assert.InDelta(t, 2.99, resp.Data.Bill.Cost, 1e-9)
 
@@ -300,6 +319,20 @@ func TestMioRouterAccountAPIReconciliationAndModelMapping(t *testing.T) {
 	assert.NotContains(t, string(respBytes), accountKey)
 	assert.Contains(t, string(respBytes), `"configured":true`)
 	assert.Contains(t, string(respBytes), `"key_hint":"mio_…5678"`)
+	assert.Contains(t, string(respBytes), `"api_key_name":"dev"`)
+
+	// Non-matching api_key_name returns the available names seen in the period.
+	missPayload, err := common.Marshal(map[string]any{
+		"channel_id":   channel.Id,
+		"period":       "2026-11",
+		"api_key_name": "nonexistent-env",
+	})
+	require.NoError(t, err)
+	code, respBytes = call(http.MethodPost, "/api/admin/reconciliation/miorouter-bill", missPayload)
+	require.Equal(t, http.StatusOK, code)
+	assert.Contains(t, string(respBytes), `"success":false`)
+	assert.Contains(t, string(respBytes), "Dev")
+	assert.Contains(t, string(respBytes), "Production")
 
 	// Clear saved credential.
 	code, respBytes = call(http.MethodDelete, "/api/admin/reconciliation/miorouter-credentials?channel_id="+strconv.Itoa(channel.Id), nil)

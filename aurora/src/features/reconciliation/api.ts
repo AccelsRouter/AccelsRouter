@@ -310,6 +310,7 @@ export async function compareAlibabaBill(
 export type MioRouterBillCredentialsStatus = {
   configured: boolean
   key_hint: string
+  api_key_name?: string
 }
 
 export async function getMioRouterBillCredentials(
@@ -342,7 +343,11 @@ export async function compareMioRouterBill(
   channelId: number,
   period: string,
   billTzOffset?: number,
-  credentials?: { accountApiKey?: string; saveCredentials?: boolean }
+  credentials?: {
+    accountApiKey?: string
+    apiKeyName?: string
+    saveCredentials?: boolean
+  }
 ): Promise<UpstreamBillReport> {
   const res = await api.post<ApiResp<UpstreamBillReport>>(
     `/api/admin/reconciliation/miorouter-bill${rangeQuery()}`,
@@ -351,6 +356,7 @@ export async function compareMioRouterBill(
       period,
       bill_tz_offset: billTzOffset ?? null,
       account_api_key: credentials?.accountApiKey?.trim() || undefined,
+      api_key_name: credentials?.apiKeyName?.trim() || undefined,
       save_credentials: credentials?.saveCredentials || undefined,
     },
     { timeout: 150_000 }
