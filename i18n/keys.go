@@ -213,15 +213,15 @@ const (
 
 // Fork: distributor access and invitation messages.
 const (
-	MsgOrgSuspended                   = "wspn.OrgSuspended"
-	MsgWorkspaceSuspended             = "wspn.WorkspaceSuspended"
-	MsgDistributorSuspended           = "wspn.DistributorSuspended"
-	MsgOrgModelDenied                 = "wspn.OrgModelDenied"
-	MsgChildInviteSubject             = "wspn.ChildInviteSubject"
-	MsgChildInvite                    = "wspn.ChildInvite"
-	MsgChildInviteQuoted              = "wspn.ChildInviteQuoted"
-	MsgOrgBudgetExceeded              = "wspn.OrgBudgetExceeded"
-	MsgWorkspaceBudgetExceeded        = "wspn.WorkspaceBudgetExceeded"
-	MsgOrgWalletInsufficient          = "wspn.OrgWalletInsufficient"
-	MsgDistributorBalanceInsufficient = "wspn.DistributorBalanceInsufficient"
+	MsgOrgSuspended                   = "custom.OrgSuspended"
+	MsgWorkspaceSuspended             = "custom.WorkspaceSuspended"
+	MsgDistributorSuspended           = "custom.DistributorSuspended"
+	MsgOrgModelDenied                 = "custom.OrgModelDenied"
+	MsgChildInviteSubject             = "custom.ChildInviteSubject"
+	MsgChildInvite                    = "custom.ChildInvite"
+	MsgChildInviteQuoted              = "custom.ChildInviteQuoted"
+	MsgOrgBudgetExceeded              = "custom.OrgBudgetExceeded"
+	MsgWorkspaceBudgetExceeded        = "custom.WorkspaceBudgetExceeded"
+	MsgOrgWalletInsufficient          = "custom.OrgWalletInsufficient"
+	MsgDistributorBalanceInsufficient = "custom.DistributorBalanceInsufficient"
 )

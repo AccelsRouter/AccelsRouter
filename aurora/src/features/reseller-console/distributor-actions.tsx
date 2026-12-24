@@ -2,6 +2,7 @@ import { useId, useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { formatQuotaWithCurrency } from '@/lib/currency'
+import { formatPercent } from '@/lib/format'
 import { handleServerError } from '@/lib/handle-server-error'
 import { ratioForModel } from '@/lib/wholesale-ratio'
 import { Button } from '@/components/ui/button'
@@ -187,7 +188,10 @@ export function DistributorActions(props: {
         )}
         {pricing && (
           <p>
-            {current}% → {value}%
+            {formatPercent(current)} →{' '}
+            {value.trim() !== '' && Number.isFinite(Number(value))
+              ? formatPercent(Number(value))
+              : '-'}
           </p>
         )}
         {blocked.length > 0 && (

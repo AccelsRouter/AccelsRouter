@@ -21,7 +21,7 @@ func DecodeJSONWithNumbers(data []byte, dst any) error {
 		if err != nil {
 			return err
 		}
-		return errors.New("multiple JSON values in request body")
+		return errors.New("multiple JSON values in payload")
 	}
 	return nil
 }

@@ -71,7 +71,7 @@ export const meta = {
     zh: "通过 New API 网关调用腾讯 WAND Vega 视频生成（文生视频、图生视频）",
   },
   version: "1.0.0",
-  author: { name: "WSPN" },
+  author: { name: "AccelsRouter" },
   models: Object.keys(MODELS),
   fetchMode: "per_task",
   // The upstream gateway serves /v1/videos as a host protocol.

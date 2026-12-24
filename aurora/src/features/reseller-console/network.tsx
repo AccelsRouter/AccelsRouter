@@ -21,12 +21,12 @@ import { DistributorActions } from './distributor-actions'
 import { ManagementRequest } from './management-request'
 import { GrantCreditDialog, InviteDistributorDialog } from './network-dialogs'
 
-export function DistributorNetwork(props: { id: number }) {
+export function DistributorNetwork(props: { id: number; userId?: number }) {
   const { t, i18n } = useTranslation()
   const locale = toIntlLocale(i18n.resolvedLanguage || i18n.language)
   const client = useQueryClient()
   const list = useQuery({
-    queryKey: ['sub-resellers', props.id],
+    queryKey: ['sub-resellers', props.id, props.userId],
     queryFn: listSubResellers,
     refetchInterval: (query) =>
       query.state.data?.management_request?.status === 'pending'
@@ -36,7 +36,9 @@ export function DistributorNetwork(props: { id: number }) {
   const cancel = useMutation({
     mutationFn: cancelDistributorOffer,
     onSuccess: () => {
-      void client.invalidateQueries({ queryKey: ['sub-resellers', props.id] })
+      void client.invalidateQueries({
+        queryKey: ['sub-resellers', props.id, props.userId],
+      })
     },
     onError: (e) => handleServerError(e),
   })
@@ -269,7 +271,7 @@ export function DistributorNetwork(props: { id: number }) {
                     #{r.id} ·{' '}
                     {r.pricing_by_model
                       ? `${t('Enabled models')} · ${formatNumber(r.quoted_models?.length ?? 0, locale)}`
-                      : `${t('Default purchase rate')} ${formatNumber((r.rates['*'] ?? 1) * 100, locale)}%`}
+                      : `${t('Default purchase rate')} ${formatPercent((r.rates['*'] ?? 1) * 100)}`}
                   </div>
                 </div>
                 <dl className='grid grow grid-cols-2 gap-3 text-sm tabular-nums'>

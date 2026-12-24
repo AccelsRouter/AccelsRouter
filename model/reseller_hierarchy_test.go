@@ -128,6 +128,28 @@ func TestResellerHierarchy(t *testing.T) {
 				require.NoError(t, db.First(&account, account.Id).Error)
 				assert.EqualValues(t, 12, account.PeriodSpend)
 				assert.EqualValues(t, 12, workspace.PeriodSpend)
+
+				// A counter still sitting on an older period (e.g. after a zero-quota
+				// reservation) ignores refunds for the newer period, enforces the
+				// monthly cap on positive deltas, and rolls forward on valid charges.
+				for _, row := range []any{&workspace, &account} {
+					require.NoError(t, db.Model(row).Updates(map[string]any{"period_key": "202510", "period_spend": 99}).Error)
+				}
+				budget.Delta = -10
+				_, err = RepriceDistributorQuota(0, budget)
+				require.NoError(t, err)
+				budget.Delta = 80
+				_, err = RepriceDistributorQuota(0, budget)
+				require.ErrorIs(t, err, ErrRepriceWorkspace)
+				budget.Delta = 30
+				_, err = RepriceDistributorQuota(0, budget)
+				require.NoError(t, err)
+				require.NoError(t, db.First(&workspace, workspace.Id).Error)
+				require.NoError(t, db.First(&account, account.Id).Error)
+				assert.Equal(t, string(original), account.PeriodKey)
+				assert.EqualValues(t, 30, account.PeriodSpend)
+				assert.Equal(t, string(original), workspace.PeriodKey)
+				assert.EqualValues(t, 30, workspace.PeriodSpend)
 			})
 			assert.Empty(t, changes, "repeated migration altered distributor flags")
 			var migrated SubResellerOffer

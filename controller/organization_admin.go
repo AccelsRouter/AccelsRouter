@@ -6,6 +6,7 @@
 package controller
 
 import (
+	"errors"
 	"fmt"
 	"maps"
 	"slices"
@@ -482,7 +483,7 @@ func AdminCreditOrganization(c *gin.Context) {
 		return
 	}
 	op := req.Op
-	if op == "classify" {
+	if op == model.PlatformAdjustClassify {
 		if err := model.ClassifyLegacyWallet(id, c.GetInt("id"), req.Quota, req.Source, req.Remark); err != nil {
 			distributorFailure(c, err)
 			return
@@ -503,6 +504,10 @@ func AdminCreditOrganization(c *gin.Context) {
 	}
 	delta, err := model.AdjustOrganizationAccount(id, op, req.Quota, c.GetInt("id"), req.TradeNo, req.Remark, req.Source, req.Expected)
 	if err != nil {
+		if errors.Is(err, model.ErrDistributor) {
+			distributorFailure(c, err)
+			return
+		}
 		common.ApiErrorMsg(c, err.Error())
 		return
 	}

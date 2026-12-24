@@ -252,25 +252,25 @@ func mixedTokenRange(expr string, input, output float64, req billingexpr.Request
 }
 
 type tokenCostProbe struct {
-	key              string
-	usage            dto.Usage
-	upstream, retail float64
+	key    string
+	sample billingexpr.TokenParams
+	retail float64
 }
 
-func tokenCostProbes(info *relaycommon.RelayInfo, completion, cache float64) []tokenCostProbe {
+func tokenCostProbes(info *relaycommon.RelayInfo) []tokenCostProbe {
 	pd := info.PriceData
 	return []tokenCostProbe{
-		{"p", dto.Usage{PromptTokens: 1}, 1, 1},
-		{"c", dto.Usage{CompletionTokens: 1}, completion, pd.CompletionRatio},
-		{"cr", dto.Usage{PromptTokens: 1, PromptTokensDetails: dto.InputTokenDetails{CachedTokens: 1}}, cache, pd.CacheRatio},
-		{"cc", dto.Usage{PromptTokens: 1, PromptTokensDetails: dto.InputTokenDetails{CacheWriteTokens: 1}}, 0, pd.CacheCreationRatio},
-		{"cc1h", dto.Usage{UsageSemantic: "anthropic", ClaudeCacheCreation1hTokens: 1, PromptTokensDetails: dto.InputTokenDetails{CachedCreationTokens: 1}}, 0, pd.CacheCreation1hRatio},
-		{"cc12h", dto.Usage{PromptTokens: 1, PromptTokensDetails: dto.InputTokenDetails{CacheWriteTokens: 1, CacheWriteTokensDetails: &dto.CacheWriteTokenDetails{TTL12hTokens: 1}}}, 0, pd.CacheCreation12hRatio},
-		{"img", dto.Usage{PromptTokens: 1, PromptTokensDetails: dto.InputTokenDetails{ImageTokens: 1}}, 0, pd.ImageRatio},
-		{"img_cr", dto.Usage{PromptTokens: 1, PromptTokensDetails: dto.InputTokenDetails{CachedTokens: 1, ImageTokens: 1, CachedTokensDetails: &dto.CachedTokenDetails{ImageTokens: common.GetPointer(1)}}}, cache, pd.CacheRatio},
-		{"img_o", dto.Usage{CompletionTokens: 1, CompletionTokenDetails: dto.OutputTokenDetails{ImageTokens: 1}}, 0, pd.CompletionRatio},
-		{"ai", dto.Usage{PromptTokens: 1, PromptTokensDetails: dto.InputTokenDetails{AudioTokens: 1}}, 0, pd.AudioRatio},
-		{"ao", dto.Usage{CompletionTokens: 1, CompletionTokenDetails: dto.OutputTokenDetails{AudioTokens: 1}}, 0, pd.AudioRatio * pd.AudioCompletionRatio},
+		{"p", billingexpr.TokenParams{Len: 1, P: 1}, 1},
+		{"c", billingexpr.TokenParams{C: 1}, pd.CompletionRatio},
+		{"cr", billingexpr.TokenParams{Len: 1, CR: 1}, pd.CacheRatio},
+		{"cc", billingexpr.TokenParams{Len: 1, CC: 1}, pd.CacheCreationRatio},
+		{"cc1h", billingexpr.TokenParams{Len: 1, CC1h: 1}, pd.CacheCreation1hRatio},
+		{"cc12h", billingexpr.TokenParams{Len: 1, CC12h: 1}, pd.CacheCreation12hRatio},
+		{"img", billingexpr.TokenParams{Len: 1, Img: 1}, pd.ImageRatio},
+		{"img_cr", billingexpr.TokenParams{Len: 1, ImgCR: 1}, pd.CacheRatio},
+		{"img_o", billingexpr.TokenParams{ImgO: 1}, pd.CompletionRatio},
+		{"ai", billingexpr.TokenParams{Len: 1, AI: 1}, pd.AudioRatio},
+		{"ao", billingexpr.TokenParams{AO: 1}, pd.AudioRatio * pd.AudioCompletionRatio},
 	}
 }
 
@@ -287,15 +287,16 @@ func tokenPriceBelow(info *relaycommon.RelayInfo, price map[string]any, scale de
 	if snap != nil {
 		local = billingexpr.UsedVars(snap.ExprString)
 	}
-	for _, probe := range tokenCostProbes(info, completion, cache) {
+	for _, probe := range tokenCostProbes(info) {
 		if probe.key != "p" && probe.key != "c" && !used[probe.key] && !local[probe.key] && probe.key != "cr" {
 			continue
 		}
-		buy := input * 2 * probe.upstream
+		buy := ratioPurchaseCost(probe.sample, input, completion, cache)
 		sell := pd.ModelRatio * 1e6 / common.QuotaPerUnit * probe.retail
-		claude := probe.usage.UsageSemantic == "anthropic"
+		usage := distributorSampleUsage(probe.sample)
+		claude := usage.UsageSemantic == "anthropic"
 		if expr != "" {
-			params := service.BuildTieredTokenParams(&probe.usage, claude, used)
+			params := service.BuildTieredTokenParams(&usage, claude, used)
 			params.Len = float64(info.GetEstimatePromptTokens())
 			v, _, err := billingexpr.RunExprWithRequest(expr, params, req)
 			if err != nil || v < 0 || math.IsNaN(v) || math.IsInf(v, 0) {
@@ -304,7 +305,7 @@ func tokenPriceBelow(info *relaycommon.RelayInfo, price map[string]any, scale de
 			buy = v
 		}
 		if snap != nil {
-			params := service.BuildTieredTokenParams(&probe.usage, claude, local)
+			params := service.BuildTieredTokenParams(&usage, claude, local)
 			params.Len = float64(info.GetEstimatePromptTokens())
 			v, _, err := billingexpr.RunExprWithRequest(snap.ExprString, params, req)
 			if err != nil || math.IsInf(v, 0) || math.IsNaN(v) {
@@ -340,7 +341,7 @@ func tokenPriceBelow(info *relaycommon.RelayInfo, price map[string]any, scale de
 	complete := scenarios.evaluate(prompt, categories, func(p billingexpr.TokenParams) bool {
 		usage := distributorSampleUsage(p)
 		claude := usage.UsageSemantic == "anthropic"
-		cost := input * 2 * (p.P + cache*(p.CR+p.ImgCR) + completion*p.C)
+		cost := ratioPurchaseCost(p, input, completion, cache)
 		sale := pd.ModelRatio * 1e6 / common.QuotaPerUnit * (p.P + pd.CacheRatio*(p.CR+p.ImgCR) + pd.CompletionRatio*(p.C+p.ImgO) +
 			pd.CacheCreationRatio*p.CC + pd.CacheCreation1hRatio*p.CC1h + pd.CacheCreation12hRatio*p.CC12h +
 			pd.ImageRatio*p.Img + pd.AudioRatio*(p.AI+pd.AudioCompletionRatio*p.AO))
@@ -409,7 +410,20 @@ func distributionOutput(info *relaycommon.RelayInfo) (float64, bool, error) {
 	case *dto.OpenAIResponsesRequest:
 		limit = lo.FromPtr(r.MaxOutputTokens)
 	case *dto.ClaudeRequest:
-		limit = max(lo.FromPtr(r.MaxTokens), lo.FromPtr(r.MaxTokensToSample))
+		// The Claude adaptor supplies a real ceiling when max_tokens is omitted.
+		// An explicit zero is a valid cache pre-warm, not an omitted value.
+		limit = lo.FromPtr(r.MaxTokens)
+		if r.MaxTokens == nil {
+			name := info.GetUpstreamModelName()
+			if name == "" {
+				name = lo.CoalesceOrEmpty(r.Model, info.OriginModelName)
+			}
+			limit = uint(max(1, model_setting.GetClaudeSettings().GetDefaultMaxTokens(name)))
+		}
+		limit = max(limit, lo.FromPtr(r.MaxTokensToSample))
+		if limit == 0 {
+			return 0, true, nil
+		}
 	case *dto.GeminiChatRequest:
 		limit = lo.FromPtr(r.GenerationConfig.MaxOutputTokens)
 		n = lo.FromPtrOr(r.GenerationConfig.CandidateCount, 1)
@@ -419,9 +433,6 @@ func distributionOutput(info *relaycommon.RelayInfo) (float64, bool, error) {
 	explicit := limit > 0
 	if limit == 0 {
 		limit = 8192
-		if _, claude := info.Request.(*dto.ClaudeRequest); claude {
-			limit = uint(max(1, model_setting.GetClaudeSettings().GetDefaultMaxTokens(info.OriginModelName)))
-		}
 	}
 	// Bound the combined quantity before multiplication, including default ceilings.
 	if n < 1 || uint(n) > common.MaxQuota/limit {

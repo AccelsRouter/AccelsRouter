@@ -517,7 +517,7 @@ func tryOrgBillingSession(c *gin.Context, relayInfo *relaycommon.RelayInfo, preC
 	if info.OrgStatus != model.OrgStatusActive {
 		return nil, orgAccessDenied(c, i18n.MsgOrgSuspended)
 	}
-	if !model.ModelAllowedBy(info.DistributorModels, relayInfo.OriginModelName, "") {
+	if !model.ModelAllowedBy(info.DistributorModels, relayInfo.OriginModelName, ratio_setting.FormatMatchingModelName(relayInfo.OriginModelName)) {
 		return nil, orgAccessDenied(c, i18n.MsgOrgModelDenied)
 	}
 	if info.WorkspaceStatus == model.OrgStatusSuspended {

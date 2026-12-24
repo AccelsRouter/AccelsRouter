@@ -310,7 +310,10 @@ export function ModelPricingSheetActions(props: {
               <div className='bg-destructive/10 text-destructive rounded-md p-2 text-xs'>
                 {parsed.errors.map((err, idx) => (
                   <div key={idx}>
-                    Row {err.row}: {t(err.message)}
+                    {t('Row {{row}}: {{message}}', {
+                      row: err.row,
+                      message: t(err.message),
+                    })}
                   </div>
                 ))}
               </div>
@@ -346,7 +349,7 @@ export function ModelPricingSheetActions(props: {
                                 : ''
                             }
                           >
-                            {r.percent}%
+                            {formatPercent(Number(r.percent))}
                           </span>
                         ) : (
                           <span className='text-muted-foreground'>

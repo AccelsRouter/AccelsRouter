@@ -72,6 +72,8 @@
     "Below wholesale floor ({{floor}})": "低于批发底价 ({{floor}})",
     "Invalid limit values": "限额数值无效",
     "Skipped / Errors": "跳过 / 错误",
+    "Valid": "有效",
+    "Row {{row}}: {{message}}": "第 {{row}} 行：{{message}}",
     "Enable debug": "开启 Debug",
     "Debug for this API key. It records the field structure of request and response bodies; prompts, message content and credentials are masked, other values are kept, and each record expires after one hour.": "为此 API Key 开启调试。会记录请求与响应报文的字段结构；提示词、消息内容和凭据已脱敏，其余字段值保留，每条记录保留一小时。",
     "Request body structure": "请求报文结构",
