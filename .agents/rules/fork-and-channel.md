@@ -32,7 +32,7 @@ description: "Read before planning or implementing changes, syncing upstream, ad
    - 必须触碰上游既有文件时（如 `router/`、`model/main.go`、`main.go`、`controller/ratio_sync.go`、`plugins/builtin_plugins_test.go`），只在列表/函数末尾做单行注册或最小钩子调用，并标注 `// Fork:` 注释。
    - **严禁**重命名上游文件、无故重构上游代码、调整上游既有分支顺序、修改上游既有函数签名或 struct 既有字段名、类型、标签。
    - 改动台账第 5 节列出的冲突热点时，应说明是追加还是修改既有逻辑。修改既有逻辑须先由人工确认，并遵守上面的改动限制。
-   - 定制标识符、配置键和翻译键沿用已有业务前缀或独立命名空间，避免与上游冲突。
+   - 定制标识符、配置键、Redis 键和后端翻译键统一使用 `custom` 或业务领域前缀，避免硬编码公司/内部代号，也避免与上游命名冲突。
 3. **台账同步更新**：
    - 每次新增、修改或下线定制功能，必须同步更新 `FORK_SYNC.md` 第 6 节「定制改动清单」，记录功能行为、涉及文件与上游文件触点。
 
@@ -46,7 +46,7 @@ description: "Read before planning or implementing changes, syncing upstream, ad
 3. **同步后必做校验**：
    - 检查合并差异确认没有误删 `custom_*` 调用点、插件注册或 `// Fork:` 分支；
    - 按 [AGENTS.md](../../AGENTS.md#backend-rules) 验证受影响的独立 Go 模块。
-   - 合入并推送 `origin/dev` 前，通过根目录 `go build ./...`、全量 `go test ./...`（包含计费、对账、插件路由和分销商/组织回归）和前端生产构建。
+   - 合入并推送 `origin/dev` 前，通过根目录 `go build ./...`、全量 `go test ./...`（包含计费、对账、插件路由和分销商/组织回归），以及对应前端校验（`aurora/` 执行 `bun run build:check` 与相关 `bun test`）。
 
 ---
 
