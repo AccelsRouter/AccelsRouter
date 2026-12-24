@@ -682,9 +682,9 @@ func CompareUpstreamBill(channelId int, entries []UpstreamBillEntry, offsetMinut
 		var lowest, highest float64
 		if priced {
 			lowest, highest, priced = customChannelCost(pricing, customChannelUsage{
-				Requests: s.Requests, PromptTokens: s.PromptTokens, CompletionTokens: s.CompletionTokens,
+				CreatedAt: s.CreatedAt, Requests: s.Requests, PromptTokens: s.PromptTokens, CompletionTokens: s.CompletionTokens,
 				CacheReadTokens: s.CacheReadTokens, UsageUnit: s.UsageUnit, UsageAmount: s.UsageAmount,
-			}, served[i])
+			}, served[i], upstream[i])
 		}
 		if priced {
 			expected[s.ModelName].Lowest += lowest

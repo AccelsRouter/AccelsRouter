@@ -43,9 +43,12 @@ import { getChannels } from '@/features/channels/api'
 import {
   compareAlibabaBill,
   compareBytePlusBill,
+  compareMioRouterBill,
   compareUpstreamBill,
   deleteBytePlusBillCredentials,
+  deleteMioRouterBillCredentials,
   getBytePlusBillCredentials,
+  getMioRouterBillCredentials,
   type UpstreamBillExpected,
   type UpstreamBillReport,
   type UpstreamBillRow,
@@ -55,7 +58,7 @@ import {
 
 const AUTO_ZONE = 'auto'
 
-type BillSource = 'file' | 'byteplus' | 'alibaba'
+type BillSource = 'file' | 'byteplus' | 'alibaba' | 'miorouter'
 
 // The last twelve billing months, newest first, as YYYY-MM.
 const BILL_PERIODS = Array.from({ length: 12 }, (_, i) =>
@@ -528,6 +531,8 @@ export function UpstreamBillDialog(props: {
   const [bpAccessKey, setBpAccessKey] = useState('')
   const [bpSecretKey, setBpSecretKey] = useState('')
   const [bpSaveCreds, setBpSaveCreds] = useState(true)
+  const [mioAccountKey, setMioAccountKey] = useState('')
+  const [mioSaveCreds, setMioSaveCreds] = useState(true)
   const [report, setReport] = useState<UpstreamBillReport | null>(null)
   // What each bill source compares, as the dialog's description.
   const descriptions: Record<BillSource, string> = {
@@ -539,6 +544,9 @@ export function UpstreamBillDialog(props: {
     ),
     alibaba: t(
       'Pull one month of the Model Studio bill over the Alibaba Cloud billing API (one row per model, API key and day, no per-call counts) and compare it with what this channel recorded, per model. Dated snapshots (-YYYY-MM-DD) and -latest fold into the model the bill names; cached input counts as input on both sides. The bill is cut in UTC+8 unless another zone is pinned.'
+    ),
+    miorouter: t(
+      'Pull one month of per-request history over the MioRouter Account API (read-only Account API key, never a model key) and compare it with what this channel recorded, per model. Channel model_mapping, mtree/ prefixes, and Flashvsr casing are normalized before matching. Timestamps are UTC.'
     ),
   }
 
@@ -569,6 +577,20 @@ export function UpstreamBillDialog(props: {
     },
   })
 
+  const savedMioCreds = useQuery({
+    queryKey: ['miorouter-bill-creds', Number(channelId)],
+    queryFn: () => getMioRouterBillCredentials(Number(channelId)),
+    enabled: props.open && source === 'miorouter' && Number(channelId) > 0,
+  })
+  const clearMioCreds = useMutation({
+    mutationFn: () => deleteMioRouterBillCredentials(Number(channelId)),
+    onSuccess: () => {
+      queryClient.invalidateQueries({
+        queryKey: ['miorouter-bill-creds', Number(channelId)],
+      })
+    },
+  })
+
   const mutation = useMutation({
     mutationFn: () => {
       const billZone = zone === AUTO_ZONE ? undefined : Number(zone)
@@ -580,6 +602,11 @@ export function UpstreamBillDialog(props: {
         })
       if (source === 'alibaba')
         return compareAlibabaBill(Number(channelId), period, scope, billZone)
+      if (source === 'miorouter')
+        return compareMioRouterBill(Number(channelId), period, billZone, {
+          accountApiKey: mioAccountKey,
+          saveCredentials: mioSaveCreds,
+        })
       return compareUpstreamBill(Number(channelId), file as File, billZone)
     },
     onSuccess: (data) => {
@@ -594,6 +621,12 @@ export function UpstreamBillDialog(props: {
         setBpSecretKey('')
         queryClient.invalidateQueries({
           queryKey: ['byteplus-bill-creds', Number(channelId)],
+        })
+      }
+      if (source === 'miorouter' && mioSaveCreds && mioAccountKey.trim()) {
+        setMioAccountKey('')
+        queryClient.invalidateQueries({
+          queryKey: ['miorouter-bill-creds', Number(channelId)],
         })
       }
     },
@@ -651,6 +684,9 @@ export function UpstreamBillDialog(props: {
             <NativeSelectOption value='alibaba'>
               {t('Alibaba Cloud Model Studio billing API')}
             </NativeSelectOption>
+            <NativeSelectOption value='miorouter'>
+              {t('MioRouter Account API')}
+            </NativeSelectOption>
           </NativeSelect>
         </Field>
         <Field>
@@ -690,25 +726,72 @@ export function UpstreamBillDialog(props: {
                 ))}
               </NativeSelect>
             </Field>
-            <Field>
-              <FieldLabel htmlFor='upstream-bill-scope'>
-                {t('Bill scope')}
-              </FieldLabel>
-              <NativeSelect
-                id='upstream-bill-scope'
-                value={scope}
-                onChange={(e) => setScope(e.target.value as UpstreamBillScope)}
-              >
-                <NativeSelectOption value='channel_key'>
-                  {t("This channel's API key only")}
-                </NativeSelectOption>
-                <NativeSelectOption value='account'>
-                  {source === 'alibaba'
-                    ? t('Whole Alibaba Cloud account')
-                    : t('Whole BytePlus account')}
-                </NativeSelectOption>
-              </NativeSelect>
-            </Field>
+            {source !== 'miorouter' && (
+              <Field>
+                <FieldLabel htmlFor='upstream-bill-scope'>
+                  {t('Bill scope')}
+                </FieldLabel>
+                <NativeSelect
+                  id='upstream-bill-scope'
+                  value={scope}
+                  onChange={(e) => setScope(e.target.value as UpstreamBillScope)}
+                >
+                  <NativeSelectOption value='channel_key'>
+                    {t("This channel's API key only")}
+                  </NativeSelectOption>
+                  <NativeSelectOption value='account'>
+                    {source === 'alibaba'
+                      ? t('Whole Alibaba Cloud account')
+                      : t('Whole BytePlus account')}
+                  </NativeSelectOption>
+                </NativeSelect>
+              </Field>
+            )}
+            {source === 'miorouter' && Number(channelId) > 0 && (
+              <div className='border-border/60 bg-muted/20 flex flex-col gap-2.5 rounded-md border p-3 sm:col-span-2'>
+                <div className='flex flex-wrap items-center justify-between gap-2 text-xs'>
+                  <span className='font-medium'>
+                    {t('MioRouter Account API Key (read-only)')}
+                  </span>
+                  {savedMioCreds.data?.configured ? (
+                    <div className='flex items-center gap-2'>
+                      <span className='text-muted-foreground font-mono'>
+                        {t('Saved for this channel')}:{' '}
+                        {savedMioCreds.data.key_hint}
+                      </span>
+                      <Button
+                        type='button'
+                        size='sm'
+                        variant='ghost'
+                        className='h-6 px-2 text-xs'
+                        disabled={clearMioCreds.isPending}
+                        onClick={() => clearMioCreds.mutate()}
+                      >
+                        {t('Clear')}
+                      </Button>
+                    </div>
+                  ) : (
+                    <span className='text-muted-foreground'>
+                      {t('Create under API Keys → Account API Keys')}
+                    </span>
+                  )}
+                </div>
+                <Input
+                  type='password'
+                  value={mioAccountKey}
+                  onChange={(e) => setMioAccountKey(e.target.value)}
+                  placeholder={t('Account API Key')}
+                  className='h-8 font-mono text-xs'
+                />
+                <label className='text-muted-foreground flex items-center gap-2 text-xs'>
+                  <Checkbox
+                    checked={mioSaveCreds}
+                    onCheckedChange={(v) => setMioSaveCreds(Boolean(v))}
+                  />
+                  {t('Save credentials for this channel')}
+                </label>
+              </div>
+            )}
             {source === 'byteplus' && Number(channelId) > 0 && (
               <div className='border-border/60 bg-muted/20 flex flex-col gap-2.5 rounded-md border p-3 sm:col-span-2'>
                 <div className='flex flex-wrap items-center justify-between gap-2 text-xs'>

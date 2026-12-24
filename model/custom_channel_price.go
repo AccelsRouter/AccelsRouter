@@ -8,6 +8,7 @@ import (
 	"slices"
 	"sort"
 	"strconv"
+	"time"
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/pkg/billingexpr"
@@ -103,6 +104,7 @@ func customChannelPriceAt(history []CustomChannelPrice, at int64) (price CustomC
 
 // customChannelUsage is what a channel recorded for one model in one hour.
 type customChannelUsage struct {
+	CreatedAt        int64
 	Requests         int64
 	PromptTokens     int64
 	CompletionTokens int64
@@ -139,7 +141,7 @@ func PurchaseTokenRatios(pricing map[string]any) (completion, cache float64) {
 // taken as part of the recorded input, and an input or an output that may be
 // images at their own price ranges from none of it to all of it. ok is false
 // for a price that cannot be applied to the record at all.
-func customChannelCost(pricing map[string]any, usage customChannelUsage, name string) (lowest, highest float64, ok bool) {
+func customChannelCost(pricing map[string]any, usage customChannelUsage, name string, upstreamNames ...string) (lowest, highest float64, ok bool) {
 	number := func(key string) (float64, bool) {
 		value, exists := pricing[key].(float64)
 		return value, exists && !math.IsNaN(value) && !math.IsInf(value, 0) && value >= 0
@@ -160,8 +162,12 @@ func customChannelCost(pricing map[string]any, usage customChannelUsage, name st
 		cost := input * (float64(fresh) + float64(usage.CacheReadTokens)*cache + float64(usage.CompletionTokens)*completion)
 		return cost, cost, true
 	}
+	var evalTime time.Time
+	if usage.CreatedAt > 0 {
+		evalTime = time.Unix(usage.CreatedAt, 0).UTC()
+	}
 	run := func(params billingexpr.TokenParams, facts map[string]any) (float64, bool) {
-		result, _, err := billingexpr.RunExprWithRequest(expression, params, billingexpr.RequestInput{Usage: facts})
+		result, _, err := billingexpr.RunExprWithRequest(expression, params, billingexpr.RequestInput{Usage: facts, Now: evalTime})
 		return result, err == nil && !math.IsNaN(result) && !math.IsInf(result, 0) && result >= 0
 	}
 	var costs []float64
@@ -171,14 +177,28 @@ func customChannelCost(pricing map[string]any, usage customChannelUsage, name st
 			return 0, 0, false
 		}
 		// Every value of the conditions the plugin serving the model declares.
+		// Prefer the mapped upstream model name when model_mapping aliases one
+		// plugin's model to another (e.g. wan3.0-video -> Berry1.0).
 		conditions := []map[string]any{{fact: float64(usage.UsageAmount)}}
 		generation := jsplugin.DefaultRegistry.Generation()
 		var schema map[string]jsplugin.UsageFieldSchema
-		if plugin, served := generation.GetByModel(name); served {
-			schema, _ = plugin.Meta.UsageForModel(name)
-		} else if target, aliased := ResolveTaskModelAlias(generation, name); aliased {
-			if plugin, served := generation.Get(target.PluginKey); served {
-				schema, _ = plugin.Meta.UsageForModel(target.Declared)
+		candidates := append(upstreamNames, name)
+		for _, candidate := range candidates {
+			if candidate == "" {
+				continue
+			}
+			if plugin, served := generation.GetByModel(candidate); served {
+				schema, _ = plugin.Meta.UsageForModel(candidate)
+				if len(schema) > 0 {
+					break
+				}
+			} else if target, aliased := ResolveTaskModelAlias(generation, candidate); aliased {
+				if plugin, served := generation.Get(target.PluginKey); served {
+					schema, _ = plugin.Meta.UsageForModel(target.Declared)
+					if len(schema) > 0 {
+						break
+					}
+				}
 			}
 		}
 		for _, key := range slices.Sorted(maps.Keys(schema)) {

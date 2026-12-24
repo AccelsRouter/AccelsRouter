@@ -156,8 +156,8 @@ export type UpstreamBillReport = {
   // Empty for an uploaded bill.
   bill_scope: string
   bill_split_items: string[] | null
-  // The API the bill was pulled from ('byteplus', 'alibaba'); empty for an
-  // uploaded bill.
+  // The API the bill was pulled from ('byteplus', 'alibaba', 'miorouter');
+  // empty for an uploaded bill.
   bill_source: string
   rows: UpstreamBillRow[]
   ours: UpstreamBillSide
@@ -299,6 +299,59 @@ export async function compareAlibabaBill(
       period,
       scope,
       bill_tz_offset: billTzOffset ?? null,
+    },
+    { timeout: 150_000 }
+  )
+  if (!res.data?.success || !res.data.data)
+    throw new Error(res.data?.message || 'Failed to compare the bill')
+  return res.data.data
+}
+
+export type MioRouterBillCredentialsStatus = {
+  configured: boolean
+  key_hint: string
+}
+
+export async function getMioRouterBillCredentials(
+  channelId: number
+): Promise<MioRouterBillCredentialsStatus> {
+  const res = await api.get<ApiResp<MioRouterBillCredentialsStatus>>(
+    `/api/admin/reconciliation/miorouter-credentials?channel_id=${channelId}`
+  )
+  if (!res.data?.success || !res.data.data)
+    throw new Error(
+      res.data?.message || 'Failed to load MioRouter channel credentials'
+    )
+  return res.data.data
+}
+
+export async function deleteMioRouterBillCredentials(
+  channelId: number
+): Promise<void> {
+  const res = await api.delete<ApiResp<{ configured: boolean }>>(
+    `/api/admin/reconciliation/miorouter-credentials?channel_id=${channelId}`
+  )
+  if (!res.data?.success) {
+    throw new Error(
+      res.data?.message || 'Failed to clear MioRouter channel credentials'
+    )
+  }
+}
+
+export async function compareMioRouterBill(
+  channelId: number,
+  period: string,
+  billTzOffset?: number,
+  credentials?: { accountApiKey?: string; saveCredentials?: boolean }
+): Promise<UpstreamBillReport> {
+  const res = await api.post<ApiResp<UpstreamBillReport>>(
+    `/api/admin/reconciliation/miorouter-bill${rangeQuery()}`,
+    {
+      channel_id: channelId,
+      period,
+      bill_tz_offset: billTzOffset ?? null,
+      account_api_key: credentials?.accountApiKey?.trim() || undefined,
+      save_credentials: credentials?.saveCredentials || undefined,
     },
     { timeout: 150_000 }
   )
