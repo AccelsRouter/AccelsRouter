@@ -44,5 +44,6 @@ export const DEFAULT_FAMILIES: GeoBlockFamily[] = [
 
 export const DEFAULT_GEO_BLOCK_SETTINGS: GeoBlockPageSettings = {
   'geo_block.enabled': false,
+  'geo_block.block_all_models': false,
   'geo_block.families': JSON.stringify(DEFAULT_FAMILIES),
 }

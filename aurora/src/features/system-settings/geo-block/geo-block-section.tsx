@@ -87,17 +87,34 @@ export function GeoBlockSection({ defaultValues }: GeoBlockSectionProps) {
   }, [defaultValues])
 
   const initialEnabled = defaultValues['geo_block.enabled']
+  const initialBlockAllModels = defaultValues['geo_block.block_all_models']
 
   const [enabled, setEnabled] = useState(initialEnabled)
+  const [blockAllModels, setBlockAllModels] = useState(initialBlockAllModels)
   const [families, setFamilies] = useState<GeoBlockFamily[]>(initialFamilies)
 
   useEffect(() => {
     setEnabled(initialEnabled)
+    setBlockAllModels(initialBlockAllModels)
     setFamilies(initialFamilies)
-  }, [initialEnabled, initialFamilies])
+  }, [initialEnabled, initialBlockAllModels, initialFamilies])
+
+  const allBlockedCountries = useMemo(() => {
+    const unique = new Set<string>()
+    for (const family of families) {
+      for (const code of family.blocked_countries) {
+        const normalized = code.trim().toUpperCase()
+        if (normalized.length === 2) {
+          unique.add(normalized)
+        }
+      }
+    }
+    return Array.from(unique).sort()
+  }, [families])
 
   const isDirty =
     enabled !== initialEnabled ||
+    blockAllModels !== initialBlockAllModels ||
     !isFamiliesEqual(
       families.map(normalizeFamily),
       initialFamilies.map(normalizeFamily)
@@ -155,6 +172,14 @@ export function GeoBlockSection({ defaultValues }: GeoBlockSectionProps) {
         })
       )
     }
+    if (blockAllModels !== initialBlockAllModels) {
+      updates.push(
+        updateOption.mutateAsync({
+          key: 'geo_block.block_all_models',
+          value: blockAllModels ? 'true' : 'false',
+        })
+      )
+    }
     if (serializedFamilies !== serializedInitial) {
       updates.push(
         updateOption.mutateAsync({
@@ -171,6 +196,7 @@ export function GeoBlockSection({ defaultValues }: GeoBlockSectionProps) {
 
   const onReset = () => {
     setEnabled(initialEnabled)
+    setBlockAllModels(initialBlockAllModels)
     setFamilies(initialFamilies)
   }
 
@@ -198,6 +224,46 @@ export function GeoBlockSection({ defaultValues }: GeoBlockSectionProps) {
             </p>
           </div>
           <Switch checked={enabled} onCheckedChange={setEnabled} />
+        </div>
+
+        <div className='border-border/60 bg-muted/30 flex items-start justify-between gap-4 rounded-md border p-4'>
+          <div className='flex flex-col gap-1.5'>
+            <Label className='text-sm font-medium'>
+              {t('Block all models for listed countries')}
+            </Label>
+            <p className='text-muted-foreground text-xs leading-5'>
+              {t(
+                'When enabled, all model requests from any country listed in the families below will be refused with a 403 response, even if the model does not match a family prefix.'
+              )}
+            </p>
+            {allBlockedCountries.length > 0 ? (
+              <div className='text-muted-foreground flex flex-wrap gap-1.5 pt-0.5 text-xs'>
+                {allBlockedCountries.map((code) => {
+                  const known = getCountryByCode(code)
+                  return (
+                    <span
+                      key={code}
+                      className={
+                        'bg-background rounded px-2 py-0.5 ' +
+                        (known ? '' : 'text-amber-600')
+                      }
+                    >
+                      {known ? formatCountry(code) : `⚠️ ${code}`}
+                    </span>
+                  )
+                })}
+              </div>
+            ) : (
+              <p className='text-muted-foreground text-xs'>
+                {t('No blocked countries configured in any family yet.')}
+              </p>
+            )}
+          </div>
+          <Switch
+            checked={blockAllModels}
+            onCheckedChange={setBlockAllModels}
+            disabled={!enabled}
+          />
         </div>
 
         {enabled && families.length === 0 && (
