@@ -95,7 +95,7 @@ func ExportModelPricingSheet(c *gin.Context) {
 		if raw := strings.TrimSpace(r.Ratio); raw != "" {
 			value, ok := sheetRatePercent(raw, false)
 			if !ok {
-				common.ApiErrorMsg(c, "Enter a whole percentage from 1 to 200")
+				common.ApiErrorT(c, "Enter a whole percentage from 1 to 200")
 				return
 			}
 			percent = strconv.Itoa(value) + "%"

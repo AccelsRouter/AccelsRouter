@@ -18,7 +18,7 @@ description: "Read before planning or implementing changes, syncing upstream, ad
 - **`prd`（生产环境分支）**：
   - **禁止直接在 `prd` 上修改代码**，只能从已验证的 `dev` 分支合并（先同步 `origin/prd`，再执行 `git merge --no-ff dev`）。
   - **合并 `prd` 并推送附注标签 `prd-v<N>`（`git tag -a prd-v<N> -m "..."`）会触发生产环境更新**；未经用户明确指令，AI 严禁推送 `prd` 或创建/推送 `prd-v*` tag。
-- **提交规范**：所有本项目定制提交的 commit message 必须以 `[wspn-custom]` 开头；严禁对共享分支执行 `git rebase`、`git reset --hard` 或 `git push --force`。
+- **提交规范**：所有本项目定制提交的 commit message 必须以 `[custom]` 开头；严禁对共享分支执行 `git rebase`、`git reset --hard` 或 `git push --force`。
 
 ---
 

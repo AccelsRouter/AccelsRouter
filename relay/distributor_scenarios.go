@@ -178,6 +178,13 @@ func (s priceScenarios) evaluate(input float64, used map[string]bool, visit func
 	return s.complete
 }
 
+// Ratio tariffs charge all fresh input (including cache writes), cached
+// reads and all output, regardless of the retail expression's modalities.
+func ratioPurchaseCost(p billingexpr.TokenParams, input, completion, cache float64) float64 {
+	cached := p.CR + p.ImgCR
+	return input * 2 * (p.Len - cached + cache*cached + completion*(p.C+p.ImgO+p.AO))
+}
+
 // Reconstruct one physical usage sample so each tariff can independently
 // fold unpriced categories back into text, exactly as at settlement.
 func distributorSampleUsage(p billingexpr.TokenParams) dto.Usage {

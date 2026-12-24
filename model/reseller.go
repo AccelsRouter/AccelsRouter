@@ -175,7 +175,13 @@ func PurchaseResellerCredit(resellerOrgId, userId, quota, cost int, tradeNo, rem
 			return errors.New("个人余额不足")
 		}
 		cred := tx.Model(&Organization{}).Where("id = ? AND type = ? AND status = ? AND parent_reseller_id = 0 AND wallet_quota = 0 AND platform_quota = 0 AND direct_quota <= ?", resellerOrgId, OrgTypeReseller, OrgStatusActive, common.MaxWalletQuota-quota).
-			Updates(map[string]any{"direct_wallet": true, "platform_wallet": false, "direct_quota": gorm.Expr("direct_quota + ?", quota), "config_version": gorm.Expr("config_version + 1")})
+			Updates(map[string]any{
+				"direct_wallet":   true,
+				"platform_wallet": false,
+				"direct_quota":    gorm.Expr("direct_quota + ?", quota),
+				"config_version":  gorm.Expr("config_version + 1"),
+				"updated_time":    common.GetTimestamp(),
+			})
 		if cred.Error != nil {
 			return cred.Error
 		}

@@ -103,7 +103,6 @@ export function ResellerTopUpDialog({
                 value={dollars}
                 disabled={mutation.isPending}
                 onChange={(e) => {
-                  queryClient.invalidateQueries({ queryKey: ['sub-resellers'] })
                   setRequest(uuid())
                   setDollars(e.target.value)
                 }}

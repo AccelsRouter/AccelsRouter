@@ -547,6 +547,20 @@ func (b RepriceBudget) adjustCounter(q *gorm.DB, period BudgetPeriod, workspace 
 	if row.PeriodKey > string(period) {
 		return nil
 	}
+	if row.PeriodKey < string(period) {
+		if b.Delta <= 0 {
+			return nil
+		}
+		q = q.Where("period_key = ?", row.PeriodKey).Where("monthly_budget = 0 OR ? <= monthly_budget", b.Delta)
+		result := q.Updates(map[string]any{"period_key": string(period), "period_spend": b.Delta})
+		if result.Error != nil {
+			return result.Error
+		}
+		if result.RowsAffected != 1 {
+			return denied
+		}
+		return nil
+	}
 	q = q.Where("period_key = ?", period)
 	if b.Delta > 0 {
 		q = q.Where("monthly_budget = 0 OR period_spend + ? <= monthly_budget", b.Delta)

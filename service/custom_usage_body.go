@@ -19,7 +19,7 @@ import (
 
 const (
 	// Do not serve records produced by the previous masking policy.
-	usageBodyCachePrefix = "wspn:usage-body:v3:"
+	usageBodyCachePrefix = "custom:usage-body:v3:"
 	usageBodyLimit       = 2 << 20
 	usageBodyTTL         = time.Hour
 	usageBodySlots       = 512

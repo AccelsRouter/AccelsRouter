@@ -957,9 +957,10 @@ func PlatformCreditOrg(orgId, quota, operatorId int, tradeNo, remark string) err
 }
 
 const (
-	PlatformAdjustAdd    = "add"    // wallet += amount (purchase row)
-	PlatformAdjustReduce = "reduce" // wallet -= amount, never below zero (debit row)
-	PlatformAdjustSet    = "set"    // wallet = amount (purchase or debit row for the difference)
+	PlatformAdjustAdd      = "add"      // wallet += amount (purchase row)
+	PlatformAdjustReduce   = "reduce"   // wallet -= amount, never below zero (debit row)
+	PlatformAdjustSet      = "set"      // wallet = amount (purchase or debit row for the difference)
+	PlatformAdjustClassify = "classify" // classify legacy balance into direct/credit without changing amount
 )
 
 // PlatformAdjustOrg is the admin's wallet adjustment: add, reduce, or set the

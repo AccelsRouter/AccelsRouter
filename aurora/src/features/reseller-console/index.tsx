@@ -300,7 +300,9 @@ export function ResellerConsole(props: { initialTab?: string }) {
                 />
               </div>
             )}
-            {tab === 'network' && <DistributorNetwork id={self.id} />}
+            {tab === 'network' && (
+              <DistributorNetwork id={self.id} userId={user?.id} />
+            )}
             {tab === 'keys' && (
               <OrgKeysPanel
                 api={resellerKeysApi}

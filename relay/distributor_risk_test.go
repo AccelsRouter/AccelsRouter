@@ -54,6 +54,62 @@ func TestDistributorPriceScenarios(t *testing.T) {
 	}
 }
 
+func TestDistributorMixedTokenPurchase(t *testing.T) {
+	info := &relaycommon.RelayInfo{ResellerOrgId: 2, OrgWholesaleRatio: 1}
+	info.PriceData.GroupRatioInfo.GroupRatio = 1
+	info.SetEstimatePromptTokens(1000)
+	info.Request = &dto.GeneralOpenAIRequest{MaxTokens: common.GetPointer(uint(100))}
+	price := map[string]any{"model_ratio": 1.0, "completion_ratio": 2.0, "cache_ratio": .25}
+	for _, tc := range []struct {
+		expr string
+		loss bool
+	}{
+		{`tier("image",p*2+c*4+img)`, true},
+		{`tier("audio",p*2+c*4+ai)`, true},
+		{`tier("image out",p*2+c*4+img_o*3)`, true},
+		{`tier("audio out",p*2+c*4+ao*3)`, true},
+		{`tier("write",p*2+c*4+cc)`, true},
+		{`c > 50 ? tier("many",p*2+c*4+img) : tier("few",p*2+c*4+img*2)`, true},
+		{`tier("even",p*2+c*4+img*2+ai*2+ao*4+img_o*4+cr*0.5+img_cr*0.5)`, false},
+	} {
+		info.TieredBillingSnapshot = &billingexpr.BillingSnapshot{ExprString: tc.expr}
+		below, known := belowPurchasePrice(info, price)
+		assert.True(t, known, tc.expr)
+		assert.Equal(t, tc.loss, below, tc.expr)
+	}
+}
+
+func TestDistributorClaudeDefaultOutput(t *testing.T) {
+	info := &relaycommon.RelayInfo{ResellerOrgId: 2, OrgWholesaleRatio: 1, OriginModelName: "claude-3-5-sonnet"}
+	info.PriceData.GroupRatioInfo.GroupRatio = 1
+	info.PriceData.UsePrice = true
+	info.SetEstimatePromptTokens(1000)
+	for _, price := range []map[string]any{
+		{"model_ratio": 1.0},
+		{"billing_mode": "tiered_expr", "billing_expr": `tier("base",p*2+c*2)`},
+	} {
+		info.Request = &dto.ClaudeRequest{}
+		info.PriceData.ModelPrice = .0021
+		below, known := belowPurchasePrice(info, price)
+		assert.True(t, known)
+		assert.True(t, below)
+		info.PriceData.ModelPrice = .1
+		below, known = belowPurchasePrice(info, price)
+		assert.True(t, known)
+		assert.False(t, below)
+		info.Request = &dto.ClaudeRequest{MaxTokens: common.GetPointer(uint(0))}
+		info.PriceData.ModelPrice = .002
+		below, known = belowPurchasePrice(info, price)
+		assert.True(t, known)
+		assert.False(t, below)
+		info.Request = &dto.ClaudeRequest{MaxTokens: common.GetPointer(uint(10))}
+		info.PriceData.ModelPrice = .0021
+		below, known = belowPurchasePrice(info, price)
+		assert.True(t, known)
+		assert.False(t, below)
+	}
+}
+
 func TestDistributorPriceUncertainty(t *testing.T) {
 	info := &relaycommon.RelayInfo{ResellerOrgId: 2, OrgWholesaleRatio: 1}
 	info.PriceData.GroupRatioInfo.GroupRatio = 1
