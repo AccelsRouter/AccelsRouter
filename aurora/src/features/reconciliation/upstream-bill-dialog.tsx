@@ -111,6 +111,7 @@ function BillCost(props: {
   cost: number
   payable: number | null
   rate: number
+  nativeUsd?: boolean
   money: (n: number) => string
 }) {
   const { t } = useTranslation()
@@ -124,6 +125,13 @@ function BillCost(props: {
     return (
       <span className='inline-flex flex-col items-end tabular-nums'>
         <span>{props.money(props.cost)}</span>
+        {payable}
+      </span>
+    )
+  if (props.nativeUsd)
+    return (
+      <span className='inline-flex flex-col items-end tabular-nums'>
+        <span>${props.money(props.cost / props.rate)}</span>
         {payable}
       </span>
     )
@@ -167,7 +175,10 @@ function ExpectedCost(props: {
     props.billed !== null &&
     (props.billed < expected.lowest * 0.99 - 0.01 ||
       props.billed > expected.highest * 1.01 + 0.01)
-  const margin = props.revenue - expected.highest
+  const margin =
+    props.billed !== null
+      ? props.revenue - props.billed
+      : props.revenue - expected.highest
   const notes = (expected.prices ?? []).map((price) => {
     let values: Record<string, unknown>
     try {
@@ -229,7 +240,9 @@ function splitOrNull(s: UpstreamBillSide, n: number): number | null {
 
 function ComparisonTable(props: { report: UpstreamBillReport; rate: number }) {
   const { t } = useTranslation()
-  const { report, rate } = props
+  const { report } = props
+  const nativeUsd = props.rate <= 0 && report.bill_source === 'miorouter'
+  const rate = props.rate > 0 ? props.rate : nativeUsd ? 1 : 0
   const usd = (q: number) =>
     formatQuotaWithCurrency(q, { digitsLarge: 4, digitsSmall: 6 })
   // Avoid a "-0.0000" when the difference rounds away.
@@ -379,6 +392,7 @@ function ComparisonTable(props: { report: UpstreamBillReport; rate: number }) {
                     cost={r.bill.cost}
                     payable={report.bill_payable_known ? r.bill.payable : null}
                     rate={rate}
+                    nativeUsd={nativeUsd}
                     money={money}
                   />
                 </td>
@@ -436,6 +450,7 @@ function ComparisonTable(props: { report: UpstreamBillReport; rate: number }) {
                 cost={report.bill.cost}
                 payable={report.bill_payable_known ? report.bill.payable : null}
                 rate={rate}
+                nativeUsd={nativeUsd}
                 money={money}
               />
             </td>
