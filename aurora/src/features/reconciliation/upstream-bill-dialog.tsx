@@ -147,8 +147,10 @@ function BillCost(props: {
 }
 
 /* What the upstream should have billed: our usage at the prices recorded for
-the channel, as one amount or a range, with our margin over it underneath.
-Red when the bill falls outside it by more than a cent and one percent. */
+the channel, as one amount or a range. Red only when the bill exceeds the upper
+bound by more than a cent and one percent (charging less than list price is a
+discount, not an error). When the USD bill is unknown, shows a conservative
+margin estimate against the upper bound underneath. */
 function ExpectedCost(props: {
   expected: UpstreamBillExpected | undefined
   revenue: number
@@ -171,14 +173,9 @@ function ExpectedCost(props: {
   const amount = exact
     ? `$${props.money(expected.lowest)}`
     : `$${props.money(expected.lowest)} ~ $${props.money(expected.highest)}`
-  const off =
-    props.billed !== null &&
-    (props.billed < expected.lowest * 0.99 - 0.01 ||
-      props.billed > expected.highest * 1.01 + 0.01)
-  const margin =
-    props.billed !== null
-      ? props.revenue - props.billed
-      : props.revenue - expected.highest
+  const overcharged =
+    props.billed !== null && props.billed > expected.highest * 1.01 + 0.01
+  const estimateMargin = props.revenue - expected.highest
   const notes = (expected.prices ?? []).map((price) => {
     let values: Record<string, unknown>
     try {
@@ -209,12 +206,14 @@ function ExpectedCost(props: {
       className='inline-flex flex-col items-end tabular-nums'
       title={notes.join('\n')}
     >
-      <span className={off ? 'text-destructive' : ''}>{amount}</span>
-      <span
-        className={`text-[11px] ${margin < -0.00005 ? 'text-destructive' : 'text-muted-foreground'}`}
-      >
-        {t('margin')} {props.money(margin)}
-      </span>
+      <span className={overcharged ? 'text-destructive' : ''}>{amount}</span>
+      {props.billed === null && (
+        <span
+          className={`text-[11px] ${estimateMargin < -0.00005 ? 'text-destructive' : 'text-muted-foreground'}`}
+        >
+          {t('margin')} {props.money(estimateMargin)}
+        </span>
+      )}
     </span>
   )
 }
@@ -247,6 +246,8 @@ function ComparisonTable(props: { report: UpstreamBillReport; rate: number }) {
     formatQuotaWithCurrency(q, { digitsLarge: 4, digitsSmall: 6 })
   // Avoid a "-0.0000" when the difference rounds away.
   const money = (n: number) => (Math.abs(n) < 0.00005 ? 0 : n).toFixed(4)
+  const totalProfit =
+    rate > 0 ? usdFromQuota(report.ours.quota) - report.bill.cost / rate : 0
   return (
     <div className='border-border/60 max-h-[420px] overflow-auto rounded-md border'>
       <table className='w-full text-sm'>
@@ -274,7 +275,7 @@ function ComparisonTable(props: { report: UpstreamBillReport; rate: number }) {
             </th>
             {rate > 0 && (
               <th className='px-3 py-2 text-right font-medium'>
-                {t('Diff')} (USD)
+                {t('Profit')} (USD)
               </th>
             )}
           </tr>
@@ -398,8 +399,15 @@ function ComparisonTable(props: { report: UpstreamBillReport; rate: number }) {
                 </td>
                 {rate > 0 && (
                   <td
-                    className={`px-3 py-2 text-right tabular-nums ${Math.abs(diff) >= 0.01 ? 'text-destructive' : ''}`}
+                    className={`px-3 py-2 text-right tabular-nums ${
+                      diff < -0.00005
+                        ? 'text-destructive'
+                        : diff > 0.00005
+                          ? 'text-emerald-600 dark:text-emerald-400'
+                          : ''
+                    }`}
                   >
+                    {diff > 0.00005 ? '+' : ''}
                     {money(diff)}
                   </td>
                 )}
@@ -455,10 +463,17 @@ function ComparisonTable(props: { report: UpstreamBillReport; rate: number }) {
               />
             </td>
             {rate > 0 && (
-              <td className='px-3 py-2 text-right tabular-nums'>
-                {money(
-                  usdFromQuota(report.ours.quota) - report.bill.cost / rate
-                )}
+              <td
+                className={`px-3 py-2 text-right tabular-nums ${
+                  totalProfit < -0.00005
+                    ? 'text-destructive'
+                    : totalProfit > 0.00005
+                      ? 'text-emerald-600 dark:text-emerald-400'
+                      : ''
+                }`}
+              >
+                {totalProfit > 0.00005 ? '+' : ''}
+                {money(totalProfit)}
               </td>
             )}
           </tr>
@@ -980,7 +995,7 @@ export function UpstreamBillDialog(props: {
               "Each cell shows our figure above the bill's; red where they differ. Task models compare requests and cost only."
             )}{' '}
             {t(
-              'Expected cost is our usage at the prices recorded daily for this channel, with our margin over it; it is a range where a price depends on what the hourly usage does not keep, and red where the bill falls outside it.'
+              'Expected cost is our usage at the prices recorded daily for this channel (a range when a price depends on what the hourly usage does not keep); red only when the bill exceeds it. Profit is Ours minus Bill.'
             )}
             {!hasSplit(report.ours) &&
               ' ' +

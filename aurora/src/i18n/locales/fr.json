@@ -874,7 +874,7 @@
     "{{n}} requests fell in hours without a recorded price.": "{{n}} requêtes tombent dans des heures sans prix enregistré.",
     "margin": "marge",
     "Expected cost": "Coût attendu",
-    "Expected cost is our usage at the prices recorded daily for this channel, with our margin over it; it is a range where a price depends on what the hourly usage does not keep, and red where the bill falls outside it.": "Le coût attendu est notre usage aux prix enregistrés chaque jour pour ce canal, avec notre marge au-dessus ; c'est une fourchette lorsqu'un prix dépend de ce que l'usage horaire ne conserve pas, et il est en rouge lorsque la facture en sort.",
+    "Expected cost is our usage at the prices recorded daily for this channel (a range when a price depends on what the hourly usage does not keep); red only when the bill exceeds it. Profit is Ours minus Bill.": "Le coût attendu est notre usage aux prix enregistrés chaque jour pour ce canal (une fourchette lorsqu'un prix dépend de ce que l'usage horaire ne conserve pas) ; rouge uniquement lorsque la facture le dépasse. Le bénéfice correspond à Notre montant moins la Facture.",
     "The current price charges nothing": "Le prix actuel ne facture rien",
     "Vendor prices listed in CNY": "Prix fournisseurs affichés en CNY",
     "Volcengine Ark and Tencent Cloud list their prices in CNY. Enter how many CNY one USD buys to convert them; without it those prices are not read. Refresh the vendor prices below after changing it.": "Volcengine Ark et Tencent Cloud affichent leurs prix en CNY. Indiquez combien de CNY vaut un USD pour les convertir ; sans cela ces prix ne sont pas lus. Actualisez les prix fournisseurs ci-dessous après modification.",

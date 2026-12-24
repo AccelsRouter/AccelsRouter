@@ -1218,7 +1218,7 @@
     "{{n}} requests fell in hours without a recorded price.": "{{n}} 次請求所在的小時沒有記錄到價格。",
     "margin": "毛利",
     "Expected cost": "應付成本",
-    "Expected cost is our usage at the prices recorded daily for this channel, with our margin over it; it is a range where a price depends on what the hourly usage does not keep, and red where the bill falls outside it.": "應付成本是我方用量按該渠道每日記錄的進價算出的金額，下方是相對它的毛利；價格取決於小時用量裡沒有保留的資訊時顯示為區間，賬單落在區間之外時標紅。",
+    "Expected cost is our usage at the prices recorded daily for this channel (a range when a price depends on what the hourly usage does not keep); red only when the bill exceeds it. Profit is Ours minus Bill.": "應付成本是我方用量按該渠道每日記錄的刊例進價算出的金額（價格取決於小時用量裡沒有保留的資訊時顯示為區間）；僅當賬單高於上限時標紅（低於刊例價表示有折扣）。毛利 = 我們扣除 − 賬單。",
     "The current price charges nothing": "當前價格的收費為 0",
     "Vendor prices listed in CNY": "以人民幣標價的廠商價格",
     "Volcengine Ark and Tencent Cloud list their prices in CNY. Enter how many CNY one USD buys to convert them; without it those prices are not read. Refresh the vendor prices below after changing it.": "火山方舟和騰訊雲以人民幣標價。填寫 1 美元可兌換多少人民幣用於換算；未填寫時不讀取這些價格。修改後請在下方重新整理廠商價格。",

@@ -1221,7 +1221,7 @@
     "{{n}} requests fell in hours without a recorded price.": "{{n}} requests fell in hours without a recorded price.",
     "margin": "margin",
     "Expected cost": "Expected cost",
-    "Expected cost is our usage at the prices recorded daily for this channel, with our margin over it; it is a range where a price depends on what the hourly usage does not keep, and red where the bill falls outside it.": "Expected cost is our usage at the prices recorded daily for this channel, with our margin over it; it is a range where a price depends on what the hourly usage does not keep, and red where the bill falls outside it.",
+    "Expected cost is our usage at the prices recorded daily for this channel (a range when a price depends on what the hourly usage does not keep); red only when the bill exceeds it. Profit is Ours minus Bill.": "Expected cost is our usage at the prices recorded daily for this channel (a range when a price depends on what the hourly usage does not keep); red only when the bill exceeds it. Profit is Ours minus Bill.",
     "The current price charges nothing": "The current price charges nothing",
     "Vendor prices listed in CNY": "Vendor prices listed in CNY",
     "Volcengine Ark and Tencent Cloud list their prices in CNY. Enter how many CNY one USD buys to convert them; without it those prices are not read. Refresh the vendor prices below after changing it.": "Volcengine Ark and Tencent Cloud list their prices in CNY. Enter how many CNY one USD buys to convert them; without it those prices are not read. Refresh the vendor prices below after changing it.",
