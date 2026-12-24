@@ -12,5 +12,6 @@ export type GeoBlockFamily = {
 
 export type GeoBlockPageSettings = {
   'geo_block.enabled': boolean
+  'geo_block.block_all_models': boolean
   'geo_block.families': string
 }

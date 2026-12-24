@@ -9,6 +9,7 @@ package middleware
 
 import (
 	"net/http"
+	"slices"
 	"strings"
 
 	"github.com/QuantumNous/new-api/common"
@@ -23,14 +24,15 @@ const (
 	headerCloudflareCountry = "CF-IPCountry"
 )
 
-// GeoBlock returns a Gin middleware that enforces per-family country bans.
-// It is designed to run AFTER middleware.Distribute() (which populates
-// ContextKeyOriginalModel).
+// GeoBlock returns a Gin middleware that enforces per-family country bans, or
+// bans all models for the union of all families' blocked countries when
+// BlockAllModels is enabled. It is designed to run AFTER middleware.Distribute()
+// (which populates ContextKeyOriginalModel).
 //
 // Fail-open semantics: any missing signal (settings disabled, header absent,
-// model not in a managed family) results in passthrough. This keeps the
-// platform available when the CloudFront fronting layer is misconfigured
-// rather than silently blocking all traffic.
+// model not in a managed family when BlockAllModels is false) results in
+// passthrough. This keeps the platform available when the CloudFront fronting
+// layer is misconfigured rather than silently blocking all traffic.
 func GeoBlock() gin.HandlerFunc {
 	return func(c *gin.Context) {
 		settings := system_setting.GetGeoBlockSettings()
@@ -39,16 +41,26 @@ func GeoBlock() gin.HandlerFunc {
 			return
 		}
 
-		model := resolveOriginalModel(c)
-		if model == "" {
-			c.Next()
-			return
-		}
+		var family *system_setting.GeoBlockFamily
+		if settings.BlockAllModels {
+			if !slices.ContainsFunc(settings.Families, func(fam system_setting.GeoBlockFamily) bool {
+				return len(fam.BlockedCountries) > 0
+			}) {
+				c.Next()
+				return
+			}
+		} else {
+			model := resolveOriginalModel(c)
+			if model == "" {
+				c.Next()
+				return
+			}
 
-		family := matchGeoBlockFamily(model, settings.Families)
-		if family == nil || len(family.BlockedCountries) == 0 {
-			c.Next()
-			return
+			family = matchGeoBlockFamily(model, settings.Families)
+			if family == nil || len(family.BlockedCountries) == 0 {
+				c.Next()
+				return
+			}
 		}
 
 		country := resolveClientCountry(c)
@@ -60,7 +72,15 @@ func GeoBlock() gin.HandlerFunc {
 			return
 		}
 
-		if !geoBlockCountryListContains(family.BlockedCountries, country) {
+		var blocked bool
+		if settings.BlockAllModels {
+			blocked = slices.ContainsFunc(settings.Families, func(fam system_setting.GeoBlockFamily) bool {
+				return geoBlockCountryListContains(fam.BlockedCountries, country)
+			})
+		} else {
+			blocked = geoBlockCountryListContains(family.BlockedCountries, country)
+		}
+		if !blocked {
 			c.Next()
 			return
 		}
