@@ -82,7 +82,9 @@ export function OrganizationsAdmin(props: {
   const [category, setCategory] = useState<OrgCategory>(
     props.section === 'directory' || props.section === 'approvals'
       ? 'all'
-      : props.section
+      : props.section === 'distributors' && !props.orgId
+        ? 'primary'
+        : props.section
   )
   const parentLabel =
     category === 'customer' ? t('Direct distributor ID') : t('Parent ID')
