@@ -9,7 +9,6 @@ package middleware
 
 import (
 	"net/http"
-	"slices"
 	"strings"
 
 	"github.com/QuantumNous/new-api/common"
@@ -25,9 +24,9 @@ const (
 )
 
 // GeoBlock returns a Gin middleware that enforces per-family country bans, or
-// bans all models for the union of all families' blocked countries when
-// BlockAllModels is enabled. It is designed to run AFTER middleware.Distribute()
-// (which populates ContextKeyOriginalModel).
+// bans all models for the global BlockedCountries list when BlockAllModels is
+// enabled. It is designed to run AFTER middleware.Distribute() (which populates
+// ContextKeyOriginalModel).
 //
 // Fail-open semantics: any missing signal (settings disabled, header absent,
 // model not in a managed family when BlockAllModels is false) results in
@@ -41,11 +40,10 @@ func GeoBlock() gin.HandlerFunc {
 			return
 		}
 
-		var family *system_setting.GeoBlockFamily
+		var blockedCountries []string
 		if settings.BlockAllModels {
-			if !slices.ContainsFunc(settings.Families, func(fam system_setting.GeoBlockFamily) bool {
-				return len(fam.BlockedCountries) > 0
-			}) {
+			blockedCountries = settings.BlockedCountries
+			if len(blockedCountries) == 0 {
 				c.Next()
 				return
 			}
@@ -56,11 +54,12 @@ func GeoBlock() gin.HandlerFunc {
 				return
 			}
 
-			family = matchGeoBlockFamily(model, settings.Families)
+			family := matchGeoBlockFamily(model, settings.Families)
 			if family == nil || len(family.BlockedCountries) == 0 {
 				c.Next()
 				return
 			}
+			blockedCountries = family.BlockedCountries
 		}
 
 		country := resolveClientCountry(c)
@@ -72,15 +71,7 @@ func GeoBlock() gin.HandlerFunc {
 			return
 		}
 
-		var blocked bool
-		if settings.BlockAllModels {
-			blocked = slices.ContainsFunc(settings.Families, func(fam system_setting.GeoBlockFamily) bool {
-				return geoBlockCountryListContains(fam.BlockedCountries, country)
-			})
-		} else {
-			blocked = geoBlockCountryListContains(family.BlockedCountries, country)
-		}
-		if !blocked {
+		if !geoBlockCountryListContains(blockedCountries, country) {
 			c.Next()
 			return
 		}

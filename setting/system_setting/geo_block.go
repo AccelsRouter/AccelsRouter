@@ -22,14 +22,16 @@ type GeoBlockFamily struct {
 // GeoBlockSettings is the full configuration persisted under the
 // "geo_block" key in the global option map.
 type GeoBlockSettings struct {
-	Enabled        bool             `json:"enabled"`
-	BlockAllModels bool             `json:"block_all_models"`
-	Families       []GeoBlockFamily `json:"families"`
+	Enabled          bool             `json:"enabled"`
+	BlockAllModels   bool             `json:"block_all_models"`
+	BlockedCountries []string         `json:"blocked_countries"`
+	Families         []GeoBlockFamily `json:"families"`
 }
 
 var defaultGeoBlockSettings = GeoBlockSettings{
-	Enabled:        false, // operators must explicitly opt in
-	BlockAllModels: false,
+	Enabled:          false, // operators must explicitly opt in
+	BlockAllModels:   false,
+	BlockedCountries: []string{"CN", "HK"},
 	Families: []GeoBlockFamily{
 		{
 			Key:              "openai",

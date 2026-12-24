@@ -37,15 +37,16 @@ func TestGeoBlock(t *testing.T) {
 	}
 
 	tests := []struct {
-		name           string
-		enabled        bool
-		blockAllModels bool
-		families       []system_setting.GeoBlockFamily
-		model          string
-		headerName     string
-		headerValue    string
-		wantStatus     int
-		wantCode       string
+		name             string
+		enabled          bool
+		blockAllModels   bool
+		blockedCountries []string
+		families         []system_setting.GeoBlockFamily
+		model            string
+		headerName       string
+		headerValue      string
+		wantStatus       int
+		wantCode         string
 	}{
 		{
 			name:        "disabled passes through",
@@ -85,66 +86,81 @@ func TestGeoBlock(t *testing.T) {
 			wantStatus:  http.StatusOK,
 		},
 		{
-			name:           "block all models blocks unmanaged model from union country",
-			enabled:        true,
-			blockAllModels: true,
-			families:       baseFamilies,
-			model:          "deepseek-chat",
-			headerName:     headerCloudFrontCountry,
-			headerValue:    "RU",
-			wantStatus:     http.StatusForbidden,
-			wantCode:       "region_not_supported",
+			name:             "block all models blocks unmanaged model from global country",
+			enabled:          true,
+			blockAllModels:   true,
+			blockedCountries: []string{"sg", "JP"},
+			families:         baseFamilies,
+			model:            "deepseek-chat",
+			headerName:       headerCloudFrontCountry,
+			headerValue:      "SG",
+			wantStatus:       http.StatusForbidden,
+			wantCode:         "region_not_supported",
 		},
 		{
-			name:           "block all models blocks request without model header/context",
-			enabled:        true,
-			blockAllModels: true,
-			families:       baseFamilies,
-			model:          "",
-			headerName:     headerCloudflareCountry,
-			headerValue:    "hk-01",
-			wantStatus:     http.StatusForbidden,
-			wantCode:       "region_not_supported",
+			name:             "block all models ignores family country list",
+			enabled:          true,
+			blockAllModels:   true,
+			blockedCountries: []string{"SG"},
+			families:         baseFamilies,
+			model:            "gpt-4o",
+			headerName:       headerCloudFrontCountry,
+			headerValue:      "CN",
+			wantStatus:       http.StatusOK,
 		},
 		{
-			name:           "block all models allows country outside union",
-			enabled:        true,
-			blockAllModels: true,
-			families:       baseFamilies,
-			model:          "deepseek-chat",
-			headerName:     headerCloudFrontCountry,
-			headerValue:    "US",
-			wantStatus:     http.StatusOK,
+			name:             "block all models blocks request without model header/context",
+			enabled:          true,
+			blockAllModels:   true,
+			blockedCountries: []string{"HK"},
+			families:         baseFamilies,
+			model:            "",
+			headerName:       headerCloudflareCountry,
+			headerValue:      "hk-01",
+			wantStatus:       http.StatusForbidden,
+			wantCode:         "region_not_supported",
 		},
 		{
-			name:           "block all models fails open when country header missing",
-			enabled:        true,
-			blockAllModels: true,
-			families:       baseFamilies,
-			model:          "gpt-4o",
-			wantStatus:     http.StatusOK,
+			name:             "block all models allows country outside global list",
+			enabled:          true,
+			blockAllModels:   true,
+			blockedCountries: []string{"CN", "HK"},
+			families:         baseFamilies,
+			model:            "deepseek-chat",
+			headerName:       headerCloudFrontCountry,
+			headerValue:      "US",
+			wantStatus:       http.StatusOK,
 		},
 		{
-			name:           "block all models fails open for unknown ZZ country",
-			enabled:        true,
-			blockAllModels: true,
-			families:       baseFamilies,
-			model:          "gpt-4o",
-			headerName:     headerCloudFrontCountry,
-			headerValue:    "ZZ",
-			wantStatus:     http.StatusOK,
+			name:             "block all models fails open when country header missing",
+			enabled:          true,
+			blockAllModels:   true,
+			blockedCountries: []string{"CN", "HK"},
+			families:         baseFamilies,
+			model:            "gpt-4o",
+			wantStatus:       http.StatusOK,
 		},
 		{
-			name:           "block all models allows when no family configures blocked countries",
-			enabled:        true,
-			blockAllModels: true,
-			families: []system_setting.GeoBlockFamily{
-				{Key: "openai", Prefixes: []string{"gpt-"}},
-			},
-			model:       "gpt-4o",
-			headerName:  headerCloudFrontCountry,
-			headerValue: "CN",
-			wantStatus:  http.StatusOK,
+			name:             "block all models fails open for unknown ZZ country",
+			enabled:          true,
+			blockAllModels:   true,
+			blockedCountries: []string{"CN", "HK"},
+			families:         baseFamilies,
+			model:            "gpt-4o",
+			headerName:       headerCloudFrontCountry,
+			headerValue:      "ZZ",
+			wantStatus:       http.StatusOK,
+		},
+		{
+			name:             "block all models allows when global country list is empty",
+			enabled:          true,
+			blockAllModels:   true,
+			blockedCountries: nil,
+			families:         baseFamilies,
+			model:            "gpt-4o",
+			headerName:       headerCloudFrontCountry,
+			headerValue:      "CN",
+			wantStatus:       http.StatusOK,
 		},
 	}
 
@@ -153,6 +169,7 @@ func TestGeoBlock(t *testing.T) {
 			settings := system_setting.GetGeoBlockSettings()
 			settings.Enabled = tc.enabled
 			settings.BlockAllModels = tc.blockAllModels
+			settings.BlockedCountries = tc.blockedCountries
 			settings.Families = tc.families
 
 			r := gin.New()

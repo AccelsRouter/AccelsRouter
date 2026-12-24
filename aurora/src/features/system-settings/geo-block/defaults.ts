@@ -42,8 +42,11 @@ export const DEFAULT_FAMILIES: GeoBlockFamily[] = [
   },
 ]
 
+export const DEFAULT_BLOCKED_COUNTRIES: string[] = ['CN', 'HK']
+
 export const DEFAULT_GEO_BLOCK_SETTINGS: GeoBlockPageSettings = {
   'geo_block.enabled': false,
   'geo_block.block_all_models': false,
+  'geo_block.blocked_countries': JSON.stringify(DEFAULT_BLOCKED_COUNTRIES),
   'geo_block.families': JSON.stringify(DEFAULT_FAMILIES),
 }
