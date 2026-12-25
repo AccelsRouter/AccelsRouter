@@ -32,7 +32,9 @@ import {
   invalidateModelPricing,
   saveModelPricing,
   useCanEditModelPricing,
+  type ModelPricingConfig,
 } from '@/features/model-pricing/api'
+import type { PricingValues } from '@/features/model-pricing/pricing'
 import {
   createServerError,
   getServerErrorMessage,
@@ -79,23 +81,72 @@ interface ModelConfigSyncDialogProps {
 // Pricing is stored per model name in the model_pricing option, not on the model record,
 // so it is copied as a separate write. The source only carries explicit overrides: a
 // model that merely inherits the global ratios has nothing to hand over.
+type PricingSyncOutcome =
+  | { status: 'none' }
+  | { status: 'copied' }
+  | { status: 'partial'; reason: string }
+  | { status: 'failed'; reason: string }
+
+function errorText(error: unknown): string {
+  return error instanceof Error ? error.message : String(error)
+}
+
+// A task price reads usage facts such as u("resolution") that only a model declared by a
+// task plugin can report. The server rejects such an expression on a chat-only model, so
+// the ratios are copied on their own and the expression is reported as skipped.
+function withoutBillingExpression(pricing: PricingValues): PricingValues {
+  const rest = { ...pricing }
+  delete rest['billing_setting.billing_expr']
+  delete rest['billing_setting.billing_mode']
+  delete rest['billing_setting.plugin_billing_expr']
+  return rest
+}
+
 async function copyPricing(
   sourceName: string,
   targetName: string
-): Promise<boolean> {
-  const config = await getModelPricing([sourceName, targetName])
+): Promise<PricingSyncOutcome> {
+  let config: ModelPricingConfig
+  try {
+    config = await getModelPricing([sourceName, targetName])
+  } catch (error) {
+    return { status: 'failed', reason: errorText(error) }
+  }
   const source = config.entries.find((entry) => entry.model_name === sourceName)
   const configured = source?.configured ?? {}
-  if (!Object.keys(configured).length) return false
+  if (!Object.keys(configured).length) return { status: 'none' }
   const target = config.entries.find((entry) => entry.model_name === targetName)
-  await saveModelPricing([
-    {
-      model_name: targetName,
-      expected_version: target?.version ?? config.empty_version,
-      pricing: { ...configured },
-    },
-  ])
-  return true
+  const save = (pricing: PricingValues) =>
+    saveModelPricing([
+      {
+        model_name: targetName,
+        expected_version: target?.version ?? config.empty_version,
+        pricing,
+      },
+    ])
+  try {
+    await save({ ...configured })
+    return { status: 'copied' }
+  } catch (error) {
+    const reason = errorText(error)
+    const reduced = withoutBillingExpression(configured)
+    // Nothing narrower to copy: the source override is the expression alone, or the
+    // save failed for an unrelated reason. Report the server message as it is.
+    if (
+      !Object.keys(reduced).length ||
+      Object.keys(reduced).length === Object.keys(configured).length
+    ) {
+      return { status: 'failed', reason }
+    }
+    // A rejected save rolls back, so the target version is unchanged and the
+    // narrower retry keeps the same expected version.
+    try {
+      await save(reduced)
+      return { status: 'partial', reason }
+    } catch {
+      return { status: 'failed', reason }
+    }
+  }
 }
 
 // Only the selected fields of the target model are rewritten and its name never changes,
@@ -222,21 +273,29 @@ export function ModelConfigSyncDialog(props: ModelConfigSyncDialogProps) {
       if (!response.success) {
         throw createServerError(response, t('Failed to sync configuration'))
       }
-      let pricingCopied: boolean | null = null
+      // Pricing and channels are independent follow-up writes: one failing must not
+      // undo the metadata that was just saved or block the other step.
+      let pricing: PricingSyncOutcome | null = null
       if (canPrice && selected.includes('pricing')) {
-        pricingCopied = await copyPricing(
+        pricing = await copyPricing(
           sourceResponse.data.model_name,
           targetResponse.data.model_name
         )
       }
-      const channels = selected.includes('channels')
-        ? await copyChannels(
+      let channels: { total: number; updated: number } | null = null
+      let channelError: string | null = null
+      if (selected.includes('channels')) {
+        try {
+          channels = await copyChannels(
             sourceResponse.data.model_name,
             targetResponse.data.model_name,
             t
           )
-        : null
-      return { pricingCopied, channels }
+        } catch (error) {
+          channelError = errorText(error)
+        }
+      }
+      return { pricing, channels, channelError }
     },
     onSuccess: async (data) => {
       await Promise.all([
@@ -245,9 +304,26 @@ export function ModelConfigSyncDialog(props: ModelConfigSyncDialogProps) {
         client.invalidateQueries({ queryKey: channelsQueryKeys.all }),
       ])
       toast.success(t('Configuration synced'))
-      if (data?.pricingCopied === false) {
+      if (data?.pricing?.status === 'none') {
         toast.info(
           t('Pricing not copied: the source model has no configured pricing')
+        )
+      }
+      if (data?.pricing?.status === 'partial') {
+        toast.warning(
+          t('Pricing copied without the billing expression: {{reason}}', {
+            reason: data.pricing.reason,
+          })
+        )
+      }
+      if (data?.pricing?.status === 'failed') {
+        toast.error(
+          t('Pricing not copied: {{reason}}', { reason: data.pricing.reason })
+        )
+      }
+      if (data?.channelError) {
+        toast.error(
+          t('Channels not synced: {{reason}}', { reason: data.channelError })
         )
       }
       if (data?.channels) {
