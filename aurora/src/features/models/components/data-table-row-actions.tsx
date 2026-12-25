@@ -18,7 +18,7 @@ For commercial licensing, please contact support@quantumnous.com
 */
 import { useQueryClient } from '@tanstack/react-query'
 import type { Row } from '@tanstack/react-table'
-import { Eye, EyeOff, Trash2 } from 'lucide-react'
+import { Eye, EyeOff, RefreshCw, Trash2 } from 'lucide-react'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
@@ -32,6 +32,7 @@ import { useCanEditModelPricing } from '@/features/model-pricing/api'
 
 import { handleToggleModelStatus, isModelEnabled } from '../lib'
 import type { Model } from '../types'
+import { ModelConfigSyncDialog } from './dialogs/model-config-sync-dialog'
 import { ModelDeleteDialog } from './dialogs/model-delete-dialog'
 import { useModels } from './models-provider'
 
@@ -46,6 +47,7 @@ export function DataTableRowActions({ row }: DataTableRowActionsProps) {
   const { setOpen, setCurrentRow } = useModels()
   const queryClient = useQueryClient()
   const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false)
+  const [syncConfigOpen, setSyncConfigOpen] = useState(false)
 
   const isEnabled = isModelEnabled(model)
 
@@ -99,6 +101,17 @@ export function DataTableRowActions({ row }: DataTableRowActionsProps) {
           <DropdownMenuItem
             onSelect={(e) => {
               e.preventDefault()
+              setSyncConfigOpen(true)
+            }}
+          >
+            {t('Sync configuration')}
+            <DropdownMenuShortcut>
+              <RefreshCw size={16} />
+            </DropdownMenuShortcut>
+          </DropdownMenuItem>
+          <DropdownMenuItem
+            onSelect={(e) => {
+              e.preventDefault()
               setDeleteConfirmOpen(true)
             }}
             className='text-destructive focus:text-destructive'
@@ -115,6 +128,13 @@ export function DataTableRowActions({ row }: DataTableRowActionsProps) {
         <ModelDeleteDialog
           models={[model]}
           onClose={() => setDeleteConfirmOpen(false)}
+        />
+      )}
+
+      {syncConfigOpen && (
+        <ModelConfigSyncDialog
+          model={model}
+          onClose={() => setSyncConfigOpen(false)}
         />
       )}
     </div>
