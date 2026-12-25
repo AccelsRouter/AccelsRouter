@@ -44,7 +44,9 @@ export const BYOK_PROVIDERS: { id: number; baseUrl: string }[] = [
   { id: 20, baseUrl: 'https://openrouter.ai/api' }, // OpenRouter
   { id: 16, baseUrl: 'https://open.bigmodel.cn' }, // Zhipu
   { id: 17, baseUrl: 'https://dashscope.aliyuncs.com' }, // Ali / Qwen
-  { id: 45, baseUrl: 'https://ark.cn-beijing.volces.com' }, // VolcEngine / Doubao
+  // Ark's OpenAI-compatible root is /api/v3; the relay drops the segment when
+  // it builds its own paths, so the versioned URL is safe to store.
+  { id: 45, baseUrl: 'https://ark.cn-beijing.volces.com/api/v3' }, // VolcEngine / Doubao
   { id: 48, baseUrl: 'https://api.x.ai' }, // xAI / Grok
   { id: 40, baseUrl: 'https://api.siliconflow.cn' }, // SiliconFlow
   { id: 27, baseUrl: 'https://api.perplexity.ai' }, // Perplexity

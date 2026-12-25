@@ -262,6 +262,21 @@ type ChannelMutateDrawerProps = {
   currentRow?: Channel | null
 }
 
+// Ark documents its OpenAI-compatible root as {base}/api/v3, so the channel
+// stores the versioned URL vendors quote. The relay adaptor and the doubao task
+// plugin drop the segment before appending their own paths, which keeps values
+// saved before this default working the same way.
+const VOLCENGINE_BASE_URLS = [
+  'https://ark.cn-beijing.volces.com/api/v3',
+  'https://ark.ap-southeast.bytepluses.com/api/v3',
+]
+
+function arkBaseUrl(value?: string): string {
+  const current = (value ?? '').trim().replace(/\/+$/, '')
+  if (!current || current === 'doubao-coding-plan') return VOLCENGINE_BASE_URLS[0]
+  return current.endsWith('/api/v3') ? current : `${current}/api/v3`
+}
+
 type ModelMappingGuardrail = {
   invalidJson: boolean
   entries: Array<{ source: string; target: string }>
@@ -1193,7 +1208,7 @@ export function ChannelMutateDrawer({
     if (currentType === 45) {
       const currentBaseUrlValue = form.getValues('base_url')
       if (!currentBaseUrlValue || currentBaseUrlValue === '') {
-        form.setValue('base_url', 'https://ark.cn-beijing.volces.com')
+        form.setValue('base_url', VOLCENGINE_BASE_URLS[0])
       }
     }
 
@@ -1209,7 +1224,7 @@ export function ChannelMutateDrawer({
   useEffect(() => {
     if (currentType !== 45 || currentBaseUrl !== 'doubao-coding-plan') return
 
-    form.setValue('base_url', 'https://ark.cn-beijing.volces.com', {
+    form.setValue('base_url', VOLCENGINE_BASE_URLS[0], {
       shouldDirty: false,
       shouldValidate: true,
     })
@@ -4358,22 +4373,12 @@ export function ChannelMutateDrawer({
                     </FormLabel>
                     <Select
                       disabled={sensitiveLocked}
-                      items={[
-                        {
-                          value: 'https://ark.cn-beijing.volces.com',
-                          label: t('https://ark.cn-beijing.volces.com'),
-                        },
-                        {
-                          value: 'https://ark.ap-southeast.bytepluses.com',
-                          label: t('https://ark.ap-southeast.bytepluses.com'),
-                        },
-                      ]}
+                      items={VOLCENGINE_BASE_URLS.map((url) => ({
+                        value: url,
+                        label: t(url),
+                      }))}
                       onValueChange={field.onChange}
-                      value={
-                        field.value === 'doubao-coding-plan'
-                          ? 'https://ark.cn-beijing.volces.com'
-                          : field.value || 'https://ark.cn-beijing.volces.com'
-                      }
+                      value={arkBaseUrl(field.value)}
                     >
                       <FormControl>
                         <SelectTrigger>
@@ -4382,12 +4387,11 @@ export function ChannelMutateDrawer({
                       </FormControl>
                       <SelectContent alignItemWithTrigger={false}>
                         <SelectGroup>
-                          <SelectItem value='https://ark.cn-beijing.volces.com'>
-                            {t('https://ark.cn-beijing.volces.com')}
-                          </SelectItem>
-                          <SelectItem value='https://ark.ap-southeast.bytepluses.com'>
-                            {t('https://ark.ap-southeast.bytepluses.com')}
-                          </SelectItem>
+                          {VOLCENGINE_BASE_URLS.map((url) => (
+                            <SelectItem key={url} value={url}>
+                              {t(url)}
+                            </SelectItem>
+                          ))}
                         </SelectGroup>
                       </SelectContent>
                     </Select>

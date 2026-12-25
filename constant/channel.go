@@ -1,5 +1,7 @@
 package constant
 
+import "strings"
+
 const (
 	ChannelTypeUnknown        = 0
 	ChannelTypeOpenAI         = 1
@@ -233,6 +235,20 @@ var ChannelSpecialBases = map[string]ChannelSpecialBase{
 		ClaudeBaseURL: "https://ark.cn-beijing.volces.com/api/coding",
 		OpenAIBaseURL: "https://ark.cn-beijing.volces.com/api/coding/v3",
 	},
+}
+
+// ArkAPIBaseURL returns the Ark host without the version segment its API root
+// carries. Ark documents its OpenAI-compatible root as {base}/api/v3, so a
+// channel that stores the versioned URL (some vendors quote it that way) must
+// not end up with /api/v3/api/v3/... when the caller appends the path itself.
+func ArkAPIBaseURL(baseURL string) string {
+	trimmed := strings.TrimRight(strings.TrimSpace(baseURL), "/")
+	for _, suffix := range []string{"/api/coding/v3", "/api/v3", "/v1"} {
+		if strings.HasSuffix(trimmed, suffix) {
+			return strings.TrimSuffix(trimmed, suffix)
+		}
+	}
+	return trimmed
 }
 
 // IsAdvancedCustomChannel includes named channels backed by route presets.

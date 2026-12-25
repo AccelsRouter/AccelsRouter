@@ -437,9 +437,12 @@ function trimmed(value) {
 }
 
 // Another New API gateway serves the Ark wire format under /doubao, the form
-// every gateway release serves; Ark itself serves the unprefixed paths.
+// every gateway release serves; Ark itself serves the unprefixed paths. A
+// channel may store the documented root (.../api/v3) as its base URL, so the
+// version segment is dropped here before the plugin appends its own paths.
 function apiRoot(ctx) {
-  return ctx.baseUrl + (ctx.upstream && ctx.upstream.kind === "new_api" ? "/doubao" : "");
+  const base = String(ctx.baseUrl || "").trim().replace(/\/+$/, "").replace(/\/(?:api\/coding\/v3|api\/v3|v1)$/, "");
+  return base + (ctx.upstream && ctx.upstream.kind === "new_api" ? "/doubao" : "");
 }
 
 function objectValue(value, name) {

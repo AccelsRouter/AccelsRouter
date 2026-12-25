@@ -1138,7 +1138,7 @@ test.each(['create', 'edit'] as const)(
         expect.objectContaining({
           type: 45,
           key: 'test-key',
-          base_url: 'https://ark.cn-beijing.volces.com',
+          base_url: 'https://ark.cn-beijing.volces.com/api/v3',
         }),
         expect.anything()
       )

@@ -242,12 +242,25 @@ func detectImageMimeType(filename string) string {
 func (a *Adaptor) Init(info *relaycommon.RelayInfo) {
 }
 
+// isDefaultArkBase reports whether baseUrl points at the official Ark host. The
+// channel may store either the bare host or the documented root (.../api/v3),
+// so both forms are compared without their version segment.
+func isDefaultArkBase(baseUrl string) bool {
+	if baseUrl == "" {
+		baseUrl = channelconstant.GetChannelBaseURL(channelconstant.ChannelTypeVolcEngine)
+	}
+	return channelconstant.ArkAPIBaseURL(baseUrl) ==
+		channelconstant.ArkAPIBaseURL(channelconstant.GetChannelBaseURL(channelconstant.ChannelTypeVolcEngine))
+}
+
 func (a *Adaptor) GetRequestURL(info *relaycommon.RelayInfo) (string, error) {
 	baseUrl := info.ChannelBaseUrl
 	if baseUrl == "" {
 		baseUrl = channelconstant.GetChannelBaseURL(channelconstant.ChannelTypeVolcEngine)
 	}
 	specialPlan, hasSpecialPlan := channelconstant.ChannelSpecialBases[baseUrl]
+	// Ark's root is {base}/api/v3; a channel may already store the versioned URL.
+	apiBase := channelconstant.ArkAPIBaseURL(baseUrl)
 
 	switch info.RelayFormat {
 	case types.RelayFormatClaude:
@@ -255,9 +268,9 @@ func (a *Adaptor) GetRequestURL(info *relaycommon.RelayInfo) (string, error) {
 			return fmt.Sprintf("%s/v1/messages", specialPlan.ClaudeBaseURL), nil
 		}
 		if strings.HasPrefix(info.UpstreamModelName, "bot") {
-			return fmt.Sprintf("%s/api/v3/bots/chat/completions", baseUrl), nil
+			return fmt.Sprintf("%s/api/v3/bots/chat/completions", apiBase), nil
 		}
-		return fmt.Sprintf("%s/api/v3/chat/completions", baseUrl), nil
+		return fmt.Sprintf("%s/api/v3/chat/completions", apiBase), nil
 	default:
 		switch info.RelayMode {
 		case constant.RelayModeChatCompletions:
@@ -265,25 +278,25 @@ func (a *Adaptor) GetRequestURL(info *relaycommon.RelayInfo) (string, error) {
 				return fmt.Sprintf("%s/chat/completions", specialPlan.OpenAIBaseURL), nil
 			}
 			if strings.HasPrefix(info.UpstreamModelName, "bot") {
-				return fmt.Sprintf("%s/api/v3/bots/chat/completions", baseUrl), nil
+				return fmt.Sprintf("%s/api/v3/bots/chat/completions", apiBase), nil
 			}
-			return fmt.Sprintf("%s/api/v3/chat/completions", baseUrl), nil
+			return fmt.Sprintf("%s/api/v3/chat/completions", apiBase), nil
 		case constant.RelayModeEmbeddings:
-			return fmt.Sprintf("%s/api/v3/embeddings", baseUrl), nil
+			return fmt.Sprintf("%s/api/v3/embeddings", apiBase), nil
 		//豆包的图生图也走generations接口: https://www.volcengine.com/docs/82379/1824121
 		case constant.RelayModeImagesGenerations, constant.RelayModeImagesEdits:
-			return fmt.Sprintf("%s/api/v3/images/generations", baseUrl), nil
+			return fmt.Sprintf("%s/api/v3/images/generations", apiBase), nil
 		//case constant.RelayModeImagesEdits:
 		//	return fmt.Sprintf("%s/api/v3/images/edits", baseUrl), nil
 		case constant.RelayModeRerank:
-			return fmt.Sprintf("%s/api/v3/rerank", baseUrl), nil
+			return fmt.Sprintf("%s/api/v3/rerank", apiBase), nil
 		case constant.RelayModeResponses:
-			return fmt.Sprintf("%s/api/v3/responses", baseUrl), nil
+			return fmt.Sprintf("%s/api/v3/responses", apiBase), nil
 		case constant.RelayModeAudioSpeech:
-			if baseUrl == channelconstant.GetChannelBaseURL(channelconstant.ChannelTypeVolcEngine) {
+			if isDefaultArkBase(baseUrl) {
 				return "wss://openspeech.bytedance.com/api/v1/tts/ws_binary", nil
 			}
-			return fmt.Sprintf("%s/v1/audio/speech", baseUrl), nil
+			return fmt.Sprintf("%s/v1/audio/speech", apiBase), nil
 		default:
 		}
 	}
@@ -339,11 +352,7 @@ func (a *Adaptor) ConvertOpenAIResponsesRequest(c *gin.Context, info *relaycommo
 func (a *Adaptor) DoRequest(c *gin.Context, info *relaycommon.RelayInfo, requestBody io.Reader) (any, error) {
 	if info.RelayMode == constant.RelayModeAudioSpeech {
 		baseUrl := info.ChannelBaseUrl
-		if baseUrl == "" {
-			baseUrl = channelconstant.GetChannelBaseURL(channelconstant.ChannelTypeVolcEngine)
-		}
-
-		if baseUrl == channelconstant.GetChannelBaseURL(channelconstant.ChannelTypeVolcEngine) {
+		if isDefaultArkBase(baseUrl) {
 			if info.IsStream {
 				return nil, nil
 			}

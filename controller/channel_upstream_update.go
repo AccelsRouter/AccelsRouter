@@ -439,7 +439,8 @@ func fetchChannelUpstreamModelIDs(channel *model.Channel) ([]string, error) {
 		if plan, ok := constant.ChannelSpecialBases[baseURL]; ok && plan.OpenAIBaseURL != "" {
 			url = fmt.Sprintf("%s/v1/models", plan.OpenAIBaseURL)
 		} else {
-			url = fmt.Sprintf("%s/api/v3/models", baseURL)
+			// A channel may store the documented root (.../api/v3) as its base URL.
+			url = fmt.Sprintf("%s/api/v3/models", constant.ArkAPIBaseURL(baseURL))
 		}
 	case constant.ChannelTypeMoonshot:
 		if plan, ok := constant.ChannelSpecialBases[baseURL]; ok && plan.OpenAIBaseURL != "" {
