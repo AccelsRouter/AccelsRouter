@@ -90,7 +90,9 @@ func InviteSubReseller(parent, actor, user int, name string, percent int) error 
 		if err != nil {
 			return err
 		}
-		if percent == 0 && !primary.ManageChildren {
+		// Managing children is the permission itself; a quoted invitation must
+		// not bypass it just because it carries a price.
+		if !primary.ManageChildren {
 			return ErrDistributor
 		}
 		now := common.GetTimestamp()
@@ -129,7 +131,7 @@ func InviteSubResellerByEmail(parent, actor int, email, name string, percent int
 		if err != nil {
 			return err
 		}
-		if percent == 0 && !primary.ManageChildren {
+		if !primary.ManageChildren {
 			return ErrDistributor
 		}
 		now := common.GetTimestamp()
@@ -281,7 +283,9 @@ func activateSubResellerOffer(tx *gorm.DB, o *SubResellerOffer, user int) (*Orga
 	if err := lockForUpdate(tx).Where("id = ? AND type = ? AND status = ? AND parent_reseller_id = 0", o.ParentId, OrgTypeReseller, OrgStatusActive).First(&p).Error; err != nil {
 		return nil, err
 	}
-	if o.Percent == 0 && !p.ManageChildren {
+	// A pending offer cannot outlive the inviter's permission: the primary may
+	// have lost managing children after the invitation was sent.
+	if !p.ManageChildren {
 		return nil, ErrDistributor
 	}
 	if o.Percent > 0 {
