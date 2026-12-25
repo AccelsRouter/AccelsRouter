@@ -78,7 +78,7 @@ func TestResellerHierarchy(t *testing.T) {
 			t.Logf("database version: %s", version)
 
 			// TIER_* must point to dedicated, disposable databases only.
-			schemas := []any{&Workspace{}, &OrgApplication{}, &Organization{}, &OrgUsageDaily{}, &User{}, &Token{}, &WorkspaceToken{}, &ResellerAdmin{}, &CreditLedger{}, &OrgAuditLog{}}
+			schemas := []any{&SystemTask{}, &Option{}, &FinanceBalanceSnapshot{}, &Workspace{}, &OrgApplication{}, &Organization{}, &OrgUsageDaily{}, &User{}, &Token{}, &WorkspaceToken{}, &ResellerAdmin{}, &CreditLedger{}, &OrgAuditLog{}}
 
 			schemas = append(schemas, &Supplier{}, &SupplierChannel{}, &SupplierModel{}, &OrgAccount{}, &ResellerCustomerLink{}, &DistributorTeamInvite{}, &SubResellerOffer{}, &UserSession{}, &ResellerSettlementItem{}, &ResellerSettlementAdjustment{}, &TopUp{}, &OrgTopUp{}, &CustomChannelPrice{}, &QuotaData{}, &Channel{}, &ResellerPayout{}, &Ability{}, &ResellerRouting{}, &ChannelModel{})
 			// Upgrade a pre-email-invitation offer table and preserve legacy rows.
@@ -173,6 +173,45 @@ func TestResellerHierarchy(t *testing.T) {
 			assert.False(t, db.Migrator().HasIndex(&OrgUsageDaily{}, "idx_oud_party"))
 			require.Error(t, db.Create(&OrgUsageDaily{OrgId: 1, DayBucket: 1, ModelName: "test"}).Error)
 			require.NoError(t, db.Create(&ResellerAdmin{UserId: 10, ResellerOrgId: 1, Status: OrgStatusActive}).Error)
+			t.Run("billing credentials reject stale replacements", func(t *testing.T) {
+				first := MioCredentials{Key: "fake-one", Name: "a"}
+				second := MioCredentials{Key: "fake-two", Name: "b"}
+				require.NoError(t, StoreMioCredentials(1, &MioCredentials{}, first))
+				require.NoError(t, StoreMioCredentials(2, &MioCredentials{}, second))
+				require.NoError(t, StoreMioCredentials(1, nil, MioCredentials{}))
+				require.Error(t, StoreMioCredentials(1, &first, second))
+				got, err := MioChannelCredentials(1)
+				require.NoError(t, err)
+				assert.Empty(t, got)
+				got, err = MioChannelCredentials(2)
+				require.NoError(t, err)
+				assert.Equal(t, second, got)
+			})
+			t.Run("primary wallet replay and balance snapshot", func(t *testing.T) {
+				tx := db.Begin()
+				require.NoError(t, tx.Error)
+				DB = tx
+				defer func() { DB = db; tx.Rollback() }()
+				require.NoError(t, tx.Create(&User{Id: 10, Username: "primary-test", Quota: 500}).Error)
+				const request = "b84bd7a4-614f-4427-b410-235200000001"
+				_, err := PurchaseDistributorCredit(0, 1, 10, 50, request)
+				require.ErrorIs(t, err, ErrDistributor)
+				require.NoError(t, tx.Model(&Organization{}).Where("id = ?", 1).Update("wallet_quota", 0).Error)
+				for i := range 2 {
+					applied, err := PurchaseDistributorCredit(0, 1, 10, 50, request)
+					require.NoError(t, err)
+					assert.Equal(t, i == 0, applied)
+					require.NoError(t, RecordFinanceBalanceSnapshot(1700000000))
+				}
+				var rows []FinanceBalanceSnapshot
+				require.NoError(t, tx.Find(&rows).Error)
+				require.Len(t, rows, 7)
+				for _, row := range rows {
+					if row.Category == FinanceBalanceDirectReseller {
+						assert.Equal(t, int64(50), row.Quota)
+					}
+				}
+			})
 			require.NoError(t, db.Create(&User{Id: 11, Username: "tier-two", Status: common.UserStatusEnabled, AuthVersion: 1}).Error)
 			require.Error(t, InviteSubReseller(1, 12, 11, "Secondary", 80))
 			require.Error(t, InviteSubReseller(1, 10, 11, "Unpriced without management", 0))
@@ -578,19 +617,19 @@ func TestResellerHierarchy(t *testing.T) {
 			assert.Zero(t, direct.Fees)
 			require.NoError(t, db.Model(&User{}).Where("id = ?", 11).Update("quota", 120).Error)
 			request := common.GetUUID()
-			_, err = PurchaseChildCredit(1, child.Id, 10, 100, request)
+			_, err = PurchaseDistributorCredit(1, child.Id, 10, 100, request)
 			require.Error(t, err)
-			_, err = PurchaseChildCredit(1, child.Id, 11, 121, request)
+			_, err = PurchaseDistributorCredit(1, child.Id, 11, 121, request)
 			require.Error(t, err)
-			_, err = PurchaseChildCredit(1, child.Id, 11, 100, request)
+			_, err = PurchaseDistributorCredit(1, child.Id, 11, 100, request)
 			require.ErrorIs(t, err, ErrDistributor, "an outstanding grant blocks a direct purchase")
 			require.NoError(t, ChangeChildCredit(1, child.Id, 10, 400, common.GetUUID(), true, "clear allowance"))
 			for i := range 2 {
-				applied, e := PurchaseChildCredit(1, child.Id, 11, 100, request)
+				applied, e := PurchaseDistributorCredit(1, child.Id, 11, 100, request)
 				require.NoError(t, e)
 				assert.Equal(t, i == 0, applied)
 			}
-			_, err = PurchaseChildCredit(1, child.Id, 11, 10, request)
+			_, err = PurchaseDistributorCredit(1, child.Id, 11, 10, request)
 			require.Error(t, err)
 			require.NoError(t, db.First(&user, 11).Error)
 			assert.Equal(t, 20, user.Quota)
@@ -1003,4 +1042,19 @@ func TestResellerHierarchy(t *testing.T) {
 			assert.EqualValues(t, 1, racedUsers)
 		})
 	}
+}
+
+func TestModelQuoteDependentReset(t *testing.T) {
+	parent := Organization{WholesaleRatios: `{"=chat":0.5,"=~source/official/chat":0.8}`}
+	child := Organization{WholesaleRatios: `{"=chat":0.6,"=~source/official/chat":0.9}`}
+	quote := DistributorQuote{Catalog: []string{"chat"}, Sources: map[string][]string{"chat": {"official"}}}
+	patch := map[string]int{"chat": 85, "~source/official/chat": 0}
+	live, pending, err := child.modelQuote(&parent, quote, patch, false)
+	require.NoError(t, err)
+	assert.JSONEq(t, child.WholesaleRatios, live)
+	assert.JSONEq(t, `{"chat":85,"~source/official/chat":0}`, pending)
+	live, pending, err = child.modelQuote(&parent, quote, patch, true)
+	require.NoError(t, err)
+	assert.JSONEq(t, `{"=chat":0.85}`, live)
+	assert.Empty(t, pending)
 }

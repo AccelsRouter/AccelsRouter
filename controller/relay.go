@@ -654,8 +654,18 @@ func RelayTask(c *gin.Context) {
 		relayInfo.Action = action
 	}
 
+	// Fork: remix skips channel selection. ResolveOriginTask reads ChannelId
+	// before the first submission attempt initializes the channel metadata.
+	if c.Param("video_id") != "" && relayInfo.ChannelMeta == nil {
+		relayInfo.ChannelMeta = &relaycommon.ChannelMeta{}
+	}
 	if taskErr = relay.ResolveOriginTask(c, relayInfo); taskErr != nil {
 		respondTaskSubmissionError(c, taskErr)
+		return
+	}
+	// Fork: a remix only acquires its model from the original task.
+	if relayInfo.OriginTaskID != "" && middleware.BlockRestrictedModel(c, relayInfo.OriginModelName) {
+		taskErr = &taskdto.TaskError{Code: "region_not_supported", StatusCode: http.StatusForbidden}
 		return
 	}
 	if taskErr = relay.ApplyOriginTaskAffinity(c, relayInfo); taskErr != nil {

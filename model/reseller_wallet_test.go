@@ -29,15 +29,22 @@ func TestPurchaseResellerCredit(t *testing.T) {
 	buyer := &User{Username: "reseller-admin", Quota: 900, AffCode: "rs-adm"}
 	require.NoError(t, DB.Create(buyer).Error)
 
-	// Buy 1000 credit at wholesale 0.85 ⇒ cost 850. Buyer has 900 ⇒ succeeds.
-	require.NoError(t, PurchaseResellerCredit(reseller.Id, buyer.Id, 1000, 850, "trade-1", "buy"))
-
+	require.NoError(t, DB.AutoMigrate(&ResellerAdmin{}))
+	require.NoError(t, DB.Create(&ResellerAdmin{UserId: buyer.Id, ResellerOrgId: reseller.Id, Status: OrgStatusActive}).Error)
+	const request = "b84bd7a4-614f-4427-b410-235200000001"
+	for i := range 2 {
+		applied, err := PurchaseDistributorCredit(0, reseller.Id, buyer.Id, 850, request)
+		require.NoError(t, err)
+		assert.Equal(t, i == 0, applied)
+	}
+	_, conflict := PurchaseDistributorCredit(0, reseller.Id, buyer.Id, 1, request)
+	require.ErrorIs(t, conflict, ErrDistributor)
 	var freshUser User
 	require.NoError(t, DB.Where("id = ?", buyer.Id).First(&freshUser).Error)
 	assert.Equal(t, 50, freshUser.Quota, "personal quota debited by cost")
 	fresh, err := GetOrganizationById(reseller.Id)
 	require.NoError(t, err)
-	assert.Equal(t, 1000, fresh.DirectQuota, "wallet credited by full credit amount (the wholesale margin)")
+	assert.Equal(t, 850, fresh.DirectQuota, "wallet credited at par")
 
 	assert.Zero(t, fresh.WalletQuota)
 	assert.True(t, fresh.DirectWallet)
@@ -48,13 +55,14 @@ func TestPurchaseResellerCredit(t *testing.T) {
 	assert.Equal(t, int64(1), ledgerCount)
 
 	// Insufficient personal balance fails closed: no debit, no wallet change.
-	err = PurchaseResellerCredit(reseller.Id, buyer.Id, 1000, 1000, "trade-2", "buy")
+	_, err = PurchaseDistributorCredit(0, reseller.Id, buyer.Id, 1000, "b84bd7a4-614f-4427-b410-235200000002")
 	require.Error(t, err)
 	require.NoError(t, DB.Where("id = ?", buyer.Id).First(&freshUser).Error)
 	assert.Equal(t, 50, freshUser.Quota, "failed purchase must not debit")
 	fresh, _ = GetOrganizationById(reseller.Id)
-	assert.Equal(t, 1000, fresh.DirectQuota, "failed purchase must not credit the wallet")
+	assert.Equal(t, 850, fresh.DirectQuota, "failed purchase must not credit the wallet")
 
 	// Non-positive amounts are rejected.
-	require.Error(t, PurchaseResellerCredit(reseller.Id, buyer.Id, 0, 0, "t", "x"))
+	_, err = PurchaseDistributorCredit(0, reseller.Id, buyer.Id, 0, request)
+	require.Error(t, err)
 }

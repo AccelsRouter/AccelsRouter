@@ -92,7 +92,7 @@ func saveBytePlusChannelCred(channelId int, accessKey, secretKey string) error {
 	if err != nil {
 		return err
 	}
-	return model.UpdateOption(customBytePlusChannelCredsOption, string(encoded))
+	return model.UpdateOptionsBulk(map[string]string{customBytePlusChannelCredsOption: string(encoded)})
 }
 
 // AdminGetBytePlusBillCredentials — GET /api/admin/reconciliation/byteplus-credentials?channel_id=<id>
@@ -571,11 +571,6 @@ func AdminCompareBytePlusBill(c *gin.Context) {
 		common.ApiErrorMsg(c, "BytePlus billing API: "+err.Error())
 		return
 	}
-	if req.SaveCredentials && reqAK != "" && reqSK != "" {
-		if saveErr := saveBytePlusChannelCred(req.ChannelId, reqAK, reqSK); saveErr != nil {
-			common.SysError("save byteplus channel credentials failed: " + saveErr.Error())
-		}
-	}
 	entries, err := bytePlusBillEntries(rows)
 	if err != nil {
 		common.ApiError(c, err)
@@ -586,6 +581,12 @@ func AdminCompareBytePlusBill(c *gin.Context) {
 	if err != nil {
 		common.ApiError(c, err)
 		return
+	}
+	if req.SaveCredentials && reqAK != "" && reqSK != "" {
+		if err := saveBytePlusChannelCred(req.ChannelId, reqAK, reqSK); err != nil {
+			common.ApiErrorT(c, "Could not update billing credentials")
+			return
+		}
 	}
 	report.BillPayableKnown = true
 	report.BillScope = req.Scope

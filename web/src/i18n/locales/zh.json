@@ -1,5 +1,16 @@
 {
   "translation": {
+    "Enter a whole percentage from 1 to 200 for {{token}}": "请为 {{token}} 输入 1 至 200 的整数百分比",
+    "Could not load billing credentials": "无法读取账单凭据",
+    "Could not update billing credentials": "无法更新账单凭据",
+    "Select the channel the bill belongs to": "选择账单所属渠道",
+    "Billing period must be YYYY-MM": "账期格式应为 YYYY-MM",
+    "Invalid bill time zone": "账单时区无效",
+    "The bill can only be compared with a platform channel": "只能与平台渠道对账",
+    "Enter a MioRouter Account API key (read-only) for this channel": "请输入该渠道的 MioRouter 账户 API 密钥（只读）",
+    "Could not retrieve complete MioRouter history": "未能获取完整的 MioRouter 记录",
+    "No MioRouter records for {{name}}. Available names: {{names}}": "没有匹配 {{name}} 的 MioRouter 记录。可用名称为 {{names}}",
+    "The MioRouter Account API returned no billable records for this period": "该账期内 MioRouter 账户 API 未返回计费记录",
     "{{org}} requested secondary distributor management": "{{org}} 申请开通二级分销商管理权限",
     "Secondary distributor management was approved for {{org}}": "{{org}} 的二级分销商管理权限申请已获批准",
     "Secondary distributor management was declined for {{org}}": "{{org}} 的二级分销商管理权限申请未获批准",

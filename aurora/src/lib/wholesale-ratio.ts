@@ -25,6 +25,10 @@ export function sourceRateKey(model: string, source: string): string {
   return '~source/' + source + '/' + model.trim().toLowerCase()
 }
 
+export function sourceRateModel(key: string) {
+  return key.replace(/^~source\/[^/]+\//, '').toLowerCase()
+}
+
 export function ratioForSource(
   model: string,
   source: string,

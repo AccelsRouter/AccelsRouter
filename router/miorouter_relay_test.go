@@ -144,6 +144,8 @@ func TestMioRouterPluginServesChatAndAsyncTasksEndToEnd(t *testing.T) {
 	harness := newRelayHarness(t)
 	engine := gin.New()
 	SetRelayRouter(engine)
+	SetVideoRouter(engine)
+	SetTaskRouter(engine)
 	SetTaskPluginProtocolRouter(engine)
 	require.NoError(t, jsplugin.DefaultRegistry.SetGenerationPreparer(newPluginGenerationBuilder(engine.Routes(), nil, productionPluginRouteHandlers).prepare))
 	t.Cleanup(func() { require.NoError(t, jsplugin.DefaultRegistry.SetGenerationPreparer(nil)) })
@@ -240,6 +242,33 @@ func TestMioRouterPluginServesChatAndAsyncTasksEndToEnd(t *testing.T) {
 		return lastTask(t)
 	}
 
+	t.Run("regional restrictions cover native, generic and legacy submissions", func(t *testing.T) {
+		channel := installMioChannel(t)
+		task := model.Task{TaskID: "geo-video", ChannelId: channel.Id, UserId: harness.userID, Status: model.TaskStatusSuccess, Properties: model.Properties{OriginModelName: "Berry1.0"}}
+		require.NoError(t, model.DB.Create(&task).Error)
+		settings := system_setting.GetGeoBlockSettings()
+		saved := *settings
+		defer func() { *settings = saved }()
+		settings.Enabled = true
+		settings.BlockAllModels = false
+		settings.Families = []system_setting.GeoBlockFamily{{Key: "berry", Prefixes: []string{"berry", "mtree/berry"}, BlockedCountries: []string{"CN"}}}
+		for path, body := range map[string]string{
+			"/miorouter/vendors/mtree/Berry1.0_SD_Turbo/v1/generation": `{"input":{"payload":{"prompt":"sunset","duration":5}}}`,
+			"/v1/videos/geo-video/remix":                               `{"prompt":"sunset"}`,
+			"/v1/tasks/miorouter":                                      `{"model":"Berry1.0","prompt":"sunset","seconds":"5"}`,
+			"/v1/video/generations":                                    `{"model":"Berry1.0","prompt":"sunset","seconds":"5"}`,
+		} {
+			req := httptest.NewRequest(http.MethodPost, path, strings.NewReader(body))
+			req.Header.Set("Authorization", "Bearer "+relayTestToken)
+			req.Header.Set("Content-Type", "application/json")
+			req.Header.Set("CloudFront-Viewer-Country", "CN")
+			rec := httptest.NewRecorder()
+			engine.ServeHTTP(rec, req)
+			assert.Equal(t, http.StatusForbidden, rec.Code, "%s %s", path, rec.Body.String())
+			assert.Contains(t, rec.Body.String(), "region_not_supported")
+		}
+		assert.Zero(t, spent(t))
+	})
 	t.Run("chat models relay with mtree prefix and protocol-specific paths", func(t *testing.T) {
 		installMioChannel(t)
 		harness.upstream.respond = func(w http.ResponseWriter, _ int, req capturedRequest) {

@@ -221,12 +221,12 @@ func sourcesConfirmed(names []string, current, confirmed map[string][]string) bo
 		}
 	}
 	for _, name := range names {
-		base, source, valid := model.SplitSourceRate(name)
+		base, _, valid := model.SplitSourceRate(name)
 		if !valid {
 			return false
 		}
 		key := strings.ToLower(base)
-		if source == "" && len(current[key]) > 1 && len(confirmed[key]) == 0 {
+		if len(current[key]) > 1 && len(confirmed[key]) == 0 {
 			return false
 		}
 	}

@@ -17,6 +17,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { api } from '@/lib/api'
+import { createServerError } from '@/lib/server-error-message'
 
 // usage_unit names the unit the model is billed in when that is not tokens
 // (second / image / clip); usage_amount is the total in that unit. Empty
@@ -278,7 +279,7 @@ export async function compareBytePlusBill(
     { timeout: 150_000 }
   )
   if (!res.data?.success || !res.data.data)
-    throw new Error(res.data?.message || 'Failed to compare the bill')
+    throw createServerError(res.data, 'Failed to compare the bill')
   return res.data.data
 }
 
@@ -303,7 +304,7 @@ export async function compareAlibabaBill(
     { timeout: 150_000 }
   )
   if (!res.data?.success || !res.data.data)
-    throw new Error(res.data?.message || 'Failed to compare the bill')
+    throw createServerError(res.data, 'Failed to compare the bill')
   return res.data.data
 }
 
@@ -320,8 +321,9 @@ export async function getMioRouterBillCredentials(
     `/api/admin/reconciliation/miorouter-credentials?channel_id=${channelId}`
   )
   if (!res.data?.success || !res.data.data)
-    throw new Error(
-      res.data?.message || 'Failed to load MioRouter channel credentials'
+    throw createServerError(
+      res.data,
+      'Failed to load MioRouter channel credentials'
     )
   return res.data.data
 }
@@ -333,8 +335,9 @@ export async function deleteMioRouterBillCredentials(
     `/api/admin/reconciliation/miorouter-credentials?channel_id=${channelId}`
   )
   if (!res.data?.success) {
-    throw new Error(
-      res.data?.message || 'Failed to clear MioRouter channel credentials'
+    throw createServerError(
+      res.data,
+      'Failed to clear MioRouter channel credentials'
     )
   }
 }
@@ -362,7 +365,7 @@ export async function compareMioRouterBill(
     { timeout: 150_000 }
   )
   if (!res.data?.success || !res.data.data)
-    throw new Error(res.data?.message || 'Failed to compare the bill')
+    throw createServerError(res.data, 'Failed to compare the bill')
   return res.data.data
 }
 
@@ -383,6 +386,6 @@ export async function compareUpstreamBill(
     form
   )
   if (!res.data?.success || !res.data.data)
-    throw new Error(res.data?.message || 'Failed to compare the bill')
+    throw createServerError(res.data, 'Failed to compare the bill')
   return res.data.data
 }

@@ -1,5 +1,16 @@
 {
   "translation": {
+    "Enter a whole percentage from 1 to 200 for {{token}}": "Nhập tỷ lệ phần trăm nguyên từ 1 đến 200 cho {{token}}",
+    "Could not load billing credentials": "Không thể tải thông tin xác thực hóa đơn",
+    "Could not update billing credentials": "Không thể cập nhật thông tin xác thực hóa đơn",
+    "Select the channel the bill belongs to": "Chọn kênh của hóa đơn",
+    "Billing period must be YYYY-MM": "Kỳ hóa đơn phải có dạng YYYY-MM",
+    "Invalid bill time zone": "Múi giờ hóa đơn không hợp lệ",
+    "The bill can only be compared with a platform channel": "Chỉ có thể đối soát với kênh nền tảng",
+    "Enter a MioRouter Account API key (read-only) for this channel": "Nhập khóa API tài khoản MioRouter (chỉ đọc) cho kênh này",
+    "Could not retrieve complete MioRouter history": "Không thể tải đầy đủ lịch sử MioRouter",
+    "No MioRouter records for {{name}}. Available names: {{names}}": "Không có bản ghi MioRouter cho {{name}}. Tên có sẵn: {{names}}",
+    "The MioRouter Account API returned no billable records for this period": "API tài khoản MioRouter không trả về bản ghi tính phí trong kỳ này",
     "{{org}} requested secondary distributor management": "{{org}} yêu cầu quyền quản lý nhà phân phối cấp hai",
     "Secondary distributor management was approved for {{org}}": "{{org}} đã được duyệt quyền quản lý nhà phân phối cấp hai",
     "Secondary distributor management was declined for {{org}}": "Yêu cầu quyền quản lý nhà phân phối cấp hai của {{org}} đã bị từ chối",

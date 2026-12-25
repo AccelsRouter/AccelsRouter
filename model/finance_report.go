@@ -22,7 +22,8 @@ import (
 const (
 	FinanceBalancePersonal        = "personal"
 	FinanceBalanceEnterprise      = "enterprise"
-	FinanceBalanceReseller        = "reseller"
+	financeHistoricalReseller     = "reseller"
+	FinanceBalanceReseller        = "reseller_original"
 	FinanceBalanceDirectReseller  = "reseller_direct"
 	FinanceBalanceGrantedReseller = "reseller_grant"
 	FinanceBalancePrepaidCustomer = "prepaid_customer"
@@ -90,20 +91,19 @@ func RecordFinanceBalanceSnapshot(now int64) error {
 	if err := DB.Model(&FinanceBalanceSnapshot{}).Where("day_bucket = ?", bucket).Count(&written).Error; err != nil {
 		return err
 	}
-	if written >= int64(len(financeBalanceCategories)) {
+	// Never complete a pre-split day with balances from a different instant.
+	if written > 0 {
 		return nil
 	}
 	balances, err := currentFinanceBalances()
 	if err != nil {
 		return err
 	}
+	rows := make([]FinanceBalanceSnapshot, 0, len(financeBalanceCategories))
 	for _, category := range financeBalanceCategories {
-		row := &FinanceBalanceSnapshot{DayBucket: bucket, Category: category, Quota: balances[category], CreatedTime: now}
-		if err := DB.Clauses(clause.OnConflict{DoNothing: true}).Create(row).Error; err != nil {
-			return err
-		}
+		rows = append(rows, FinanceBalanceSnapshot{DayBucket: bucket, Category: category, Quota: balances[category], CreatedTime: now})
 	}
-	return nil
+	return DB.Clauses(clause.OnConflict{DoNothing: true}).Create(&rows).Error
 }
 
 // FinanceReceiptRow is the completed online payments of one kind over the
@@ -432,6 +432,23 @@ func financeBalances(from, to int64) ([]FinanceBalanceRow, error) {
 		for _, r := range rows {
 			at[r.Category] = r.Quota
 		}
+		// Early split snapshots reused the historical key. Only treat them
+		// as split when all three reseller rows were captured together.
+		if total, ok := at[financeHistoricalReseller]; ok {
+			created := map[string]int64{}
+			for _, r := range rows {
+				created[r.Category] = r.CreatedTime
+			}
+			d, hasD := created[FinanceBalanceDirectReseller]
+			g, hasG := created[FinanceBalanceGrantedReseller]
+			if hasD && hasG && d == g && d == created[financeHistoricalReseller] {
+				at[FinanceBalanceReseller] = total
+				delete(at, financeHistoricalReseller)
+			} else {
+				delete(at, FinanceBalanceDirectReseller)
+				delete(at, FinanceBalanceGrantedReseller)
+			}
+		}
 		return at, nil
 	}
 	opening, err := snapshotAt(from)
@@ -443,7 +460,13 @@ func financeBalances(from, to int64) ([]FinanceBalanceRow, error) {
 		return nil, err
 	}
 	rows := make([]FinanceBalanceRow, 0, len(financeBalanceCategories))
-	for _, category := range financeBalanceCategories {
+	categories := financeBalanceCategories
+	_, oldStart := opening[financeHistoricalReseller]
+	_, oldEnd := closing[financeHistoricalReseller]
+	if oldStart || oldEnd {
+		categories = append(slices.Clone(categories), financeHistoricalReseller)
+	}
+	for _, category := range categories {
 		r := FinanceBalanceRow{Category: category, Current: current[category]}
 		if value, ok := opening[category]; ok {
 			r.Opening = &value

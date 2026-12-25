@@ -1,5 +1,17 @@
 {
   "translation": {
+    "Enter a whole percentage from 1 to 200 for {{token}}": "{{token}} の割合を 1～200 の整数で入力してください",
+    "Could not load billing credentials": "請求用の認証情報を読み込めませんでした",
+    "Could not update billing credentials": "請求用の認証情報を更新できませんでした",
+    "Select the channel the bill belongs to": "請求書のチャネルを選択してください",
+    "Billing period must be YYYY-MM": "請求期間は YYYY-MM 形式で指定してください",
+    "Invalid bill time zone": "請求のタイムゾーンが無効です",
+    "The bill can only be compared with a platform channel": "プラットフォームのチャネルでのみ照合できます",
+    "Enter a MioRouter Account API key (read-only) for this channel": "このチャネルの MioRouter アカウント API キー（読み取り専用）を入力してください",
+    "Could not retrieve complete MioRouter history": "MioRouter の全履歴を取得できませんでした",
+    "No MioRouter records for {{name}}. Available names: {{names}}": "{{name}} の MioRouter 記録はありません。利用可能な名前は {{names}} です",
+    "The MioRouter Account API returned no billable records for this period": "この期間に MioRouter アカウント API の課金対象の記録はありません",
+    "Historical distributor total": "旧販売代理店残高合計",
     "Enable debug": "デバッグを有効化",
     "Debug for this API key. It records the field structure of request and response bodies; prompts, message content and credentials are masked, other values are kept, and each record expires after one hour.": "この API キーのデバッグを有効にします。リクエスト本文とレスポンス本文のフィールド構造を記録し、プロンプト・メッセージ内容・認証情報はマスクし、それ以外の値は保持します。記録は 1 時間で失効します。",
     "Request body structure": "リクエスト本文の構造",

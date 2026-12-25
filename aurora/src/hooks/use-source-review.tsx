@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { sourceRateModel } from '@/lib/wholesale-ratio'
 import { Checkbox } from '@/components/ui/checkbox'
 import { SourceTags } from '@/components/distributor-sources'
 
@@ -10,11 +11,12 @@ export function useSourceReview(
 ) {
   const { t } = useTranslation()
   const [confirmed, setConfirmed] = useState('')
-  const mixed = Object.keys(changes).filter(
-    (name) => (sources?.[name.toLowerCase()]?.length ?? 0) > 1
+  const affected = Object.keys(changes).filter(
+    (key) => (sources?.[sourceRateModel(key)]?.length ?? 0) > 1
   )
+  const mixed = [...new Set(affected.map(sourceRateModel))]
   const signature = JSON.stringify(
-    mixed.map((name) => [name, sources?.[name.toLowerCase()], changes[name]])
+    affected.map((key) => [key, sources?.[sourceRateModel(key)], changes[key]])
   )
   const checked = signature === confirmed
   return {

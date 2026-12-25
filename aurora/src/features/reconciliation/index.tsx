@@ -411,7 +411,7 @@ export function Reconciliation(props: {
           <Upload className='h-3.5 w-3.5' />
           {t('Upstream bill')}
         </Button>
-        <UpstreamBillDialog open={billOpen} onOpenChange={setBillOpen} />
+        {billOpen && <UpstreamBillDialog open onOpenChange={setBillOpen} />}
       </SectionPageLayout.Actions>
       <SectionPageLayout.Content>
         <div className='flex flex-col gap-5'>

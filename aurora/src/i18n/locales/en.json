@@ -1,5 +1,15 @@
 {
   "translation": {
+    "Enter a whole percentage from 1 to 200 for {{token}}": "Enter a whole percentage from 1 to 200 for {{token}}",
+    "Could not load billing credentials": "Could not load billing credentials",
+    "Could not update billing credentials": "Could not update billing credentials",
+    "Billing period must be YYYY-MM": "Billing period must be YYYY-MM",
+    "The bill can only be compared with a platform channel": "The bill can only be compared with a platform channel",
+    "Enter a MioRouter Account API key (read-only) for this channel": "Enter a MioRouter Account API key (read-only) for this channel",
+    "Could not retrieve complete MioRouter history": "Could not retrieve complete MioRouter history",
+    "No MioRouter records for {{name}}. Available names: {{names}}": "No MioRouter records for {{name}}. Available names: {{names}}",
+    "The MioRouter Account API returned no billable records for this period": "The MioRouter Account API returned no billable records for this period",
+    "Historical distributor total": "Historical distributor total",
     "Use one funding mode at a time. Clear the current balance and any debt before switching.": "Use one funding mode at a time. Clear the current balance and any debt before switching.",
     "Platform credit allowance": "Platform credit allowance",
     "Original balance pending review": "Original balance pending review",

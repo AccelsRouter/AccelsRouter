@@ -34,60 +34,63 @@ const (
 // layer is misconfigured rather than silently blocking all traffic.
 func GeoBlock() gin.HandlerFunc {
 	return func(c *gin.Context) {
-		settings := system_setting.GetGeoBlockSettings()
-		if settings == nil || !settings.Enabled {
+		if !BlockRestrictedModel(c, resolveOriginalModel(c)) {
 			c.Next()
-			return
 		}
-
-		var blockedCountries []string
-		if settings.BlockAllModels {
-			blockedCountries = settings.BlockedCountries
-			if len(blockedCountries) == 0 {
-				c.Next()
-				return
-			}
-		} else {
-			model := resolveOriginalModel(c)
-			if model == "" {
-				c.Next()
-				return
-			}
-
-			family := matchGeoBlockFamily(model, settings.Families)
-			if family == nil || len(family.BlockedCountries) == 0 {
-				c.Next()
-				return
-			}
-			blockedCountries = family.BlockedCountries
-		}
-
-		country := resolveClientCountry(c)
-		if country == "" {
-			logger.LogWarn(c.Request.Context(),
-				"geo_block: no country header present; passing through. "+
-					"Ensure CloudFront is in front of the ALB and forwards CloudFront-Viewer-Country.")
-			c.Next()
-			return
-		}
-
-		if !geoBlockCountryListContains(blockedCountries, country) {
-			c.Next()
-			return
-		}
-
-		// Block. Use OpenAI-compatible error envelope so SDKs surface a
-		// meaningful error to the user.
-		c.JSON(http.StatusForbidden, gin.H{
-			"error": gin.H{
-				"message": "This model is not available in your region.",
-				"type":    "invalid_request_error",
-				"code":    "region_not_supported",
-				"param":   "model",
-			},
-		})
-		c.Abort()
 	}
+}
+
+// BlockRestrictedModel also handles remix submissions, whose model is
+// only known after resolving the original task.
+func BlockRestrictedModel(c *gin.Context, originalModel string) bool {
+	settings := system_setting.GetGeoBlockSettings()
+	if settings == nil || !settings.Enabled {
+		return false
+	}
+
+	var blockedCountries []string
+	if settings.BlockAllModels {
+		blockedCountries = settings.BlockedCountries
+		if len(blockedCountries) == 0 {
+			return false
+		}
+	} else {
+		model := strings.ToLower(strings.TrimSpace(originalModel))
+		if model == "" {
+			return false
+		}
+
+		family := matchGeoBlockFamily(model, settings.Families)
+		if family == nil || len(family.BlockedCountries) == 0 {
+			return false
+		}
+		blockedCountries = family.BlockedCountries
+	}
+
+	country := resolveClientCountry(c)
+	if country == "" {
+		logger.LogWarn(c.Request.Context(),
+			"geo_block: no country header present; passing through. "+
+				"Ensure CloudFront is in front of the ALB and forwards CloudFront-Viewer-Country.")
+		return false
+	}
+
+	if !geoBlockCountryListContains(blockedCountries, country) {
+		return false
+	}
+
+	// Block. Use OpenAI-compatible error envelope so SDKs surface a
+	// meaningful error to the user.
+	c.JSON(http.StatusForbidden, gin.H{
+		"error": gin.H{
+			"message": "This model is not available in your region.",
+			"type":    "invalid_request_error",
+			"code":    "region_not_supported",
+			"param":   "model",
+		},
+	})
+	c.Abort()
+	return true
 }
 
 // resolveOriginalModel returns the model name the user originally requested,
@@ -101,7 +104,7 @@ func resolveOriginalModel(c *gin.Context) string {
 	if !ok {
 		return ""
 	}
-	return strings.ToLower(strings.TrimSpace(s))
+	return s
 }
 
 // resolveClientCountry returns the uppercase ISO 3166-1 alpha-2 code from

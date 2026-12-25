@@ -560,10 +560,10 @@ export function UpstreamBillDialog(props: {
   const [rateText, setRateText] = useState('')
   const [bpAccessKey, setBpAccessKey] = useState('')
   const [bpSecretKey, setBpSecretKey] = useState('')
-  const [bpSaveCreds, setBpSaveCreds] = useState(true)
+  const [bpSaveCreds, setBpSaveCreds] = useState(false)
   const [mioAccountKey, setMioAccountKey] = useState('')
   const [mioApiKeyName, setMioApiKeyName] = useState('')
-  const [mioSaveCreds, setMioSaveCreds] = useState(true)
+  const [mioSaveCreds, setMioSaveCreds] = useState(false)
   const [report, setReport] = useState<UpstreamBillReport | null>(null)
   // What each bill source compares, as the dialog's description.
   const descriptions: Record<BillSource, string> = {
@@ -634,7 +634,7 @@ export function UpstreamBillDialog(props: {
       if (source === 'alibaba')
         return compareAlibabaBill(Number(channelId), period, scope, billZone)
       if (source === 'miorouter')
-        return compareMioRouterBill(Number(channelId), period, billZone, {
+        return compareMioRouterBill(Number(channelId), period, 0, {
           accountApiKey: mioAccountKey,
           apiKeyName: mioApiKeyName,
           saveCredentials: mioSaveCreds,
@@ -661,6 +661,7 @@ export function UpstreamBillDialog(props: {
         (mioAccountKey.trim() || mioApiKeyName.trim())
       ) {
         setMioAccountKey('')
+        setMioApiKeyName('')
         queryClient.invalidateQueries({
           queryKey: ['miorouter-bill-creds', Number(channelId)],
         })
@@ -669,10 +670,23 @@ export function UpstreamBillDialog(props: {
   })
 
   const rate = Number(rateText) > 0 ? Number(rateText) : 0
+  const busy =
+    mutation.isPending || clearBpCreds.isPending || clearMioCreds.isPending
+  function resetBillInputs() {
+    setBpAccessKey('')
+    setBpSecretKey('')
+    setBpSaveCreds(false)
+    setMioAccountKey('')
+    setMioApiKeyName('')
+    setMioSaveCreds(false)
+    setZone(AUTO_ZONE)
+    setRateText('')
+    setReport(null)
+    setFile(null)
+    mutation.reset()
+  }
   const canCompare =
-    (source !== 'file' || Boolean(file)) &&
-    Number(channelId) > 0 &&
-    !mutation.isPending
+    (source !== 'file' || Boolean(file)) && Number(channelId) > 0 && !busy
 
   return (
     <Dialog
@@ -709,7 +723,12 @@ export function UpstreamBillDialog(props: {
           <NativeSelect
             id='upstream-bill-source'
             value={source}
-            onChange={(e) => setSource(e.target.value as BillSource)}
+            disabled={busy}
+            onChange={(e) => {
+              resetBillInputs()
+              setChannelId('')
+              setSource(e.target.value as BillSource)
+            }}
           >
             <NativeSelectOption value='file'>
               {t('Exported file (.xlsx / CSV)')}
@@ -732,7 +751,11 @@ export function UpstreamBillDialog(props: {
           <NativeSelect
             id='upstream-bill-channel'
             value={channelId}
-            onChange={(e) => setChannelId(e.target.value)}
+            disabled={busy}
+            onChange={(e) => {
+              resetBillInputs()
+              setChannelId(e.target.value)
+            }}
           >
             <NativeSelectOption value=''>
               {channels.isLoading ? t('Loading...') : t('Select a channel')}
@@ -770,7 +793,9 @@ export function UpstreamBillDialog(props: {
                 <NativeSelect
                   id='upstream-bill-scope'
                   value={scope}
-                  onChange={(e) => setScope(e.target.value as UpstreamBillScope)}
+                  onChange={(e) =>
+                    setScope(e.target.value as UpstreamBillScope)
+                  }
                 >
                   <NativeSelectOption value='channel_key'>
                     {t("This channel's API key only")}
@@ -800,7 +825,7 @@ export function UpstreamBillDialog(props: {
                         size='sm'
                         variant='ghost'
                         className='h-6 px-2 text-xs'
-                        disabled={clearMioCreds.isPending}
+                        disabled={busy}
                         onClick={() => clearMioCreds.mutate()}
                       >
                         {t('Clear')}
@@ -862,7 +887,7 @@ export function UpstreamBillDialog(props: {
                         size='sm'
                         variant='ghost'
                         className='h-6 px-2 text-xs'
-                        disabled={clearBpCreds.isPending}
+                        disabled={busy}
                         onClick={() => clearBpCreds.mutate()}
                       >
                         {t('Clear')}
@@ -907,6 +932,7 @@ export function UpstreamBillDialog(props: {
             <Input
               id='upstream-bill-file'
               type='file'
+              key={channelId}
               accept='.xlsx,.csv,.zip,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv,application/zip'
               onChange={(e) => setFile(e.target.files?.[0] ?? null)}
             />
@@ -918,7 +944,8 @@ export function UpstreamBillDialog(props: {
           </FieldLabel>
           <NativeSelect
             id='upstream-bill-zone'
-            value={zone}
+            disabled={source === 'miorouter'}
+            value={source === 'miorouter' ? '0' : zone}
             onChange={(e) => setZone(e.target.value)}
           >
             <NativeSelectOption value={AUTO_ZONE}>

@@ -156,53 +156,6 @@ func (org *Organization) EffectiveWholesaleRatio() float64 {
 	return 1.0
 }
 
-// PurchaseResellerCredit atomically buys wallet credit for a reseller org by
-// debiting the purchasing user's personal quota. `cost` (personal quota spent)
-// is computed by the caller from `quota` and the reseller's wholesale ratio.
-// Both movements commit together; the user debit is conditional on sufficient
-// balance so it can never drive the balance negative under concurrency.
-func PurchaseResellerCredit(resellerOrgId, userId, quota, cost int, tradeNo, remark string) error {
-	if quota <= 0 || cost <= 0 || quota > common.MaxWalletQuota {
-		return errors.New("购买额度必须为正")
-	}
-	err := DB.Transaction(func(tx *gorm.DB) error {
-		res := tx.Model(&User{}).Where("id = ? AND quota >= ?", userId, cost).
-			Update("quota", gorm.Expr("quota - ?", cost))
-		if res.Error != nil {
-			return res.Error
-		}
-		if res.RowsAffected == 0 {
-			return errors.New("个人余额不足")
-		}
-		cred := tx.Model(&Organization{}).Where("id = ? AND type = ? AND status = ? AND parent_reseller_id = 0 AND wallet_quota = 0 AND platform_quota = 0 AND direct_quota <= ?", resellerOrgId, OrgTypeReseller, OrgStatusActive, common.MaxWalletQuota-quota).
-			Updates(map[string]any{
-				"direct_wallet":   true,
-				"platform_wallet": false,
-				"direct_quota":    gorm.Expr("direct_quota + ?", quota),
-				"config_version":  gorm.Expr("config_version + 1"),
-				"updated_time":    common.GetTimestamp(),
-			})
-		if cred.Error != nil {
-			return cred.Error
-		}
-		// Verify the credit landed (parity with PlatformCreditOrg/TransferOrgCredit):
-		// if the org row is gone, roll back rather than silently debiting the buyer.
-		if cred.RowsAffected != 1 {
-			return ErrDistributor
-		}
-		return insertLedger(tx, 0, resellerOrgId, quota, userId, LedgerTypePurchase, tradeNo, remark)
-	})
-	if err != nil {
-		return err
-	}
-	InvalidateOrgPayerCacheForOrg(resellerOrgId)
-	// Keep the user-quota cache consistent with the committed DB debit.
-	if cerr := cacheDecrUserQuota(userId, int64(cost)); cerr != nil {
-		common.SysLog("reseller purchase: cache decr failed: " + cerr.Error())
-	}
-	return nil
-}
-
 // ResellerCustomerLink is the explicit reseller⇄customer relationship. It is
 // the AUTHORIZATION record (not the ledger): a reseller may fund/view only an
 // org linked to it here. CustomerOrgId is UNIQUE — a customer belongs to at

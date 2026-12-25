@@ -4,7 +4,7 @@ import { useTranslation } from 'react-i18next'
 import { formatQuotaWithCurrency } from '@/lib/currency'
 import { formatPercent } from '@/lib/format'
 import { handleServerError } from '@/lib/handle-server-error'
-import { ratioForModel } from '@/lib/wholesale-ratio'
+import { ratioForModel, sourceRateModel } from '@/lib/wholesale-ratio'
 import { Button } from '@/components/ui/button'
 import {
   DropdownMenu,
@@ -129,6 +129,7 @@ export function DistributorActions(props: {
                 ...(child.sources && {
                   confirmed_sources: Object.fromEntries(
                     Object.keys(models)
+                      .map(sourceRateModel)
                       .filter((name) => Object.hasOwn(child.sources!, name))
                       .map((name) => [name, child.sources![name]])
                   ),

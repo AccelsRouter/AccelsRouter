@@ -163,6 +163,7 @@ func productionPluginRouteHandlers(generation *jsplugin.RoutingGeneration, group
 		middleware.ModelRequestRateLimit(),
 		middleware.PrepareTaskPluginRoute(),
 		middleware.Distribute(),
+		middleware.GeoBlock(), // Fork: enforce model region restrictions.
 		controller.RelayTask,
 	}
 }

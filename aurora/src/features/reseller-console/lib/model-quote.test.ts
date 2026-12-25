@@ -82,3 +82,17 @@ test('saving another model never rounds or withdraws untouched historical prices
   assert.equal(row.next, 0.854)
   assert.equal(row.parts[0].price, 0.857)
 })
+
+test('a source reset waits for the new base rate', () => {
+  const row = modelQuote(
+    'vendor/chat',
+    ['official'],
+    {},
+    { '=vendor/chat': 0.6, '=~source/official/vendor/chat': 0.9 },
+    true,
+    true,
+    { 'vendor/chat': '85', '~source/official/vendor/chat': '' }
+  )
+  assert.equal(row.approvals, 2)
+  assert.equal(row.immediate, 0)
+})

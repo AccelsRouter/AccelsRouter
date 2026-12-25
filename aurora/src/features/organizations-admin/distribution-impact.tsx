@@ -69,13 +69,10 @@ export function ImpactDialog(props: {
   const review = useSourceReview(
     impact.sources,
     Object.fromEntries(
-      [...added, ...changed]
-        .filter(
-          (name) =>
-            added.has(name) ||
-            impact.prices[name]?.[0] !== impact.prices[name]?.[1]
-        )
-        .map((name) => [name, impact.prices[name]])
+      [...added, ...changed].map((name) => [
+        name,
+        [impact.prices[name], impact.source_prices?.[name]],
+      ])
     )
   )
   const count = (n: number) => formatNumber(n, locale)

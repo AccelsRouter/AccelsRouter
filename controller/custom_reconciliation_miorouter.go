@@ -10,7 +10,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
-	"sync"
+
 	"time"
 
 	"github.com/QuantumNous/new-api/common"
@@ -28,94 +28,16 @@ import (
 const (
 	customMioRouterAccountAPIBase      = "https://miorouter.com/xt-console/openapi/v1/account"
 	customMioRouterGlobalAccountKeyOpt = "MioRouterAccountAPIKeySecret"
-	customMioRouterChannelKeyMapOpt    = "MioRouterAccountAPIKeyChannelSecretMap"
-	customMioRouterChannelKeyNameOpt   = "MioRouterAPIKeyNameChannelMap"
 	customMioRouterPageSize            = 100
 	customMioRouterMaxPages            = 1000
 	customMioRouterMaxRetries          = 3
 )
 
 var (
-	mioRouterBillPeriodRe   = regexp.MustCompile(`^\d{4}-(0[1-9]|1[0-2])$`)
-	mioRouterChannelKeyMu   sync.Mutex
+	mioRouterBillPeriodRe = regexp.MustCompile(`^\d{4}-(0[1-9]|1[0-2])$`)
+
 	mioRouterAccountBaseURL = customMioRouterAccountAPIBase
 )
-
-func loadMioRouterChannelAccountKeys() map[string]string {
-	common.OptionMapRWMutex.RLock()
-	raw := strings.TrimSpace(common.OptionMap[customMioRouterChannelKeyMapOpt])
-	common.OptionMapRWMutex.RUnlock()
-	out := map[string]string{}
-	if raw == "" {
-		return out
-	}
-	_ = common.UnmarshalJsonStr(raw, &out)
-	return out
-}
-
-func getMioRouterChannelAccountKey(channelID int) (string, bool) {
-	if channelID <= 0 {
-		return "", false
-	}
-	keys := loadMioRouterChannelAccountKeys()
-	key := strings.TrimSpace(keys[strconv.Itoa(channelID)])
-	return key, key != ""
-}
-
-func saveMioRouterChannelAccountKey(channelID int, apiKey string) error {
-	mioRouterChannelKeyMu.Lock()
-	defer mioRouterChannelKeyMu.Unlock()
-	keys := loadMioRouterChannelAccountKeys()
-	idStr := strconv.Itoa(channelID)
-	trimmed := strings.TrimSpace(apiKey)
-	if trimmed == "" {
-		delete(keys, idStr)
-	} else {
-		keys[idStr] = trimmed
-	}
-	encoded, err := common.Marshal(keys)
-	if err != nil {
-		return err
-	}
-	return model.UpdateOption(customMioRouterChannelKeyMapOpt, string(encoded))
-}
-
-func loadMioRouterChannelAPIKeyNames() map[string]string {
-	common.OptionMapRWMutex.RLock()
-	raw := strings.TrimSpace(common.OptionMap[customMioRouterChannelKeyNameOpt])
-	common.OptionMapRWMutex.RUnlock()
-	out := map[string]string{}
-	if raw == "" {
-		return out
-	}
-	_ = common.UnmarshalJsonStr(raw, &out)
-	return out
-}
-
-func getMioRouterChannelAPIKeyName(channelID int) string {
-	if channelID <= 0 {
-		return ""
-	}
-	return strings.TrimSpace(loadMioRouterChannelAPIKeyNames()[strconv.Itoa(channelID)])
-}
-
-func saveMioRouterChannelAPIKeyName(channelID int, apiKeyName string) error {
-	mioRouterChannelKeyMu.Lock()
-	defer mioRouterChannelKeyMu.Unlock()
-	names := loadMioRouterChannelAPIKeyNames()
-	idStr := strconv.Itoa(channelID)
-	trimmed := strings.TrimSpace(apiKeyName)
-	if trimmed == "" {
-		delete(names, idStr)
-	} else {
-		names[idStr] = trimmed
-	}
-	encoded, err := common.Marshal(names)
-	if err != nil {
-		return err
-	}
-	return model.UpdateOption(customMioRouterChannelKeyNameOpt, string(encoded))
-}
 
 func parseMioRouterAPIKeyNames(raw string) []string {
 	if strings.TrimSpace(raw) == "" {
@@ -173,34 +95,30 @@ func maskMioRouterKeyHint(key string) string {
 func AdminGetMioRouterBillCredentials(c *gin.Context) {
 	channelID, _ := strconv.Atoi(strings.TrimSpace(c.Query("channel_id")))
 	if channelID <= 0 {
-		common.ApiErrorMsg(c, "Select the channel the bill belongs to")
+		common.ApiErrorT(c, "Select the channel the bill belongs to")
 		return
 	}
-	key, ok := getMioRouterChannelAccountKey(channelID)
-	hint := ""
-	if ok {
-		hint = maskMioRouterKeyHint(key)
+	saved, err := model.MioChannelCredentials(channelID)
+	if err != nil {
+		common.ApiErrorT(c, "Could not load billing credentials")
+		return
 	}
-	common.ApiSuccess(c, gin.H{
-		"configured":   ok,
-		"key_hint":     hint,
-		"api_key_name": getMioRouterChannelAPIKeyName(channelID),
-	})
+	hint := ""
+	if saved.Key != "" {
+		hint = maskMioRouterKeyHint(saved.Key)
+	}
+	common.ApiSuccess(c, gin.H{"configured": saved.Key != "", "key_hint": hint, "api_key_name": saved.Name})
 }
 
 // AdminDeleteMioRouterBillCredentials — DELETE /api/admin/reconciliation/miorouter-credentials?channel_id=<id>
 func AdminDeleteMioRouterBillCredentials(c *gin.Context) {
 	channelID, _ := strconv.Atoi(strings.TrimSpace(c.Query("channel_id")))
 	if channelID <= 0 {
-		common.ApiErrorMsg(c, "Select the channel the bill belongs to")
+		common.ApiErrorT(c, "Select the channel the bill belongs to")
 		return
 	}
-	if err := saveMioRouterChannelAccountKey(channelID, ""); err != nil {
-		common.ApiError(c, err)
-		return
-	}
-	if err := saveMioRouterChannelAPIKeyName(channelID, ""); err != nil {
-		common.ApiError(c, err)
+	if err := model.StoreMioCredentials(channelID, nil, model.MioCredentials{}); err != nil {
+		common.ApiErrorT(c, "Could not update billing credentials")
 		return
 	}
 	common.ApiSuccess(c, gin.H{"configured": false})
@@ -287,7 +205,7 @@ func fetchMioRouterHistoryPage(ctx context.Context, client *http.Client, apiKey 
 		if err != nil {
 			return nil, err
 		}
-		body, readErr := io.ReadAll(io.LimitReader(resp.Body, 16<<20))
+		body, readErr := io.ReadAll(io.LimitReader(resp.Body, (16<<20)+1))
 		resp.Body.Close()
 		if readErr != nil {
 			return nil, readErr
@@ -303,20 +221,22 @@ func fetchMioRouterHistoryPage(ctx context.Context, client *http.Client, apiKey 
 			}
 			continue
 		}
-		var parsed mioRouterHistoryResp
-		_ = common.Unmarshal(body, &parsed)
 		if resp.StatusCode != http.StatusOK {
-			msg := ""
-			if parsed.Error != nil {
-				msg = strings.TrimSpace(parsed.Error.Message)
-				if msg == "" {
-					msg = strings.TrimSpace(parsed.Error.Code)
-				}
+			return nil, fmt.Errorf("MioRouter HTTP %d", resp.StatusCode)
+		}
+		parsed := mioRouterHistoryResp{Total: -1}
+		if len(body) > 16<<20 || common.Unmarshal(body, &parsed) != nil || parsed.Error != nil || parsed.Data == nil || parsed.Page != page || parsed.PageSize != customMioRouterPageSize || parsed.Total < 0 || (parsed.Timezone != "" && parsed.Timezone != "UTC") {
+			return nil, errors.New("invalid MioRouter history page")
+		}
+		remaining := parsed.Total - (page-1)*customMioRouterPageSize
+		if len(parsed.Data) != min(customMioRouterPageSize, remaining) {
+			return nil, errors.New("incomplete MioRouter history page")
+		}
+		for _, row := range parsed.Data {
+			when, err := time.Parse(time.RFC3339Nano, strings.TrimSpace(row.CreatedAt))
+			if err != nil || when.Before(from) || !when.Before(to.Add(time.Millisecond)) || strings.TrimSpace(row.Model) == "" || strings.TrimSpace(row.RequestID) == "" || row.Currency != "USD" {
+				return nil, errors.New("invalid MioRouter history row")
 			}
-			if msg == "" {
-				msg = strings.TrimSpace(string(body))
-			}
-			return nil, fmt.Errorf("MioRouter Account API HTTP %d: %s", resp.StatusCode, msg)
 		}
 		return &parsed, nil
 	}
@@ -330,7 +250,10 @@ func fetchMioRouterHistoryRange(ctx context.Context, client *http.Client, apiKey
 	}
 	// If the range exceeds the API's pagination cap (1000 * 100 = 100,000 rows),
 	// split into halves down to a 1-hour window.
-	if first.Total > customMioRouterMaxPages*customMioRouterPageSize && to.Sub(from) > time.Hour {
+	if first.Total > customMioRouterMaxPages*customMioRouterPageSize {
+		if to.Sub(from) <= time.Hour {
+			return errors.New("MioRouter history exceeds pagination limit")
+		}
 		mid := from.Add(to.Sub(from) / 2).Truncate(time.Second)
 		if err := fetchMioRouterHistoryRange(ctx, client, apiKey, from, mid, seen, out); err != nil {
 			return err
@@ -351,16 +274,16 @@ func fetchMioRouterHistoryRange(ctx context.Context, client *http.Client, apiKey
 	}
 	appendUnique(first.Data)
 	totalPages := (first.Total + customMioRouterPageSize - 1) / customMioRouterPageSize
-	totalPages = min(totalPages, customMioRouterMaxPages)
+
 	for page := 2; page <= totalPages; page++ {
 		resp, err := fetchMioRouterHistoryPage(ctx, client, apiKey, from, to, page)
 		if err != nil {
 			return err
 		}
-		appendUnique(resp.Data)
-		if len(resp.Data) == 0 {
-			break
+		if resp.Total != first.Total {
+			return errors.New("MioRouter history changed during pagination")
 		}
+		appendUnique(resp.Data)
 	}
 	return nil
 }
@@ -423,15 +346,14 @@ func buildMioRouterModelKey(channels []*model.Channel) func(string) string {
 	}
 }
 
-func mioRouterHistoryToBillEntries(rows []mioRouterHistoryRow) []model.UpstreamBillEntry {
+func mioRouterHistoryToBillEntries(rows []mioRouterHistoryRow) ([]model.UpstreamBillEntry, error) {
 	entries := make([]model.UpstreamBillEntry, 0, len(rows))
 	for _, row := range rows {
-		var cost float64
-		if s := strings.TrimSpace(row.Amount); s != "" {
-			if d, err := decimal.NewFromString(s); err == nil {
-				cost, _ = d.Float64()
-			}
+		amount, err := decimal.NewFromString(strings.TrimSpace(row.Amount))
+		if err != nil || amount.IsNegative() {
+			return nil, errors.New("invalid amount")
 		}
+		cost, _ := amount.Float64()
 		status := ""
 		if row.Status != nil {
 			status = strings.ToUpper(strings.TrimSpace(*row.Status))
@@ -443,7 +365,7 @@ func mioRouterHistoryToBillEntries(rows []mioRouterHistoryRow) []model.UpstreamB
 		}
 		when, err := time.Parse(time.RFC3339Nano, strings.TrimSpace(row.CreatedAt))
 		if err != nil {
-			continue
+			return nil, err
 		}
 		entry := model.UpstreamBillEntry{
 			Wall:             when.UTC().Unix(),
@@ -468,7 +390,7 @@ func mioRouterHistoryToBillEntries(rows []mioRouterHistoryRow) []model.UpstreamB
 		}
 		entries = append(entries, entry)
 	}
-	return entries
+	return entries, nil
 }
 
 // AdminCompareMioRouterBill — POST /api/admin/reconciliation/miorouter-bill
@@ -493,15 +415,15 @@ func AdminCompareMioRouterBill(c *gin.Context) {
 		return
 	}
 	if req.ChannelId <= 0 {
-		common.ApiErrorMsg(c, "Select the channel the bill belongs to")
+		common.ApiErrorT(c, "Select the channel the bill belongs to")
 		return
 	}
 	if !mioRouterBillPeriodRe.MatchString(req.Period) {
-		common.ApiErrorMsg(c, "Billing period must be YYYY-MM")
+		common.ApiErrorT(c, "Billing period must be YYYY-MM")
 		return
 	}
-	if req.BillTzOffset != nil && (*req.BillTzOffset < -14*60 || *req.BillTzOffset > 14*60) {
-		common.ApiErrorMsg(c, "Invalid bill time zone")
+	if req.BillTzOffset != nil && *req.BillTzOffset != 0 {
+		common.ApiErrorT(c, "Invalid bill time zone")
 		return
 	}
 	channel, err := model.GetChannelById(req.ChannelId, false)
@@ -510,22 +432,30 @@ func AdminCompareMioRouterBill(c *gin.Context) {
 		return
 	}
 	if model.IsByokChannel(req.ChannelId) {
-		common.ApiErrorMsg(c, "The bill can only be compared with a platform channel")
+		common.ApiErrorT(c, "The bill can only be compared with a platform channel")
 		return
 	}
-	reqKey := strings.TrimSpace(req.AccountAPIKey)
-	apiKey := reqKey
+	saved, err := model.MioChannelCredentials(req.ChannelId)
+	if err != nil {
+		common.ApiErrorT(c, "Could not load billing credentials")
+		return
+	}
+	next := saved
+	if k := strings.TrimSpace(req.AccountAPIKey); k != "" {
+		next.Key = k
+	}
+	if n := strings.TrimSpace(req.APIKeyName); n != "" {
+		next.Name = n
+	}
+	rawKeyName := next.Name
+	apiKey := next.Key
 	if apiKey == "" {
-		if saved, ok := getMioRouterChannelAccountKey(req.ChannelId); ok {
-			apiKey = saved
-		} else {
-			common.OptionMapRWMutex.RLock()
-			apiKey = strings.TrimSpace(common.OptionMap[customMioRouterGlobalAccountKeyOpt])
-			common.OptionMapRWMutex.RUnlock()
-		}
+		common.OptionMapRWMutex.RLock()
+		apiKey = strings.TrimSpace(common.OptionMap[customMioRouterGlobalAccountKeyOpt])
+		common.OptionMapRWMutex.RUnlock()
 	}
 	if apiKey == "" {
-		common.ApiErrorMsg(c, "Enter a MioRouter Account API key (read-only) for this channel")
+		common.ApiErrorT(c, "Enter a MioRouter Account API key (read-only) for this channel")
 		return
 	}
 	from, to, err := mioRouterMonthBoundsUTC(req.Period)
@@ -539,24 +469,8 @@ func AdminCompareMioRouterBill(c *gin.Context) {
 	seen := map[string]struct{}{}
 	var rows []mioRouterHistoryRow
 	if err := fetchMioRouterHistoryRange(ctx, client, apiKey, from, to, seen, &rows); err != nil {
-		common.ApiError(c, err)
+		common.ApiErrorT(c, "Could not retrieve complete MioRouter history")
 		return
-	}
-	if req.SaveCredentials && reqKey != "" {
-		if err := saveMioRouterChannelAccountKey(req.ChannelId, reqKey); err != nil {
-			common.ApiError(c, err)
-			return
-		}
-	}
-	rawKeyName := strings.TrimSpace(req.APIKeyName)
-	if rawKeyName == "" {
-		rawKeyName = getMioRouterChannelAPIKeyName(req.ChannelId)
-	}
-	if req.SaveCredentials && strings.TrimSpace(req.APIKeyName) != "" {
-		if err := saveMioRouterChannelAPIKeyName(req.ChannelId, rawKeyName); err != nil {
-			common.ApiError(c, err)
-			return
-		}
 	}
 	filterNames := parseMioRouterAPIKeyNames(rawKeyName)
 	billScope := "account"
@@ -565,17 +479,17 @@ func AdminCompareMioRouterBill(c *gin.Context) {
 		rows, available = filterMioRouterHistoryByKeyName(rows, filterNames)
 		billScope = "channel_key"
 		if len(rows) == 0 {
-			if len(available) > 0 {
-				common.ApiErrorMsg(c, fmt.Sprintf("No MioRouter records matched api_key_name %q (available in this period: %s)", rawKeyName, strings.Join(available, ", ")))
-			} else {
-				common.ApiErrorMsg(c, fmt.Sprintf("No MioRouter records matched api_key_name %q for this period", rawKeyName))
-			}
+			common.ApiErrorT(c, "No MioRouter records for {{name}}. Available names: {{names}}", map[string]any{"name": rawKeyName, "names": strings.Join(available, ", ")})
 			return
 		}
 	}
-	entries := mioRouterHistoryToBillEntries(rows)
+	entries, err := mioRouterHistoryToBillEntries(rows)
+	if err != nil {
+		common.ApiErrorT(c, "Could not retrieve complete MioRouter history")
+		return
+	}
 	if len(entries) == 0 {
-		common.ApiErrorMsg(c, "The MioRouter Account API returned no billable records for this period")
+		common.ApiErrorT(c, "The MioRouter Account API returned no billable records for this period")
 		return
 	}
 	sameAccount, err := model.UpstreamAccountChannels(req.ChannelId)
@@ -591,15 +505,17 @@ func AdminCompareMioRouterBill(c *gin.Context) {
 		}
 	}
 	// MioRouter Account API timestamps are always UTC.
-	utc := 0
-	pinned := &utc
-	if req.BillTzOffset != nil {
-		pinned = req.BillTzOffset
-	}
-	report, err := model.CompareUpstreamBill(req.ChannelId, entries, pinned, 0, buildMioRouterModelKey(channels), sameAccount...)
+
+	report, err := model.CompareUpstreamBillPeriod(req.ChannelId, entries, from.Unix(), to.Unix(), buildMioRouterModelKey(channels), sameAccount...)
 	if err != nil {
 		common.ApiError(c, err)
 		return
+	}
+	if req.SaveCredentials && next != saved {
+		if err := model.StoreMioCredentials(req.ChannelId, &saved, next); err != nil {
+			common.ApiErrorT(c, "Could not update billing credentials")
+			return
+		}
 	}
 	report.BillSource = "miorouter"
 	report.BillScope = billScope

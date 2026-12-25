@@ -134,7 +134,8 @@ export function FinanceTab(props: {
   const balanceLabel: Record<FinanceBalanceRow['category'], string> = {
     personal: t('Personal balances'),
     enterprise: t('Organization wallets'),
-    reseller: t('Original distributor balances'),
+    reseller: t('Historical distributor total'),
+    reseller_original: t('Original distributor balances'),
     reseller_direct: t('Distributor direct top-ups'),
     reseller_grant: t('Distributor credit allowances'),
     prepaid_customer: t('Allocated to distributor customers'),
@@ -388,7 +389,7 @@ export function FinanceTab(props: {
               </Td>
               <Td right>{row.closing == null ? '-' : quota(row.closing)}</Td>
               <Td right muted>
-                {quota(row.current)}
+                {row.category === 'reseller' ? '-' : quota(row.current)}
               </Td>
             </tr>
           ))}

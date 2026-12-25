@@ -1247,27 +1247,15 @@ func PurchaseMyResellerCredit(c *gin.Context) {
 	// is applied per call, per model, against the reseller wallet (see
 	// service/org_funding.go). ratio-at-purchase is gone.
 	cost := req.Quota
-	if reseller.ParentResellerId > 0 {
-		applied, err := model.PurchaseChildCredit(reseller.ParentResellerId, reseller.Id, c.GetInt("id"), cost, req.Request)
-		if err != nil {
-			distributorFailure(c, err)
-			return
-		}
-		if applied {
-			model.RecordOrgAudit(reseller.Id, c.GetInt("id"), "wallet.purchase", fmt.Sprintf("org:%d", reseller.Id), fmt.Sprintf("credit=%d cost=%d", cost, cost))
-		}
-		common.ApiSuccess(c, gin.H{"quota": cost, "cost": cost})
+	applied, err := model.PurchaseDistributorCredit(reseller.ParentResellerId, reseller.Id, c.GetInt("id"), cost, req.Request)
+	if err != nil {
+		distributorFailure(c, err)
 		return
 	}
-	tradeNo := "rspur-" + common.GetUUID()
-	if err := model.PurchaseResellerCredit(reseller.Id, c.GetInt("id"), req.Quota, cost, tradeNo, "reseller wallet purchase"); err != nil {
-		common.ApiErrorMsg(c, err.Error())
-		return
+	if applied {
+		model.RecordOrgAudit(reseller.Id, c.GetInt("id"), "wallet.purchase", fmt.Sprintf("org:%d", reseller.Id), fmt.Sprintf("credit=%d cost=%d request=%s", cost, cost, req.Request))
 	}
-	model.RecordOrgAudit(reseller.Id, c.GetInt("id"), "wallet.purchase", fmt.Sprintf("trade:%s", tradeNo), fmt.Sprintf("credit=%d cost=%d", req.Quota, cost))
-	// The console refetches the wallet after this call, so return only the
-	// purchase result — not an in-memory-derived (possibly stale) balance.
-	common.ApiSuccess(c, gin.H{"quota": req.Quota, "cost": cost})
+	common.ApiSuccess(c, gin.H{"quota": cost, "cost": cost})
 }
 
 // ListMyResellerLedger — GET /api/organization/reseller/ledger

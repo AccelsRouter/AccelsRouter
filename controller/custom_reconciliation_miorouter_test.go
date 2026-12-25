@@ -52,7 +52,7 @@ func TestMioRouterAccountAPIReconciliationAndModelMapping(t *testing.T) {
 		w.Header().Set("Content-Type", "application/json")
 		page := r.URL.Query().Get("page")
 		if page == "1" {
-			_, _ = w.Write([]byte(`{
+			body := `{
 				"data": [
 					{
 						"request_id": "req_vid_1",
@@ -112,9 +112,24 @@ func TestMioRouterAccountAPIReconciliationAndModelMapping(t *testing.T) {
 				],
 				"page": 1,
 				"page_size": 100,
-				"total": 101,
+				"total": 102,
 				"timezone": "UTC"
-			}`))
+			}`
+			// Fill the first page with repeated records to exercise deduplication.
+			var pageBody mioRouterHistoryResp
+			if err := common.UnmarshalJsonStr(body, &pageBody); err != nil {
+				t.Error(err)
+				return
+			}
+			for range 95 {
+				pageBody.Data = append(pageBody.Data, pageBody.Data[0])
+			}
+			encoded, err := common.Marshal(pageBody)
+			if err != nil {
+				t.Error(err)
+				return
+			}
+			_, _ = w.Write(encoded)
 			return
 		}
 		_, _ = w.Write([]byte(`{
@@ -144,7 +159,7 @@ func TestMioRouterAccountAPIReconciliationAndModelMapping(t *testing.T) {
 			],
 			"page": 2,
 			"page_size": 100,
-			"total": 101,
+			"total": 102,
 			"timezone": "UTC"
 		}`))
 	}))
@@ -205,6 +220,8 @@ func TestMioRouterAccountAPIReconciliationAndModelMapping(t *testing.T) {
 	}
 
 	require.NoError(t, db.Create(&[]model.QuotaData{
+		{ChannelID: channel.Id, ModelName: "local-only", CreatedAt: time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC).Unix(), Count: 1},
+		{ChannelID: channel.Id, ModelName: "local-only", CreatedAt: time.Date(2026, 11, 30, 23, 0, 0, 0, time.UTC).Unix(), Count: 1},
 		{
 			ChannelID:   channel.Id,
 			ModelName:   "wan3.0-video",
@@ -289,7 +306,7 @@ func TestMioRouterAccountAPIReconciliationAndModelMapping(t *testing.T) {
 	assert.Equal(t, "channel_key", resp.Data.BillScope)
 	assert.Equal(t, []string{"dev"}, resp.Data.BillSplitItems)
 	assert.Equal(t, int64(4), resp.Data.Bill.Requests, "deduplicates req_vid_1, filters out Production key, and skips zero-cost REJECTED")
-	assert.Equal(t, int64(4), resp.Data.Ours.Requests)
+	assert.Equal(t, int64(6), resp.Data.Ours.Requests)
 	assert.InDelta(t, 2.99, resp.Data.Bill.Cost, 1e-9)
 
 	byModel := map[string]model.UpstreamBillRow{}
@@ -325,7 +342,7 @@ func TestMioRouterAccountAPIReconciliationAndModelMapping(t *testing.T) {
 	missPayload, err := common.Marshal(map[string]any{
 		"channel_id":   channel.Id,
 		"period":       "2026-11",
-		"api_key_name": "nonexistent-env",
+		"api_key_name": "nonexistent-env", "save_credentials": true, "account_api_key": "wrong",
 	})
 	require.NoError(t, err)
 	code, respBytes = call(http.MethodPost, "/api/admin/reconciliation/miorouter-bill", missPayload)
@@ -334,8 +351,40 @@ func TestMioRouterAccountAPIReconciliationAndModelMapping(t *testing.T) {
 	assert.Contains(t, string(respBytes), "Dev")
 	assert.Contains(t, string(respBytes), "Production")
 
+	saved, err := model.MioChannelCredentials(channel.Id)
+	require.NoError(t, err)
+	assert.Equal(t, model.MioCredentials{Key: accountKey, Name: "dev"}, saved)
+	common.OptionMap["MioRouterAccountAPIKeyChannelSecretMap"] = accountKey
+	common.OptionMap[customBytePlusChannelCredsOption] = "hidden-bp"
+	for _, pat := range []bool{true, false} {
+		recorder := httptest.NewRecorder()
+		c, _ := gin.CreateTestContext(recorder)
+		c.Set("use_access_token", pat)
+		GetOptions(c)
+		require.Contains(t, recorder.Body.String(), "ResendKeyConfigured")
+		assert.NotContains(t, recorder.Body.String(), accountKey)
+		assert.NotContains(t, recorder.Body.String(), "hidden-bp")
+	}
 	// Clear saved credential.
 	code, respBytes = call(http.MethodDelete, "/api/admin/reconciliation/miorouter-credentials?channel_id="+strconv.Itoa(channel.Id), nil)
 	require.Equal(t, http.StatusOK, code)
 	assert.Contains(t, string(respBytes), `"configured":false`)
+}
+
+func TestMioRouterIncompleteHistory(t *testing.T) {
+	for _, body := range []string{`{"data":[`, `{"error":{"message":"failed"}}`, `{"data":[],"page":1,"page_size":100,"total":2}`, `{"data":[],"page":1,"page_size":100}`} {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { _, _ = w.Write([]byte(body)) }))
+		old := mioRouterAccountBaseURL
+		mioRouterAccountBaseURL = srv.URL
+		_, err := fetchMioRouterHistoryPage(t.Context(), srv.Client(), "fake", time.Time{}, time.Now(), 1)
+		mioRouterAccountBaseURL = old
+		srv.Close()
+		require.Error(t, err)
+	}
+}
+func TestSourceRateConfirmation(t *testing.T) {
+	current := map[string][]string{"vendor/chat": {"official", "other"}}
+	names := []string{"~source/official/vendor/chat"}
+	assert.False(t, sourcesConfirmed(names, current, nil))
+	assert.True(t, sourcesConfirmed(names, current, current))
 }
