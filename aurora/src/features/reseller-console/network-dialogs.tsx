@@ -102,8 +102,11 @@ export function InviteDistributorDialog(props: {
             value={recipientMode}
             onValueChange={(value) => {
               setRecipientMode(value as 'email' | 'user')
-              form.setValue('user', '', { shouldValidate: true })
-              form.setValue('email', '', { shouldValidate: true })
+              // Clearing the other recipient field must not validate the empty
+              // value, or the untouched input shows an error on tab switch.
+              form.setValue('user', '', { shouldValidate: false })
+              form.setValue('email', '', { shouldValidate: false })
+              form.clearErrors(['user', 'email'])
             }}
           >
             <TabsList className='w-full'>

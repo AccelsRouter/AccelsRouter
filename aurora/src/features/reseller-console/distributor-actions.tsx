@@ -86,7 +86,12 @@ export function DistributorActions(props: {
         onClick={() => setEditing(true)}
       >
         {t('Model access and pricing')}
-        {child.pending_models && ' · ' + t('Awaiting acceptance')}
+        {/* A paused or suspended child cannot accept anything, so the badge the
+            list shows and this label must agree on which state owns the row. */}
+        {child.pending_models &&
+          !child.parent_paused &&
+          child.status === 'active' &&
+          ' · ' + t('Awaiting acceptance')}
       </Button>
       <DropdownMenu>
         <DropdownMenuTrigger render={<Button variant='outline' />}>

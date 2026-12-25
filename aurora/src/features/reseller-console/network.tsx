@@ -55,8 +55,10 @@ export function DistributorNetwork(props: { id: number; userId?: number }) {
     active: t('Operating'),
   }
   const distributors = rows.map((r) => {
+    // A direct top-up wallet pays from its own money, so a parent pause does not
+    // stop it; only report it as suspended when that pause actually applies.
     const state: keyof typeof statuses =
-      r.status !== 'active' || r.parent_paused
+      r.status !== 'active' || (r.parent_paused && !r.direct_wallet)
         ? 'paused'
         : r.pending_models || r.pending_percent
           ? 'pending'
