@@ -313,11 +313,21 @@ export function GrantCreditDialog(props: {
               <Label htmlFor={id + 'reason'}>{t('Reason')}</Label>
               <Input
                 id={id + 'reason'}
+                aria-describedby={id + 'reason-help'}
                 maxLength={200}
                 readOnly={uncertain || submit.isPending}
                 value={reason}
                 onChange={(e) => setReason(e.target.value)}
               />
+              {!reason.trim() && (
+                <p
+                  id={id + 'reason-help'}
+                  role='alert'
+                  className='text-destructive text-xs'
+                >
+                  {t('Enter a reason before reclaiming credit.')}
+                </p>
+              )}
             </>
           )}
           {max !== undefined && (
