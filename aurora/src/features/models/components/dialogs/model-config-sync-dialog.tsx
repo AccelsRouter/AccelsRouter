@@ -25,6 +25,14 @@ import { ConfirmDialog } from '@/components/confirm-dialog'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Combobox } from '@/components/ui/combobox'
 import { Label } from '@/components/ui/label'
+import { searchChannels, updateChannel } from '@/features/channels/api'
+import { channelsQueryKeys } from '@/features/channels/lib/channel-actions'
+import {
+  getModelPricing,
+  invalidateModelPricing,
+  saveModelPricing,
+  useCanEditModelPricing,
+} from '@/features/model-pricing/api'
 import {
   createServerError,
   getServerErrorMessage,
@@ -44,12 +52,14 @@ const SYNC_FIELDS = [
   { key: 'name_rule', label: 'Name Rule' },
   { key: 'status', label: 'Model square visibility' },
   { key: 'sync_official', label: 'Allow metadata sync' },
+  { key: 'channels', label: 'Channels & groups' },
+  { key: 'pricing', label: 'Pricing' },
 ] as const
 
 type SyncFieldKey = (typeof SYNC_FIELDS)[number]['key']
 
-// Matching rule and square visibility change how the model is routed and exposed, so they
-// stay off until an administrator asks for them explicitly.
+// Matching rule, square visibility, channels and pricing change how the model is routed,
+// exposed and billed, so they stay off until an administrator asks for them explicitly.
 const DEFAULT_SYNC_FIELDS: SyncFieldKey[] = [
   'description',
   'icon',
@@ -57,6 +67,7 @@ const DEFAULT_SYNC_FIELDS: SyncFieldKey[] = [
   'vendor_id',
   'endpoints',
   'sync_official',
+  'channels',
 ]
 
 interface ModelConfigSyncDialogProps {
@@ -65,8 +76,30 @@ interface ModelConfigSyncDialogProps {
   onSuccess?: () => void
 }
 
-// Only the metadata of the target model is rewritten: its name stays, so channels,
-// pricing and access rules that key off the model name are untouched.
+// Pricing is stored per model name in the model_pricing option, not on the model record,
+// so it is copied as a separate write. The source only carries explicit overrides: a
+// model that merely inherits the global ratios has nothing to hand over.
+async function copyPricing(
+  sourceName: string,
+  targetName: string
+): Promise<boolean> {
+  const config = await getModelPricing([sourceName, targetName])
+  const source = config.entries.find((entry) => entry.model_name === sourceName)
+  const configured = source?.configured ?? {}
+  if (!Object.keys(configured).length) return false
+  const target = config.entries.find((entry) => entry.model_name === targetName)
+  await saveModelPricing([
+    {
+      model_name: targetName,
+      expected_version: target?.version ?? config.empty_version,
+      pricing: { ...configured },
+    },
+  ])
+  return true
+}
+
+// Only the selected fields of the target model are rewritten and its name never changes,
+// so channels and access rules that key off the model name stay intact.
 function mergeConfig(
   target: Model,
   source: Model,
@@ -99,11 +132,56 @@ function mergeConfig(
   }
 }
 
+// Channels and groups are derived from the channels that actually serve a model name, so
+// the only way to give the target the same availability is to add its name to the model
+// list of every channel that serves the source. Group access follows automatically.
+async function copyChannels(
+  sourceName: string,
+  targetName: string,
+  t: ReturnType<typeof useTranslation>['t']
+): Promise<{ total: number; updated: number }> {
+  const response = await searchChannels({
+    model: sourceName,
+    page_size: 1000,
+  })
+  if (!response.success) {
+    throw createServerError(response, t('Failed to load channels'))
+  }
+  const channels = response.data?.items ?? []
+  let updated = 0
+  for (const channel of channels) {
+    const names = (channel.models ?? '')
+      .split(',')
+      .map((name) => name.trim())
+      .filter(Boolean)
+    if (names.includes(targetName)) continue
+    const result = await updateChannel(channel.id, {
+      models: [...names, targetName].join(','),
+    })
+    if (!result.success) {
+      throw createServerError(
+        result,
+        t('Failed to add the model to a channel')
+      )
+    }
+    updated += 1
+  }
+  return { total: channels.length, updated }
+}
+
 export function ModelConfigSyncDialog(props: ModelConfigSyncDialogProps) {
   const { t } = useTranslation()
   const client = useQueryClient()
+  const canPrice = useCanEditModelPricing()
   const [sourceId, setSourceId] = useState<number | null>(null)
-  const [selected, setSelected] = useState<SyncFieldKey[]>(DEFAULT_SYNC_FIELDS)
+  const [selected, setSelected] = useState<SyncFieldKey[]>(() =>
+    canPrice ? [...DEFAULT_SYNC_FIELDS, 'pricing'] : [...DEFAULT_SYNC_FIELDS]
+  )
+  // Pricing lives behind a super-admin only option endpoint, so it is not offered to
+  // administrators who could not save it anyway.
+  const visibleFields = canPrice
+    ? SYNC_FIELDS
+    : SYNC_FIELDS.filter((field) => field.key !== 'pricing')
   const listQuery = useQuery({
     queryKey: modelsQueryKeys.list({ page_size: 500 }),
     queryFn: async () => {
@@ -144,11 +222,47 @@ export function ModelConfigSyncDialog(props: ModelConfigSyncDialogProps) {
       if (!response.success) {
         throw createServerError(response, t('Failed to sync configuration'))
       }
-      return response.data
+      let pricingCopied: boolean | null = null
+      if (canPrice && selected.includes('pricing')) {
+        pricingCopied = await copyPricing(
+          sourceResponse.data.model_name,
+          targetResponse.data.model_name
+        )
+      }
+      const channels = selected.includes('channels')
+        ? await copyChannels(
+            sourceResponse.data.model_name,
+            targetResponse.data.model_name,
+            t
+          )
+        : null
+      return { pricingCopied, channels }
     },
-    onSuccess: async () => {
-      await invalidateVendorData(client)
+    onSuccess: async (data) => {
+      await Promise.all([
+        invalidateVendorData(client),
+        invalidateModelPricing(client),
+        client.invalidateQueries({ queryKey: channelsQueryKeys.all }),
+      ])
       toast.success(t('Configuration synced'))
+      if (data?.pricingCopied === false) {
+        toast.info(
+          t('Pricing not copied: the source model has no configured pricing')
+        )
+      }
+      if (data?.channels) {
+        if (!data.channels.total) {
+          toast.info(t('No channel serves the source model yet'))
+        } else if (data.channels.updated) {
+          toast.success(
+            t('Model added to {{count}} channel(s)', {
+              count: data.channels.updated,
+            })
+          )
+        } else {
+          toast.info(t('Target model already exists on all channels of the source'))
+        }
+      }
       props.onSuccess?.()
       props.onClose()
     },
@@ -164,7 +278,7 @@ export function ModelConfigSyncDialog(props: ModelConfigSyncDialogProps) {
       }}
       title={t('Sync configuration')}
       desc={t(
-        'Overwrite parts of "{{name}}" with the configuration of another model. The model name and its pricing are kept.',
+        'Overwrite parts of "{{name}}" with the configuration of another model. The model name is kept.',
         { name: props.model.model_name }
       )}
       confirmText={t('Sync')}
@@ -191,7 +305,7 @@ export function ModelConfigSyncDialog(props: ModelConfigSyncDialogProps) {
         <div className='space-y-2'>
           <Label>{t('Fields to sync')}</Label>
           <div className='grid grid-cols-2 gap-2'>
-            {SYNC_FIELDS.map((field) => (
+            {visibleFields.map((field) => (
               <div key={field.key} className='flex items-center gap-2'>
                 <Checkbox
                   id={`sync-field-${field.key}`}
@@ -209,6 +323,11 @@ export function ModelConfigSyncDialog(props: ModelConfigSyncDialogProps) {
             ))}
           </div>
         </div>
+        <p className='text-muted-foreground text-sm'>
+          {t(
+            'Groups come from channels, so syncing channels also brings the same group access.'
+          )}
+        </p>
         {listQuery.isError && (
           <p role='alert' className='text-destructive text-sm'>
             {listQuery.error.message}
