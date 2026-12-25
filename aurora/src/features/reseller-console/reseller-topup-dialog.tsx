@@ -37,6 +37,7 @@ export function ResellerTopUpDialog({
 }) {
   const { t, i18n } = useTranslation()
   const queryClient = useQueryClient()
+  const [uncertain, setUncertain] = useState(false)
   const [request, setRequest] = useState(() => uuid())
   const [dollars, setDollars] = useState('')
 
@@ -68,12 +69,16 @@ export function ResellerTopUpDialog({
       queryClient.invalidateQueries({ queryKey: ['reseller-wallet'] })
       queryClient.invalidateQueries({ queryKey: ['reseller-ledger'] })
       queryClient.invalidateQueries({ queryKey: ['sub-resellers'] })
+      setUncertain(false)
       setRequest(uuid())
       setDollars('')
       onClose()
       void res
     },
-    onError: (e) => toast.error(e instanceof Error ? e.message : String(e)),
+    onError: (e) => {
+      setUncertain(true)
+      toast.error(e instanceof Error ? e.message : String(e))
+    },
   })
 
   return (
@@ -101,7 +106,7 @@ export function ResellerTopUpDialog({
                 min={0}
                 step='0.01'
                 value={dollars}
-                disabled={mutation.isPending}
+                disabled={mutation.isPending || uncertain}
                 onChange={(e) => {
                   setRequest(uuid())
                   setDollars(e.target.value)
@@ -131,7 +136,24 @@ export function ResellerTopUpDialog({
               value={formatQuotaWithCurrency(personal)}
             />
           </div>
-          {insufficient && (
+          {uncertain && (
+            <div role='alert'>
+              {t('Check the ledger before starting a new request.')}
+              <Button
+                variant='link'
+                disabled={mutation.isPending}
+                onClick={() => {
+                  setRequest(uuid())
+                  setDollars('')
+                  setUncertain(false)
+                  onClose()
+                }}
+              >
+                {t('Checked')}
+              </Button>
+            </div>
+          )}
+          {!uncertain && insufficient && (
             <p className='text-destructive text-xs'>
               {t(
                 'Top up your personal balance first, then transfer funds here.'
@@ -149,11 +171,11 @@ export function ResellerTopUpDialog({
           </Button>
           <Button
             onClick={() => mutation.mutate()}
-            disabled={!canSubmit || mutation.isPending}
+            disabled={(!uncertain && !canSubmit) || mutation.isPending}
             className='gap-1.5'
           >
             {mutation.isPending && <Loader2 className='h-4 w-4 animate-spin' />}
-            {t('Transfer to direct balance')}
+            {uncertain ? t('Retry') : t('Transfer to direct balance')}
           </Button>
         </DialogFooter>
       </DialogContent>

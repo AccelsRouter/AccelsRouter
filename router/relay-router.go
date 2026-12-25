@@ -233,6 +233,13 @@ func SetRelayRouter(router *gin.Engine) {
 func registerMjRouterGroup(relayMjRouter *gin.RouterGroup) {
 	relayMjRouter.GET("/image/:id", relay.RelayMidjourneyImage)
 	relayMjRouter.Use(middleware.TokenAuth(), middleware.Distribute())
+	// Fork: apply region rules to submissions without restricting task lookups.
+	geo := middleware.GeoBlock()
+	relayMjRouter.Use(func(c *gin.Context) {
+		if c.Request.Method == "POST" && c.FullPath() != "" && !strings.HasSuffix(c.FullPath(), "/task/list-by-condition") {
+			geo(c)
+		}
+	})
 	{
 		relayMjRouter.POST("/submit/action", controller.RelayMidjourney)
 		relayMjRouter.POST("/submit/shorten", controller.RelayMidjourney)

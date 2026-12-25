@@ -706,11 +706,11 @@ func ChangeChildCredit(parent, child, actor, quota int, request string, reclaim 
 	return err
 }
 
-// PurchaseChildCredit credits only the secondary. The primary has no
-// entry in either the purchase ledger or the subsequent wallet settlement.
-func PurchaseChildCredit(parent, child, actor, quota int, request string) (bool, error) {
+// PurchaseDistributorCredit debits the administrator once per wallet/request.
+// Both tiers buy at par. The parent never participates in the debit.
+func PurchaseDistributorCredit(parent, child, actor, quota int, request string) (bool, error) {
 	key, err := uuid.Parse(request)
-	if err != nil || key == uuid.Nil || quota <= 0 || common.ValidateWalletQuota(quota) != nil || parent <= 0 || child <= 0 || actor <= 0 {
+	if err != nil || key == uuid.Nil || quota <= 0 || common.ValidateWalletQuota(quota) != nil || parent < 0 || child <= 0 || actor <= 0 {
 		return false, ErrDistributor
 	}
 	trade := "rspur-" + strconv.Itoa(child) + "-" + key.String()
@@ -738,7 +738,7 @@ func PurchaseChildCredit(parent, child, actor, quota int, request string) (bool,
 			}
 			return ErrDistributor
 		}
-		if o.WalletQuota != 0 || (!o.DirectWallet && o.DirectQuota != 0) {
+		if o.WalletQuota != 0 || o.PlatformQuota != 0 || (!o.DirectWallet && o.DirectQuota != 0) {
 			return ErrDistributor
 		}
 		if o.DirectQuota > common.MaxWalletQuota-quota {
@@ -751,7 +751,7 @@ func PurchaseChildCredit(parent, child, actor, quota int, request string) (bool,
 		if debit.RowsAffected != 1 {
 			return ErrDistributor
 		}
-		if err := tx.Model(&o).Updates(map[string]any{"direct_wallet": true, "direct_quota": o.DirectQuota + quota, "config_version": gorm.Expr("config_version + 1"), "updated_time": common.GetTimestamp()}).Error; err != nil {
+		if err := tx.Model(&o).Updates(map[string]any{"direct_wallet": true, "platform_wallet": false, "direct_quota": o.DirectQuota + quota, "config_version": gorm.Expr("config_version + 1"), "updated_time": common.GetTimestamp()}).Error; err != nil {
 			return err
 		}
 		if err := insertLedger(tx, 0, child, quota, actor, LedgerTypePurchase, trade, "distributor wallet purchase"); err != nil {

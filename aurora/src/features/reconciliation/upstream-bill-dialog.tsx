@@ -43,9 +43,12 @@ import { getChannels } from '@/features/channels/api'
 import {
   compareAlibabaBill,
   compareBytePlusBill,
+  compareMioRouterBill,
   compareUpstreamBill,
   deleteBytePlusBillCredentials,
+  deleteMioRouterBillCredentials,
   getBytePlusBillCredentials,
+  getMioRouterBillCredentials,
   type UpstreamBillExpected,
   type UpstreamBillReport,
   type UpstreamBillRow,
@@ -55,7 +58,7 @@ import {
 
 const AUTO_ZONE = 'auto'
 
-type BillSource = 'file' | 'byteplus' | 'alibaba'
+type BillSource = 'file' | 'byteplus' | 'alibaba' | 'miorouter'
 
 // The last twelve billing months, newest first, as YYYY-MM.
 const BILL_PERIODS = Array.from({ length: 12 }, (_, i) =>
@@ -108,6 +111,7 @@ function BillCost(props: {
   cost: number
   payable: number | null
   rate: number
+  nativeUsd?: boolean
   money: (n: number) => string
 }) {
   const { t } = useTranslation()
@@ -124,6 +128,13 @@ function BillCost(props: {
         {payable}
       </span>
     )
+  if (props.nativeUsd)
+    return (
+      <span className='inline-flex flex-col items-end tabular-nums'>
+        <span>${props.money(props.cost / props.rate)}</span>
+        {payable}
+      </span>
+    )
   return (
     <span className='inline-flex flex-col items-end tabular-nums'>
       <span>${props.money(props.cost / props.rate)}</span>
@@ -136,8 +147,10 @@ function BillCost(props: {
 }
 
 /* What the upstream should have billed: our usage at the prices recorded for
-the channel, as one amount or a range, with our margin over it underneath.
-Red when the bill falls outside it by more than a cent and one percent. */
+the channel, as one amount or a range. Red only when the bill exceeds the upper
+bound by more than a cent and one percent (charging less than list price is a
+discount, not an error). When the USD bill is unknown, shows a conservative
+margin estimate against the upper bound underneath. */
 function ExpectedCost(props: {
   expected: UpstreamBillExpected | undefined
   revenue: number
@@ -160,11 +173,9 @@ function ExpectedCost(props: {
   const amount = exact
     ? `$${props.money(expected.lowest)}`
     : `$${props.money(expected.lowest)} ~ $${props.money(expected.highest)}`
-  const off =
-    props.billed !== null &&
-    (props.billed < expected.lowest * 0.99 - 0.01 ||
-      props.billed > expected.highest * 1.01 + 0.01)
-  const margin = props.revenue - expected.highest
+  const overcharged =
+    props.billed !== null && props.billed > expected.highest * 1.01 + 0.01
+  const estimateMargin = props.revenue - expected.highest
   const notes = (expected.prices ?? []).map((price) => {
     let values: Record<string, unknown>
     try {
@@ -195,12 +206,14 @@ function ExpectedCost(props: {
       className='inline-flex flex-col items-end tabular-nums'
       title={notes.join('\n')}
     >
-      <span className={off ? 'text-destructive' : ''}>{amount}</span>
-      <span
-        className={`text-[11px] ${margin < -0.00005 ? 'text-destructive' : 'text-muted-foreground'}`}
-      >
-        {t('margin')} {props.money(margin)}
-      </span>
+      <span className={overcharged ? 'text-destructive' : ''}>{amount}</span>
+      {props.billed === null && (
+        <span
+          className={`text-[11px] ${estimateMargin < -0.00005 ? 'text-destructive' : 'text-muted-foreground'}`}
+        >
+          {t('margin')} {props.money(estimateMargin)}
+        </span>
+      )}
     </span>
   )
 }
@@ -226,11 +239,15 @@ function splitOrNull(s: UpstreamBillSide, n: number): number | null {
 
 function ComparisonTable(props: { report: UpstreamBillReport; rate: number }) {
   const { t } = useTranslation()
-  const { report, rate } = props
+  const { report } = props
+  const nativeUsd = props.rate <= 0 && report.bill_source === 'miorouter'
+  const rate = props.rate > 0 ? props.rate : nativeUsd ? 1 : 0
   const usd = (q: number) =>
     formatQuotaWithCurrency(q, { digitsLarge: 4, digitsSmall: 6 })
   // Avoid a "-0.0000" when the difference rounds away.
   const money = (n: number) => (Math.abs(n) < 0.00005 ? 0 : n).toFixed(4)
+  const totalProfit =
+    rate > 0 ? usdFromQuota(report.ours.quota) - report.bill.cost / rate : 0
   return (
     <div className='border-border/60 max-h-[420px] overflow-auto rounded-md border'>
       <table className='w-full text-sm'>
@@ -258,7 +275,7 @@ function ComparisonTable(props: { report: UpstreamBillReport; rate: number }) {
             </th>
             {rate > 0 && (
               <th className='px-3 py-2 text-right font-medium'>
-                {t('Diff')} (USD)
+                {t('Profit')} (USD)
               </th>
             )}
           </tr>
@@ -376,13 +393,21 @@ function ComparisonTable(props: { report: UpstreamBillReport; rate: number }) {
                     cost={r.bill.cost}
                     payable={report.bill_payable_known ? r.bill.payable : null}
                     rate={rate}
+                    nativeUsd={nativeUsd}
                     money={money}
                   />
                 </td>
                 {rate > 0 && (
                   <td
-                    className={`px-3 py-2 text-right tabular-nums ${Math.abs(diff) >= 0.01 ? 'text-destructive' : ''}`}
+                    className={`px-3 py-2 text-right tabular-nums ${
+                      diff < -0.00005
+                        ? 'text-destructive'
+                        : diff > 0.00005
+                          ? 'text-emerald-600 dark:text-emerald-400'
+                          : ''
+                    }`}
                   >
+                    {diff > 0.00005 ? '+' : ''}
                     {money(diff)}
                   </td>
                 )}
@@ -433,14 +458,22 @@ function ComparisonTable(props: { report: UpstreamBillReport; rate: number }) {
                 cost={report.bill.cost}
                 payable={report.bill_payable_known ? report.bill.payable : null}
                 rate={rate}
+                nativeUsd={nativeUsd}
                 money={money}
               />
             </td>
             {rate > 0 && (
-              <td className='px-3 py-2 text-right tabular-nums'>
-                {money(
-                  usdFromQuota(report.ours.quota) - report.bill.cost / rate
-                )}
+              <td
+                className={`px-3 py-2 text-right tabular-nums ${
+                  totalProfit < -0.00005
+                    ? 'text-destructive'
+                    : totalProfit > 0.00005
+                      ? 'text-emerald-600 dark:text-emerald-400'
+                      : ''
+                }`}
+              >
+                {totalProfit > 0.00005 ? '+' : ''}
+                {money(totalProfit)}
               </td>
             )}
           </tr>
@@ -527,7 +560,10 @@ export function UpstreamBillDialog(props: {
   const [rateText, setRateText] = useState('')
   const [bpAccessKey, setBpAccessKey] = useState('')
   const [bpSecretKey, setBpSecretKey] = useState('')
-  const [bpSaveCreds, setBpSaveCreds] = useState(true)
+  const [bpSaveCreds, setBpSaveCreds] = useState(false)
+  const [mioAccountKey, setMioAccountKey] = useState('')
+  const [mioApiKeyName, setMioApiKeyName] = useState('')
+  const [mioSaveCreds, setMioSaveCreds] = useState(false)
   const [report, setReport] = useState<UpstreamBillReport | null>(null)
   // What each bill source compares, as the dialog's description.
   const descriptions: Record<BillSource, string> = {
@@ -539,6 +575,9 @@ export function UpstreamBillDialog(props: {
     ),
     alibaba: t(
       'Pull one month of the Model Studio bill over the Alibaba Cloud billing API (one row per model, API key and day, no per-call counts) and compare it with what this channel recorded, per model. Dated snapshots (-YYYY-MM-DD) and -latest fold into the model the bill names; cached input counts as input on both sides. The bill is cut in UTC+8 unless another zone is pinned.'
+    ),
+    miorouter: t(
+      'Pull one month of per-request history over the MioRouter Account API (read-only Account API key, never a model key) and compare it with what this channel recorded, per model. Channel model_mapping, mtree/ prefixes, and Flashvsr casing are normalized before matching. Timestamps are UTC.'
     ),
   }
 
@@ -569,6 +608,20 @@ export function UpstreamBillDialog(props: {
     },
   })
 
+  const savedMioCreds = useQuery({
+    queryKey: ['miorouter-bill-creds', Number(channelId)],
+    queryFn: () => getMioRouterBillCredentials(Number(channelId)),
+    enabled: props.open && source === 'miorouter' && Number(channelId) > 0,
+  })
+  const clearMioCreds = useMutation({
+    mutationFn: () => deleteMioRouterBillCredentials(Number(channelId)),
+    onSuccess: () => {
+      queryClient.invalidateQueries({
+        queryKey: ['miorouter-bill-creds', Number(channelId)],
+      })
+    },
+  })
+
   const mutation = useMutation({
     mutationFn: () => {
       const billZone = zone === AUTO_ZONE ? undefined : Number(zone)
@@ -580,6 +633,12 @@ export function UpstreamBillDialog(props: {
         })
       if (source === 'alibaba')
         return compareAlibabaBill(Number(channelId), period, scope, billZone)
+      if (source === 'miorouter')
+        return compareMioRouterBill(Number(channelId), period, 0, {
+          accountApiKey: mioAccountKey,
+          apiKeyName: mioApiKeyName,
+          saveCredentials: mioSaveCreds,
+        })
       return compareUpstreamBill(Number(channelId), file as File, billZone)
     },
     onSuccess: (data) => {
@@ -596,14 +655,38 @@ export function UpstreamBillDialog(props: {
           queryKey: ['byteplus-bill-creds', Number(channelId)],
         })
       }
+      if (
+        source === 'miorouter' &&
+        mioSaveCreds &&
+        (mioAccountKey.trim() || mioApiKeyName.trim())
+      ) {
+        setMioAccountKey('')
+        setMioApiKeyName('')
+        queryClient.invalidateQueries({
+          queryKey: ['miorouter-bill-creds', Number(channelId)],
+        })
+      }
     },
   })
 
   const rate = Number(rateText) > 0 ? Number(rateText) : 0
+  const busy =
+    mutation.isPending || clearBpCreds.isPending || clearMioCreds.isPending
+  function resetBillInputs() {
+    setBpAccessKey('')
+    setBpSecretKey('')
+    setBpSaveCreds(false)
+    setMioAccountKey('')
+    setMioApiKeyName('')
+    setMioSaveCreds(false)
+    setZone(AUTO_ZONE)
+    setRateText('')
+    setReport(null)
+    setFile(null)
+    mutation.reset()
+  }
   const canCompare =
-    (source !== 'file' || Boolean(file)) &&
-    Number(channelId) > 0 &&
-    !mutation.isPending
+    (source !== 'file' || Boolean(file)) && Number(channelId) > 0 && !busy
 
   return (
     <Dialog
@@ -640,7 +723,12 @@ export function UpstreamBillDialog(props: {
           <NativeSelect
             id='upstream-bill-source'
             value={source}
-            onChange={(e) => setSource(e.target.value as BillSource)}
+            disabled={busy}
+            onChange={(e) => {
+              resetBillInputs()
+              setChannelId('')
+              setSource(e.target.value as BillSource)
+            }}
           >
             <NativeSelectOption value='file'>
               {t('Exported file (.xlsx / CSV)')}
@@ -651,6 +739,9 @@ export function UpstreamBillDialog(props: {
             <NativeSelectOption value='alibaba'>
               {t('Alibaba Cloud Model Studio billing API')}
             </NativeSelectOption>
+            <NativeSelectOption value='miorouter'>
+              {t('MioRouter Account API')}
+            </NativeSelectOption>
           </NativeSelect>
         </Field>
         <Field>
@@ -660,7 +751,11 @@ export function UpstreamBillDialog(props: {
           <NativeSelect
             id='upstream-bill-channel'
             value={channelId}
-            onChange={(e) => setChannelId(e.target.value)}
+            disabled={busy}
+            onChange={(e) => {
+              resetBillInputs()
+              setChannelId(e.target.value)
+            }}
           >
             <NativeSelectOption value=''>
               {channels.isLoading ? t('Loading...') : t('Select a channel')}
@@ -690,25 +785,91 @@ export function UpstreamBillDialog(props: {
                 ))}
               </NativeSelect>
             </Field>
-            <Field>
-              <FieldLabel htmlFor='upstream-bill-scope'>
-                {t('Bill scope')}
-              </FieldLabel>
-              <NativeSelect
-                id='upstream-bill-scope'
-                value={scope}
-                onChange={(e) => setScope(e.target.value as UpstreamBillScope)}
-              >
-                <NativeSelectOption value='channel_key'>
-                  {t("This channel's API key only")}
-                </NativeSelectOption>
-                <NativeSelectOption value='account'>
-                  {source === 'alibaba'
-                    ? t('Whole Alibaba Cloud account')
-                    : t('Whole BytePlus account')}
-                </NativeSelectOption>
-              </NativeSelect>
-            </Field>
+            {source !== 'miorouter' && (
+              <Field>
+                <FieldLabel htmlFor='upstream-bill-scope'>
+                  {t('Bill scope')}
+                </FieldLabel>
+                <NativeSelect
+                  id='upstream-bill-scope'
+                  value={scope}
+                  onChange={(e) =>
+                    setScope(e.target.value as UpstreamBillScope)
+                  }
+                >
+                  <NativeSelectOption value='channel_key'>
+                    {t("This channel's API key only")}
+                  </NativeSelectOption>
+                  <NativeSelectOption value='account'>
+                    {source === 'alibaba'
+                      ? t('Whole Alibaba Cloud account')
+                      : t('Whole BytePlus account')}
+                  </NativeSelectOption>
+                </NativeSelect>
+              </Field>
+            )}
+            {source === 'miorouter' && Number(channelId) > 0 && (
+              <div className='border-border/60 bg-muted/20 flex flex-col gap-2.5 rounded-md border p-3 sm:col-span-2'>
+                <div className='flex flex-wrap items-center justify-between gap-2 text-xs'>
+                  <span className='font-medium'>
+                    {t('MioRouter Account API Key (read-only)')}
+                  </span>
+                  {savedMioCreds.data?.configured ? (
+                    <div className='flex items-center gap-2'>
+                      <span className='text-muted-foreground font-mono'>
+                        {t('Saved for this channel')}:{' '}
+                        {savedMioCreds.data.key_hint}
+                      </span>
+                      <Button
+                        type='button'
+                        size='sm'
+                        variant='ghost'
+                        className='h-6 px-2 text-xs'
+                        disabled={busy}
+                        onClick={() => clearMioCreds.mutate()}
+                      >
+                        {t('Clear')}
+                      </Button>
+                    </div>
+                  ) : (
+                    <span className='text-muted-foreground'>
+                      {t('Create under API Keys → Account API Keys')}
+                    </span>
+                  )}
+                </div>
+                <div className='grid gap-2 sm:grid-cols-2'>
+                  <Input
+                    type='password'
+                    value={mioAccountKey}
+                    onChange={(e) => setMioAccountKey(e.target.value)}
+                    placeholder={t('Account API Key')}
+                    className='h-8 font-mono text-xs'
+                  />
+                  <Input
+                    value={mioApiKeyName}
+                    onChange={(e) => setMioApiKeyName(e.target.value)}
+                    placeholder={
+                      savedMioCreds.data?.api_key_name
+                        ? `${t('Saved')}: ${savedMioCreds.data.api_key_name}`
+                        : t('Model API key name (optional, e.g. Dev)')
+                    }
+                    className='h-8 text-xs'
+                  />
+                </div>
+                <p className='text-muted-foreground text-[11px]'>
+                  {t(
+                    'Optional: filter by MioRouter api_key_name (comma-separated for multiple) to match this environment only.'
+                  )}
+                </p>
+                <label className='text-muted-foreground flex items-center gap-2 text-xs'>
+                  <Checkbox
+                    checked={mioSaveCreds}
+                    onCheckedChange={(v) => setMioSaveCreds(Boolean(v))}
+                  />
+                  {t('Save credentials for this channel')}
+                </label>
+              </div>
+            )}
             {source === 'byteplus' && Number(channelId) > 0 && (
               <div className='border-border/60 bg-muted/20 flex flex-col gap-2.5 rounded-md border p-3 sm:col-span-2'>
                 <div className='flex flex-wrap items-center justify-between gap-2 text-xs'>
@@ -726,7 +887,7 @@ export function UpstreamBillDialog(props: {
                         size='sm'
                         variant='ghost'
                         className='h-6 px-2 text-xs'
-                        disabled={clearBpCreds.isPending}
+                        disabled={busy}
                         onClick={() => clearBpCreds.mutate()}
                       >
                         {t('Clear')}
@@ -771,6 +932,7 @@ export function UpstreamBillDialog(props: {
             <Input
               id='upstream-bill-file'
               type='file'
+              key={channelId}
               accept='.xlsx,.csv,.zip,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv,application/zip'
               onChange={(e) => setFile(e.target.files?.[0] ?? null)}
             />
@@ -782,7 +944,8 @@ export function UpstreamBillDialog(props: {
           </FieldLabel>
           <NativeSelect
             id='upstream-bill-zone'
-            value={zone}
+            disabled={source === 'miorouter'}
+            value={source === 'miorouter' ? '0' : zone}
             onChange={(e) => setZone(e.target.value)}
           >
             <NativeSelectOption value={AUTO_ZONE}>
@@ -859,7 +1022,7 @@ export function UpstreamBillDialog(props: {
               "Each cell shows our figure above the bill's; red where they differ. Task models compare requests and cost only."
             )}{' '}
             {t(
-              'Expected cost is our usage at the prices recorded daily for this channel, with our margin over it; it is a range where a price depends on what the hourly usage does not keep, and red where the bill falls outside it.'
+              'Expected cost is our usage at the prices recorded daily for this channel (a range when a price depends on what the hourly usage does not keep); red only when the bill exceeds it. Profit is Ours minus Bill.'
             )}
             {!hasSplit(report.ours) &&
               ' ' +

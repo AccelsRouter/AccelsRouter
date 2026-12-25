@@ -215,7 +215,7 @@ func AdminApproveOrgApplication(c *gin.Context) {
 	// standard, per call). Validate any provided ratios: (0,2], ≤2 decimals.
 	for token, ratio := range req.WholesaleRatios {
 		if ratio <= 0 || ratio > 2 || !ratioAtMost2Decimals(ratio) {
-			common.ApiErrorMsg(c, "批发折须为 1% 至 200% 的整数百分比："+token)
+			common.ApiErrorT(c, "Enter a whole percentage from 1 to 200 for {{token}}", map[string]any{"token": token})
 			return
 		}
 	}

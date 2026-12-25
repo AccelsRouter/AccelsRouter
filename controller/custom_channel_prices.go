@@ -165,6 +165,12 @@ func recordCustomChannelPrices(ctx context.Context) (int, error) {
 	for _, row := range catalog {
 		listed[row.Source+"\n"+row.ModelName] = customVendorPriceFromRow(row)
 	}
+	for name, price := range fetchCustomMioRouterVendorPrices() {
+		key := "miorouter\n" + name
+		if _, exists := listed[key]; !exists {
+			listed[key] = price
+		}
+	}
 	resolved, manual, err := resolveCustomVendorPrices()
 	if err != nil {
 		return 0, err

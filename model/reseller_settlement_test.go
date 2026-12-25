@@ -2,6 +2,7 @@ package model
 
 import (
 	"testing"
+	"time"
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/stretchr/testify/assert"
@@ -242,11 +243,29 @@ func TestResellerCommissionSettlement(t *testing.T) {
 	for _, row := range report.Balances {
 		assert.Nil(t, row.Closing, "no snapshot is that old")
 	}
+	day := time.Unix(now, 0).In(settlementZone)
+	prior := time.Date(day.Year(), day.Month(), day.Day()-1, 0, 0, 0, 0, settlementZone).Unix()
+	for _, category := range []string{FinanceBalancePersonal, FinanceBalanceEnterprise, financeHistoricalReseller, FinanceBalanceDirectCustomer, FinanceBalancePrepaidCustomer} {
+		require.NoError(t, DB.Create(&FinanceBalanceSnapshot{DayBucket: prior, Category: category, Quota: 123, CreatedTime: prior}).Error)
+	}
+	require.NoError(t, RecordFinanceBalanceSnapshot(prior+60))
+	previous, err := financeBalances(prior, prior+60)
+	require.NoError(t, err)
+	require.Len(t, previous, 8)
+	for _, row := range previous {
+		switch row.Category {
+		case FinanceBalanceDirectReseller, FinanceBalanceGrantedReseller, FinanceBalanceReseller:
+			assert.Nil(t, row.Closing)
+		case financeHistoricalReseller:
+			require.NotNil(t, row.Closing)
+			assert.Equal(t, int64(123), *row.Closing)
+		}
+	}
 	require.NoError(t, RecordFinanceBalanceSnapshot(now))
 	require.NoError(t, RecordFinanceBalanceSnapshot(now+60))
 	var snapshots int64
 	require.NoError(t, DB.Model(&FinanceBalanceSnapshot{}).Count(&snapshots).Error)
-	assert.Equal(t, int64(7), snapshots)
+	assert.Equal(t, int64(12), snapshots)
 	withBalances, err := GetFinanceReport(start, now+86400, now+86400)
 	require.NoError(t, err)
 	balances := map[string]FinanceBalanceRow{}

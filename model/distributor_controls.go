@@ -294,6 +294,13 @@ func (o *Organization) modelQuote(parent *Organization, quote DistributorQuote, 
 			}
 		}
 	}
+	// A reset inherits the draft base. Keep its old override until that base is approved.
+	for key, pct := range patch {
+		name, source, _ := SplitSourceRate(key)
+		if _, waiting := pending[name]; waiting && source != "" && pct == 0 {
+			pending[key] = 0
+		}
+	}
 	for key := range pending {
 		if old, ok := before["="+key]; ok {
 			rates["="+key] = old

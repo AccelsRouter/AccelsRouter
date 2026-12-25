@@ -3,20 +3,33 @@ GeoBlock admin section: top-level enable toggle + a card for each
 configured model family (prefixes + blocked countries).
 */
 import { useEffect, useMemo, useState } from 'react'
-import { Plus, Trash2 } from 'lucide-react'
+import { Plus, Trash2, X } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 
 import { Button } from '@/components/ui/button'
+import {
+  Command,
+  CommandEmpty,
+  CommandGroup,
+  CommandInput,
+  CommandItem,
+  CommandList,
+} from '@/components/ui/command'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import {
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from '@/components/ui/popover'
 import { Switch } from '@/components/ui/switch'
 import { Textarea } from '@/components/ui/textarea'
 import { SettingsPageFormActions } from '../components/settings-page-context'
 import { SettingsSection } from '../components/settings-section'
 import { useUpdateOption } from '../hooks/use-update-option'
-import { formatCountry, getCountryByCode } from './countries'
-import { DEFAULT_FAMILIES } from './defaults'
+import { ALL_COUNTRIES, formatCountry, getCountryByCode } from './countries'
+import { DEFAULT_BLOCKED_COUNTRIES, DEFAULT_FAMILIES } from './defaults'
 import type { GeoBlockFamily, GeoBlockPageSettings } from './types'
 
 type GeoBlockSectionProps = {
@@ -73,6 +86,30 @@ function normalizeFamily(family: GeoBlockFamily): GeoBlockFamily {
   }
 }
 
+function normalizeCountryCodes(codes: string[]): string[] {
+  const unique = new Set<string>()
+  for (const code of codes) {
+    const normalized = code.trim().toUpperCase()
+    if (normalized.length === 2) {
+      unique.add(normalized)
+    }
+  }
+  return Array.from(unique).sort()
+}
+
+function parseBlockedCountries(raw: string): string[] {
+  if (!raw || raw.trim() === '') return DEFAULT_BLOCKED_COUNTRIES
+  try {
+    const parsed = JSON.parse(raw)
+    if (!Array.isArray(parsed)) return DEFAULT_BLOCKED_COUNTRIES
+    return normalizeCountryCodes(
+      parsed.filter((c): c is string => typeof c === 'string')
+    )
+  } catch {
+    return DEFAULT_BLOCKED_COUNTRIES
+  }
+}
+
 function isFamiliesEqual(a: GeoBlockFamily[], b: GeoBlockFamily[]) {
   return JSON.stringify(a) === JSON.stringify(b)
 }
@@ -86,35 +123,51 @@ export function GeoBlockSection({ defaultValues }: GeoBlockSectionProps) {
     return parsed.length > 0 ? parsed : DEFAULT_FAMILIES
   }, [defaultValues])
 
+  const initialGlobalCountries = useMemo<string[]>(() => {
+    return parseBlockedCountries(defaultValues['geo_block.blocked_countries'])
+  }, [defaultValues])
+
   const initialEnabled = defaultValues['geo_block.enabled']
   const initialBlockAllModels = defaultValues['geo_block.block_all_models']
 
   const [enabled, setEnabled] = useState(initialEnabled)
   const [blockAllModels, setBlockAllModels] = useState(initialBlockAllModels)
+  const [globalBlockedCountries, setGlobalBlockedCountries] = useState<
+    string[]
+  >(initialGlobalCountries)
   const [families, setFamilies] = useState<GeoBlockFamily[]>(initialFamilies)
 
   useEffect(() => {
     setEnabled(initialEnabled)
     setBlockAllModels(initialBlockAllModels)
+    setGlobalBlockedCountries(initialGlobalCountries)
     setFamilies(initialFamilies)
-  }, [initialEnabled, initialBlockAllModels, initialFamilies])
+  }, [
+    initialEnabled,
+    initialBlockAllModels,
+    initialGlobalCountries,
+    initialFamilies,
+  ])
 
-  const allBlockedCountries = useMemo(() => {
-    const unique = new Set<string>()
-    for (const family of families) {
-      for (const code of family.blocked_countries) {
-        const normalized = code.trim().toUpperCase()
-        if (normalized.length === 2) {
-          unique.add(normalized)
-        }
-      }
-    }
-    return Array.from(unique).sort()
-  }, [families])
+  const normalizedGlobalCountries = useMemo(
+    () => normalizeCountryCodes(globalBlockedCountries),
+    [globalBlockedCountries]
+  )
+
+  const toggleGlobalCountry = (code: string) => {
+    const upper = code.trim().toUpperCase()
+    setGlobalBlockedCountries((prev) =>
+      prev.includes(upper)
+        ? prev.filter((c) => c !== upper)
+        : [...prev, upper].sort()
+    )
+  }
 
   const isDirty =
     enabled !== initialEnabled ||
     blockAllModels !== initialBlockAllModels ||
+    JSON.stringify(normalizedGlobalCountries) !==
+      JSON.stringify(initialGlobalCountries) ||
     !isFamiliesEqual(
       families.map(normalizeFamily),
       initialFamilies.map(normalizeFamily)
@@ -180,6 +233,15 @@ export function GeoBlockSection({ defaultValues }: GeoBlockSectionProps) {
         })
       )
     }
+    const serializedGlobalCountries = JSON.stringify(normalizedGlobalCountries)
+    if (serializedGlobalCountries !== JSON.stringify(initialGlobalCountries)) {
+      updates.push(
+        updateOption.mutateAsync({
+          key: 'geo_block.blocked_countries',
+          value: serializedGlobalCountries,
+        })
+      )
+    }
     if (serializedFamilies !== serializedInitial) {
       updates.push(
         updateOption.mutateAsync({
@@ -191,12 +253,14 @@ export function GeoBlockSection({ defaultValues }: GeoBlockSectionProps) {
     if (updates.length === 0) return
     await Promise.all(updates)
     // Reset local state so dirty check returns clean.
+    setGlobalBlockedCountries(normalizedGlobalCountries)
     setFamilies(normalized)
   }
 
   const onReset = () => {
     setEnabled(initialEnabled)
     setBlockAllModels(initialBlockAllModels)
+    setGlobalBlockedCountries(initialGlobalCountries)
     setFamilies(initialFamilies)
   }
 
@@ -226,44 +290,103 @@ export function GeoBlockSection({ defaultValues }: GeoBlockSectionProps) {
           <Switch checked={enabled} onCheckedChange={setEnabled} />
         </div>
 
-        <div className='border-border/60 bg-muted/30 flex items-start justify-between gap-4 rounded-md border p-4'>
-          <div className='flex flex-col gap-1.5'>
-            <Label className='text-sm font-medium'>
-              {t('Block all models for listed countries')}
-            </Label>
-            <p className='text-muted-foreground text-xs leading-5'>
-              {t(
-                'When enabled, all model requests from any country listed in the families below will be refused with a 403 response, even if the model does not match a family prefix.'
-              )}
-            </p>
-            {allBlockedCountries.length > 0 ? (
-              <div className='text-muted-foreground flex flex-wrap gap-1.5 pt-0.5 text-xs'>
-                {allBlockedCountries.map((code) => {
-                  const known = getCountryByCode(code)
-                  return (
-                    <span
-                      key={code}
-                      className={
-                        'bg-background rounded px-2 py-0.5 ' +
-                        (known ? '' : 'text-amber-600')
-                      }
-                    >
-                      {known ? formatCountry(code) : `⚠️ ${code}`}
-                    </span>
-                  )
-                })}
-              </div>
-            ) : (
-              <p className='text-muted-foreground text-xs'>
-                {t('No blocked countries configured in any family yet.')}
+        <div className='border-border/60 bg-muted/30 flex flex-col gap-3 rounded-md border p-4'>
+          <div className='flex items-start justify-between gap-4'>
+            <div className='flex flex-col gap-1'>
+              <Label className='text-sm font-medium'>
+                {t('Block all models for listed countries')}
+              </Label>
+              <p className='text-muted-foreground text-xs leading-5'>
+                {t(
+                  'When enabled, all model requests from the countries selected below will be refused with a 403 response, independent of the model family rules.'
+                )}
               </p>
+            </div>
+            <Switch
+              checked={blockAllModels}
+              onCheckedChange={setBlockAllModels}
+              disabled={!enabled}
+            />
+          </div>
+
+          <div className='flex flex-wrap items-center gap-1.5'>
+            {normalizedGlobalCountries.map((code) => {
+              const known = getCountryByCode(code)
+              return (
+                <span
+                  key={code}
+                  className={
+                    'bg-background border-border/60 inline-flex items-center gap-1 rounded border px-2 py-0.5 text-xs ' +
+                    (known ? '' : 'text-amber-600')
+                  }
+                >
+                  {known ? formatCountry(code) : `⚠️ ${code}`}
+                  <button
+                    type='button'
+                    className='text-muted-foreground hover:text-foreground rounded-sm p-0.5'
+                    onClick={() => toggleGlobalCountry(code)}
+                    aria-label={t('Remove {{country}}', {
+                      country: known ? known.name : code,
+                    })}
+                  >
+                    <X className='h-3 w-3' />
+                  </button>
+                </span>
+              )
+            })}
+
+            <Popover>
+              <PopoverTrigger
+                render={
+                  <Button
+                    type='button'
+                    variant='outline'
+                    size='sm'
+                    className='h-6 gap-1 px-2 text-xs'
+                  />
+                }
+              >
+                <Plus className='h-3 w-3' />
+                {t('Add country')}
+              </PopoverTrigger>
+              <PopoverContent align='start' className='w-72 p-0'>
+                <Command>
+                  <CommandInput placeholder={t('Search country or code...')} />
+                  <CommandList>
+                    <CommandEmpty>{t('No country found.')}</CommandEmpty>
+                    <CommandGroup>
+                      {ALL_COUNTRIES.map((country) => {
+                        const selected = normalizedGlobalCountries.includes(
+                          country.code
+                        )
+                        return (
+                          <CommandItem
+                            key={country.code}
+                            value={`${country.code} ${country.name}`}
+                            data-checked={selected ? 'true' : undefined}
+                            onSelect={() => toggleGlobalCountry(country.code)}
+                          >
+                            <span>
+                              {country.flag} {country.name}
+                            </span>
+                            <span className='text-muted-foreground text-xs'>
+                              {country.code}
+                            </span>
+                          </CommandItem>
+                        )
+                      })}
+                    </CommandGroup>
+                  </CommandList>
+                </Command>
+              </PopoverContent>
+            </Popover>
+
+            {normalizedGlobalCountries.length === 0 && (
+              <span className='text-muted-foreground text-xs'>
+                {t('No countries selected.')}
+              </span>
             )}
           </div>
-          <Switch
-            checked={blockAllModels}
-            onCheckedChange={setBlockAllModels}
-            disabled={!enabled}
-          />
         </div>
 
         {enabled && families.length === 0 && (

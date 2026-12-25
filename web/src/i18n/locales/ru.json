@@ -1,5 +1,16 @@
 {
   "translation": {
+    "Enter a whole percentage from 1 to 200 for {{token}}": "Введите целый процент от 1 до 200 для {{token}}",
+    "Could not load billing credentials": "Не удалось загрузить данные доступа к счетам",
+    "Could not update billing credentials": "Не удалось обновить данные доступа к счетам",
+    "Select the channel the bill belongs to": "Выберите канал счёта",
+    "Billing period must be YYYY-MM": "Укажите период в формате ГГГГ-ММ",
+    "Invalid bill time zone": "Неверный часовой пояс счёта",
+    "The bill can only be compared with a platform channel": "Сверка возможна только для канала платформы",
+    "Enter a MioRouter Account API key (read-only) for this channel": "Введите ключ API аккаунта MioRouter для этого канала (только чтение)",
+    "Could not retrieve complete MioRouter history": "Не удалось получить полную историю MioRouter",
+    "No MioRouter records for {{name}}. Available names: {{names}}": "Нет записей MioRouter для {{name}}. Доступные имена: {{names}}",
+    "The MioRouter Account API returned no billable records for this period": "API аккаунта MioRouter не вернул оплачиваемых записей за этот период",
     "{{org}} requested secondary distributor management": "{{org}} запрашивает право управлять дистрибьюторами второго уровня",
     "Secondary distributor management was approved for {{org}}": "Для {{org}} одобрено управление дистрибьюторами второго уровня",
     "Secondary distributor management was declined for {{org}}": "Для {{org}} отклонено управление дистрибьюторами второго уровня",

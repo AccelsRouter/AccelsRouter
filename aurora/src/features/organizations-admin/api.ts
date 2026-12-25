@@ -20,6 +20,7 @@ For commercial licensing, please contact support@quantumnous.com
 Admin organization API client. Wraps /api/admin/organizations endpoints.
 */
 import { api } from '@/lib/api'
+import { createServerError } from '@/lib/server-error-message'
 import type { OrgLog } from '@/features/organization-console/api'
 import type {
   OrgAuditLog,
@@ -138,7 +139,7 @@ export async function createOrganization(
     payload
   )
   if (!res.data?.success)
-    throw new Error(res.data?.message || 'Failed to create organization')
+    throw createServerError(res.data, 'Failed to create organization')
 }
 
 export async function updateOrganization(
@@ -150,7 +151,7 @@ export async function updateOrganization(
     payload
   )
   if (!res.data?.success)
-    throw new Error(res.data?.message || 'Failed to update organization')
+    throw createServerError(res.data, 'Failed to update organization')
 }
 
 export async function creditOrganization(
@@ -293,7 +294,7 @@ export async function approveApplication(
     payload
   )
   if (!res.data?.success)
-    throw new Error(res.data?.message || 'Failed to approve application')
+    throw createServerError(res.data, 'Failed to approve application')
 }
 
 // Available price/rate groups (admin) — names only, for the price-group picker.

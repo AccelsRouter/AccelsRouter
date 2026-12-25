@@ -1,5 +1,16 @@
 {
   "translation": {
+    "Enter a whole percentage from 1 to 200 for {{token}}": "Saisissez un pourcentage entier de 1 à 200 pour {{token}}",
+    "Could not load billing credentials": "Impossible de charger les identifiants de facturation",
+    "Could not update billing credentials": "Impossible de modifier les identifiants de facturation",
+    "Select the channel the bill belongs to": "Sélectionnez le canal de la facture",
+    "Billing period must be YYYY-MM": "La période doit être au format AAAA-MM",
+    "Invalid bill time zone": "Fuseau horaire de facturation non valide",
+    "The bill can only be compared with a platform channel": "La comparaison exige un canal de la plateforme",
+    "Enter a MioRouter Account API key (read-only) for this channel": "Entrez la clé API de compte MioRouter en lecture seule pour ce canal",
+    "Could not retrieve complete MioRouter history": "Historique MioRouter incomplet",
+    "No MioRouter records for {{name}}. Available names: {{names}}": "Aucune ligne MioRouter pour {{name}}. Noms disponibles : {{names}}",
+    "The MioRouter Account API returned no billable records for this period": "Aucun enregistrement facturable fourni par l’API de compte MioRouter pour cette période",
     "{{org}} requested secondary distributor management": "{{org}} demande à gérer des distributeurs secondaires",
     "Secondary distributor management was approved for {{org}}": "La gestion des distributeurs secondaires a été approuvée pour {{org}}",
     "Secondary distributor management was declined for {{org}}": "La gestion des distributeurs secondaires a été refusée pour {{org}}",

@@ -104,7 +104,12 @@ export function modelQuote(
   const margin = Math.min(
     ...all.map((p) => (100 * (p.price - p.cost)) / p.price)
   )
-  const approvals = changes.filter((p) => p.price > p.current).length
+  const basePending = Object.hasOwn(patch, name) && next > current
+  const approvals = changes.filter(
+    (p) =>
+      p.price > p.current ||
+      (basePending && p.key !== name && patch[p.key] === 0)
+  ).length
   return {
     name,
     enabled,

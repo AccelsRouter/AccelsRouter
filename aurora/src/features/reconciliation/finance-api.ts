@@ -76,6 +76,7 @@ export type FinanceBalanceRow = {
     | 'personal'
     | 'enterprise'
     | 'reseller'
+    | 'reseller_original'
     | 'reseller_direct'
     | 'reseller_grant'
     | 'prepaid_customer'

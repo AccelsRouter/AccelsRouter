@@ -346,6 +346,10 @@ var accessTokenRouteRules = map[string]accessTokenRouteRule{
 	"GET /api/admin/organizations/:id/reseller-admins":             accessTokenScopeRule("user:read"),
 	"GET /api/admin/organizations/:id/routing":                     accessTokenScopeRule("user:read"),
 	"GET /api/admin/organizations/:id/routing/channels":            accessTokenScopeRule("user:read"),
+	// Fork: comparison can persist credentials. Only masked status is read-only.
+	"GET /api/admin/reconciliation/miorouter-credentials":    accessTokenScopeRule("billing:read"),
+	"DELETE /api/admin/reconciliation/miorouter-credentials": accessTokenScopeRule("billing:write"),
+	"POST /api/admin/reconciliation/miorouter-bill":          accessTokenScopeRule("billing:write"),
 	// Fork: same read permissions as the admin catalog and own statements.
 	"GET /api/admin/organizations/distribution-alerts":            accessTokenScopeRule("user:read"),
 	"POST /api/admin/organizations/:id/distribution-preview":      accessTokenScopeRule("user:read"),

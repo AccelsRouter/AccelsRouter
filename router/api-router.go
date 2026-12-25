@@ -219,6 +219,9 @@ func SetApiRouter(router *gin.Engine) {
 			reconRoute.GET("/byteplus-credentials", controller.AdminGetBytePlusBillCredentials)       // Fork: per-channel BytePlus billing AK/SK status
 			reconRoute.DELETE("/byteplus-credentials", controller.AdminDeleteBytePlusBillCredentials) // Fork: clear per-channel BytePlus billing AK/SK
 			reconRoute.POST("/alibaba-bill", controller.AdminCompareAlibabaBill)
+			reconRoute.POST("/miorouter-bill", controller.AdminCompareMioRouterBill)                   // Fork: pull MioRouter Account API history bill
+			reconRoute.GET("/miorouter-credentials", controller.AdminGetMioRouterBillCredentials)       // Fork: per-channel MioRouter Account API key status
+			reconRoute.DELETE("/miorouter-credentials", controller.AdminDeleteMioRouterBillCredentials) // Fork: clear per-channel MioRouter Account API key
 			// The finance view: receipts, revenue, reseller payables, balances.
 			reconRoute.GET("/finance", controller.AdminGetFinanceReport)
 		}

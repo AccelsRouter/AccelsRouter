@@ -243,3 +243,16 @@ func TestAccessTokenVerificationScopesAreAllListed(t *testing.T) {
 		assert.True(t, listed, "verification scope %s has no access token rule", scope)
 	}
 }
+
+// Fork: authenticated comparisons can also change the saved account key.
+func TestMioRouterAccessTokenScopes(t *testing.T) {
+	for route, want := range map[string]string{
+		"GET /api/admin/reconciliation/miorouter-credentials":    "billing:read",
+		"DELETE /api/admin/reconciliation/miorouter-credentials": "billing:write",
+		"POST /api/admin/reconciliation/miorouter-bill":          "billing:write",
+	} {
+		rule, ok := middleware.AccessTokenRouteRule(route)
+		require.True(t, ok)
+		assert.Equal(t, want, rule.Scope())
+	}
+}

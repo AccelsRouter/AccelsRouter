@@ -9,7 +9,6 @@ package middleware
 
 import (
 	"net/http"
-	"slices"
 	"strings"
 
 	"github.com/QuantumNous/new-api/common"
@@ -25,9 +24,9 @@ const (
 )
 
 // GeoBlock returns a Gin middleware that enforces per-family country bans, or
-// bans all models for the union of all families' blocked countries when
-// BlockAllModels is enabled. It is designed to run AFTER middleware.Distribute()
-// (which populates ContextKeyOriginalModel).
+// bans all models for the global BlockedCountries list when BlockAllModels is
+// enabled. It is designed to run AFTER middleware.Distribute() (which populates
+// ContextKeyOriginalModel).
 //
 // Fail-open semantics: any missing signal (settings disabled, header absent,
 // model not in a managed family when BlockAllModels is false) results in
@@ -35,68 +34,63 @@ const (
 // layer is misconfigured rather than silently blocking all traffic.
 func GeoBlock() gin.HandlerFunc {
 	return func(c *gin.Context) {
-		settings := system_setting.GetGeoBlockSettings()
-		if settings == nil || !settings.Enabled {
+		if !BlockRestrictedModel(c, resolveOriginalModel(c)) {
 			c.Next()
-			return
 		}
-
-		var family *system_setting.GeoBlockFamily
-		if settings.BlockAllModels {
-			if !slices.ContainsFunc(settings.Families, func(fam system_setting.GeoBlockFamily) bool {
-				return len(fam.BlockedCountries) > 0
-			}) {
-				c.Next()
-				return
-			}
-		} else {
-			model := resolveOriginalModel(c)
-			if model == "" {
-				c.Next()
-				return
-			}
-
-			family = matchGeoBlockFamily(model, settings.Families)
-			if family == nil || len(family.BlockedCountries) == 0 {
-				c.Next()
-				return
-			}
-		}
-
-		country := resolveClientCountry(c)
-		if country == "" {
-			logger.LogWarn(c.Request.Context(),
-				"geo_block: no country header present; passing through. "+
-					"Ensure CloudFront is in front of the ALB and forwards CloudFront-Viewer-Country.")
-			c.Next()
-			return
-		}
-
-		var blocked bool
-		if settings.BlockAllModels {
-			blocked = slices.ContainsFunc(settings.Families, func(fam system_setting.GeoBlockFamily) bool {
-				return geoBlockCountryListContains(fam.BlockedCountries, country)
-			})
-		} else {
-			blocked = geoBlockCountryListContains(family.BlockedCountries, country)
-		}
-		if !blocked {
-			c.Next()
-			return
-		}
-
-		// Block. Use OpenAI-compatible error envelope so SDKs surface a
-		// meaningful error to the user.
-		c.JSON(http.StatusForbidden, gin.H{
-			"error": gin.H{
-				"message": "This model is not available in your region.",
-				"type":    "invalid_request_error",
-				"code":    "region_not_supported",
-				"param":   "model",
-			},
-		})
-		c.Abort()
 	}
+}
+
+// BlockRestrictedModel also handles remix submissions, whose model is
+// only known after resolving the original task.
+func BlockRestrictedModel(c *gin.Context, originalModel string) bool {
+	settings := system_setting.GetGeoBlockSettings()
+	if settings == nil || !settings.Enabled {
+		return false
+	}
+
+	var blockedCountries []string
+	if settings.BlockAllModels {
+		blockedCountries = settings.BlockedCountries
+		if len(blockedCountries) == 0 {
+			return false
+		}
+	} else {
+		model := strings.ToLower(strings.TrimSpace(originalModel))
+		if model == "" {
+			return false
+		}
+
+		family := matchGeoBlockFamily(model, settings.Families)
+		if family == nil || len(family.BlockedCountries) == 0 {
+			return false
+		}
+		blockedCountries = family.BlockedCountries
+	}
+
+	country := resolveClientCountry(c)
+	if country == "" {
+		logger.LogWarn(c.Request.Context(),
+			"geo_block: no country header present; passing through. "+
+				"Ensure CloudFront is in front of the ALB and forwards CloudFront-Viewer-Country.")
+		return false
+	}
+
+	if !geoBlockCountryListContains(blockedCountries, country) {
+		return false
+	}
+
+	// Block. Use OpenAI-compatible error envelope so SDKs surface a
+	// meaningful error to the user.
+	c.JSON(http.StatusForbidden, gin.H{
+		"error": gin.H{
+			"message": "This model is not available in your region.",
+			"type":    "invalid_request_error",
+			"code":    "region_not_supported",
+			"param":   "model",
+		},
+	})
+	c.Abort()
+	return true
 }
 
 // resolveOriginalModel returns the model name the user originally requested,
@@ -110,7 +104,7 @@ func resolveOriginalModel(c *gin.Context) string {
 	if !ok {
 		return ""
 	}
-	return strings.ToLower(strings.TrimSpace(s))
+	return s
 }
 
 // resolveClientCountry returns the uppercase ISO 3166-1 alpha-2 code from

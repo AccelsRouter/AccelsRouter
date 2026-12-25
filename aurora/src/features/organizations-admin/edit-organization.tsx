@@ -605,11 +605,7 @@ function OrganizationForm(props: EditOrgProps & { org: Organization }) {
               confirmed_sources: Object.fromEntries(
                 [
                   ...(draft.impact.added ?? []),
-                  ...(draft.impact.repriced ?? []).filter(
-                    (name) =>
-                      draft.impact.prices[name]?.[0] !==
-                      draft.impact.prices[name]?.[1]
-                  ),
+                  ...(draft.impact.repriced ?? []),
                 ]
                   .map((name) => name.toLowerCase())
                   .filter((key) => draft.impact.sources?.[key])

@@ -548,6 +548,16 @@ func UpstreamAccountChannels(channelId int) ([]int, error) {
 // when set, normalizes model names on both sides before they are matched (an
 // API bill names models its own way, e.g. "DeepSeek-V4.1-flash").
 func CompareUpstreamBill(channelId int, entries []UpstreamBillEntry, offsetMinutes *int, fallbackOffset int, modelKey func(string) string, also ...int) (*UpstreamBillReport, error) {
+	return compareUpstreamBill(channelId, entries, offsetMinutes, fallbackOffset, modelKey, nil, also...)
+}
+
+// CompareUpstreamBillPeriod includes local-only hours across a known UTC range.
+func CompareUpstreamBillPeriod(channelId int, entries []UpstreamBillEntry, from, to int64, modelKey func(string) string, also ...int) (*UpstreamBillReport, error) {
+	utc := 0
+	return compareUpstreamBill(channelId, entries, &utc, 0, modelKey, &[2]int64{from, to}, also...)
+}
+
+func compareUpstreamBill(channelId int, entries []UpstreamBillEntry, offsetMinutes *int, fallbackOffset int, modelKey func(string) string, period *[2]int64, also ...int) (*UpstreamBillReport, error) {
 	if len(entries) == 0 {
 		return nil, errors.New("the bill has no rows")
 	}
@@ -561,6 +571,12 @@ func CompareUpstreamBill(channelId int, entries []UpstreamBillEntry, offsetMinut
 	minWall, maxWall := entries[0].Wall, entries[0].Wall
 	for _, e := range entries {
 		minWall, maxWall = min(minWall, e.Wall), max(maxWall, e.Wall+max(e.Span-1, 0))
+	}
+	if period != nil {
+		if minWall < period[0] || maxWall > period[1] {
+			return nil, errors.New("bill outside period")
+		}
+		minWall, maxWall = period[0], period[1]
 	}
 	if modelKey == nil {
 		modelKey = func(s string) string { return s }
@@ -682,9 +698,9 @@ func CompareUpstreamBill(channelId int, entries []UpstreamBillEntry, offsetMinut
 		var lowest, highest float64
 		if priced {
 			lowest, highest, priced = customChannelCost(pricing, customChannelUsage{
-				Requests: s.Requests, PromptTokens: s.PromptTokens, CompletionTokens: s.CompletionTokens,
+				CreatedAt: s.CreatedAt, Requests: s.Requests, PromptTokens: s.PromptTokens, CompletionTokens: s.CompletionTokens,
 				CacheReadTokens: s.CacheReadTokens, UsageUnit: s.UsageUnit, UsageAmount: s.UsageAmount,
-			}, served[i])
+			}, served[i], upstream[i])
 		}
 		if priced {
 			expected[s.ModelName].Lowest += lowest
